@@ -159,6 +159,18 @@ jobs:
           if ((Get-Content "$env:LOCALAPPDATA\Biblica\app\current\VERSION").Trim() -ne '9.9.9') { Write-Error 'the installed app changed'; exit 1 }
           Write-Host 'refused, as it should be; the installed app is unchanged'
           exit 0
+      - name: install the published GitHub release (embedded release key)
+        shell: powershell
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          $latest = (Invoke-RestMethod -UseBasicParsing https://api.github.com/repos/pqBrain/biblica-app/releases/latest).tag_name.TrimStart('v')
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 `
+            -TrustedDataKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" -Port 8790 -SkipTools -NoStart
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $v = (Get-Content "$env:LOCALAPPDATA\Biblica\app\current\VERSION").Trim()
+          if ($v -ne $latest) { Write-Error "app\current is $v, the latest release is $latest"; exit 1 }
+          Write-Host "installed the published release $v (signature checked with the embedded key)"
+          exit 0
       - name: uninstall keeps the data
         shell: powershell
         run: |

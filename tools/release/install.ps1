@@ -56,7 +56,10 @@
   Test only: a folder holding biblica-app-X.Y.Z.zip, SHA256SUMS and SHA256SUMS.sig instead of
   the GitHub release.
 .PARAMETER TrustedKeyFile
-  Test only: an Ed25519 public key (PEM) to trust instead of the release key below.
+  Test only: an Ed25519 public key (PEM) to trust instead of the release key below, for the app
+  and the data.
+.PARAMETER TrustedDataKeyFile
+  Test only: a public key for the data manifest alone (the app keeps the release key).
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'An interactive installer prints to the console')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'ShouldProcess is called inside each step, on the script''s own -WhatIf')]
@@ -80,6 +83,7 @@ param(
     [switch]$NoStart,
     [string]$ReleaseDir,
     [string]$TrustedKeyFile,
+    [string]$TrustedDataKeyFile,
     [int]$StartTimeoutSec = 900
 )
 
@@ -331,7 +335,8 @@ function Sync-Data {
     if (-not $PSCmdlet.ShouldProcess($data, "sync the signed data manifest from $(Format-Link $DataSource)")) { return }
     $py = Join-Path $InstallRoot 'app\current\tools\release\datasync.py'
     $args2 = @('run', '--quiet', '--script', $py, $DataSource, $data, '--app-version', $AppVer, '--json')
-    if ($TrustedKeyFile) { $args2 += @('--pubkey', $TrustedKeyFile) }
+    $dataKey = if ($TrustedDataKeyFile) { $TrustedDataKeyFile } else { $TrustedKeyFile }
+    if ($dataKey) { $args2 += @('--pubkey', $dataKey) }
     $c = Invoke-Capture $Uv $args2
     if ($c.Code -ne 0) { throw "data sync failed (the current data, if any, is unchanged)" }
     $r = ($c.Out | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) | ConvertFrom-Json
