@@ -156,6 +156,7 @@ jobs:
             -ReleaseDir "$fx\release" -DataSource "$fx\data" -Port 8790 -SkipTools -NoStart -NoTasks
           if ($LASTEXITCODE -eq 0) { Write-Error 'a release not signed by the release key was installed'; exit 1 }
           Write-Host 'refused, as it should be'
+          exit 0
       - name: uninstall keeps the data
         shell: powershell
         run: |
