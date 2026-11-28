@@ -333,6 +333,7 @@ def test_cache_lru_cap(tmp_path):
     assert not c.whole("b").exists() and c.whole("a").exists() and c.whole("c").exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits; on Windows the installer sets the ACL (P8.5d)")
 def test_config_file_is_private(tmp_path):
     cfg = PS.Config(tmp_path / "x" / "web.json")
     cfg.save({"pdf_source_link": "https://t.sharepoint.com/:f:/g/secret"})

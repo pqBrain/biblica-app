@@ -23,7 +23,8 @@ import libsearch as LS  # noqa: E402
 
 
 def test_ro_uri_odd_paths(tmp_path):
-    d = tmp_path / "Commentari - Marco #1 100% ?x" / "Matteo, è"
+    odd = "Commentari - Marco #1 100%" + ("" if OSC.WINDOWS else " ?x")   # `?` is not a Windows file name character
+    d = tmp_path / odd / "Matteo, è"
     d.mkdir(parents=True)
     db = d / "a b.sqlite"
     c = sqlite3.connect(db)
@@ -112,6 +113,31 @@ def _alive(pid: int) -> bool:
         return bool(st.strip()) and not st.strip().startswith("Z")
     except OSError:
         return True
+
+
+def test_pread_pwrite(tmp_path):
+    p = tmp_path / "blocks"
+    p.write_bytes(b"\0" * 16)
+    fd = os.open(p, os.O_RDWR | OSC.open_binary_flags())
+    try:
+        assert OSC.pwrite(fd, b"\n\1\r\n", 5) == 4
+        assert OSC.pread(fd, 4, 5) == b"\n\1\r\n"            # bytes as written, no line-end translation
+        assert OSC.pread(fd, 8, 14) == b"\0\0"                  # short at the end
+    finally:
+        os.close(fd)
+    assert p.read_bytes()[5:9] == b"\n\1\r\n"
+
+
+def test_pread_fallback_without_os_pread(tmp_path, monkeypatch):
+    """The Windows path (os.pread missing) on any OS."""
+    monkeypatch.delattr(os, "pread", raising=False)
+    monkeypatch.delattr(os, "pwrite", raising=False)
+    test_pread_pwrite(tmp_path)
+
+
+def test_script_argv():
+    assert OSC.script_argv(["/x/fake_claude.py", "-p"]) == [sys.executable, "/x/fake_claude.py", "-p"]
+    assert OSC.script_argv(["claude", "-p"]) == ["claude", "-p"]
 
 
 def test_kill_tree_stops_grandchildren(tmp_path):

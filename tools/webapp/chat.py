@@ -744,7 +744,7 @@ class ChatService:
 
     def _run(self, turn, message, model, resume, emit, rec, t0) -> dict:
         argv = build_argv(model, self.mcp_config, self.prompt, resume, self.claude)
-        p = subprocess.Popen(argv, cwd=self.cwd, env=cli_env(), stdin=subprocess.PIPE,
+        p = subprocess.Popen(OSC.script_argv(argv), cwd=self.cwd, env=cli_env(), stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              encoding="utf-8", errors="replace", bufsize=1,
                              **OSC.popen_group_kwargs())

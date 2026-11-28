@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import sys
 import threading
 from http.server import ThreadingHTTPServer
@@ -318,6 +319,7 @@ def test_start_refused_without_a_long_key(monkeypatch, tmp_path):
     assert W.check_public_token("x" * 31) is not None and W.check_public_token("x" * 32) is None
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits; on Windows the installer sets the ACL (P8.5d)")
 def test_token_file_must_be_private(tmp_path):
     p = tmp_path / "web-token"
     p.write_text(KEY + "\n")
@@ -367,6 +369,7 @@ def test_security_headers(srv):
     assert "content-security-policy" in h and "strict-transport-security" not in h
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits; on Windows the installer sets the ACL (P8.5d)")
 def test_key_from_web_json(monkeypatch, tmp_path):
     cfg = tmp_path / "web.json"
     monkeypatch.setenv("BIBLICA_WEB_CONFIG", str(cfg))

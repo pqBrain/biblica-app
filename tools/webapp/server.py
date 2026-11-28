@@ -1452,27 +1452,28 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                 return
             if u.path == "/login":
                 if self.public and not require_key:
+                    self.drain()
                     return self.redirect("/")
                 return self.login()
             if u.path in LOCAL_ONLY_PATHS and self.public:
-                return self.jsend(403, {"error": "available only on the computer that runs Biblica"})
+                return self.refuse(403, {"error": "available only on the computer that runs Biblica"})
             # cross-site request guard: a page elsewhere can send a "simple" POST to localhost;
             # JSON content type forces a CORS preflight (never answered) and Origin must be us
             origin = self.headers.get("Origin")
             if self.public and not origin:      # browsers always send Origin on POST
-                return self.jsend(403, {"error": "cross-origin request refused (no Origin)"})
+                return self.refuse(403, {"error": "cross-origin request refused (no Origin)"})
             if origin and (urlparse(origin).hostname or "").lower() not in (
                     LOCAL_HOSTS if not self.public else (self.host().lower(),)):
-                return self.jsend(403, {"error": "cross-origin request refused"})
+                return self.refuse(403, {"error": "cross-origin request refused"})
             if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
-                return self.jsend(415, {"error": "send application/json"})
+                return self.refuse(415, {"error": "send application/json"})
             if u.path == "/api/_chat_tool":     # P8.3d: the chat's MCP proxy (own key, loopback)
                 return CHAT.handle_post(self, u.path, self.read_json())
             ok, _ = self.authorised({})
             if not ok:
-                return self.jsend(401, {"error": "token required (BIBLICA_WEB_TOKEN)"})
+                return self.refuse(401, {"error": "token required (BIBLICA_WEB_TOKEN)"})
             if u.path not in posts and not CHAT.owns(u.path):
-                return self.jsend(404, {"error": "no such endpoint"})
+                return self.refuse(404, {"error": "no such endpoint"})
             try:
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
@@ -1494,6 +1495,24 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                 return self.jsend(500, {"error": f"{type(e).__name__}: {e}"})
             code = out.pop("_code", None) if isinstance(out, dict) else None
             return self.jsend(code or (400 if "error" in out else 200), out)
+
+        def drain(self, cap: int = 64_000) -> None:
+            """Read the request body before an early answer: on Windows, closing a socket with
+            unread data resets the connection, and the client sees WinError 10053 instead of
+            the 403 or 415 (P8.5a, first Windows CI)."""
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = 0
+            if 0 < n <= cap:
+                with contextlib.suppress(OSError):
+                    self.rfile.read(n)
+            elif n > cap:
+                self.close_connection = True
+
+        def refuse(self, code: int, obj: dict):
+            self.drain()
+            return self.jsend(code, obj)
 
         def read_json(self):
             n = int(self.headers.get("Content-Length") or 0)

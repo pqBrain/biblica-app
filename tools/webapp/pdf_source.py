@@ -35,7 +35,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urljoin, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # tools/
-from oscompat import cache_root, replace as os_replace, ro_uri  # noqa: E402
+from oscompat import cache_root, open_binary_flags, pread, pwrite, replace as os_replace, ro_uri  # noqa: E402
 
 WHOLE_MAX = 50 * 1000 * 1000          # bytes; above this a book is read with HTTP Range
 BLOCK = 256 * 1024                    # Range block size of the sparse cache
@@ -576,8 +576,8 @@ class RangeBlockFile:
             for k, v in cookies.items():
                 session.cookies.set(k, v)
         self.s = session
-        self.fd = os.open(part, os.O_RDWR)
-        self.bfd = os.open(blocks, os.O_RDWR)
+        self.fd = os.open(part, os.O_RDWR | open_binary_flags())
+        self.bfd = os.open(blocks, os.O_RDWR | open_binary_flags())
         self.n = (size + BLOCK - 1) // BLOCK
 
     def close(self) -> None:
@@ -599,7 +599,7 @@ class RangeBlockFile:
         return self.pos
 
     def _have(self, i: int) -> bool:
-        return os.pread(self.bfd, 1, i) == b"\1"
+        return pread(self.bfd, 1, i) == b"\1"
 
     def _fetch(self, a: int, b: int) -> None:
         """Fetch blocks a..b (inclusive) in one request, extended to MIN_FETCH blocks."""
@@ -622,8 +622,8 @@ class RangeBlockFile:
             raise IOError(f"HTTP {r.status_code} on a Range request")
         if len(data) != hi - lo + 1:
             raise IOError(f"short Range reply: {len(data)} of {hi - lo + 1} bytes")
-        os.pwrite(self.fd, data, lo)
-        os.pwrite(self.bfd, b"\1" * (b - a + 1), a)
+        pwrite(self.fd, data, lo)
+        pwrite(self.bfd, b"\1" * (b - a + 1), a)
         self.requests += 1
         self.fetched += len(data)
 
@@ -648,7 +648,7 @@ class RangeBlockFile:
                     raise
                 return 0                  # inside pdfium's read callback: a failed read
             i = j + 1
-        data = os.pread(self.fd, n, self.pos)
+        data = pread(self.fd, n, self.pos)
         buf[:len(data)] = data
         self.pos += len(data)
         return len(data)

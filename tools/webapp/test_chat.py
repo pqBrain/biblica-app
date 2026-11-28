@@ -63,7 +63,7 @@ FAKE = textwrap.dedent("""\
 
 @pytest.fixture
 def fake_cli(tmp_path, monkeypatch):
-    exe = tmp_path / "fake_claude"
+    exe = tmp_path / "fake_claude.py"      # .py: run by this Python on Windows too (no shebang)
     exe.write_text(FAKE.format(py=sys.executable))
     exe.chmod(0o755)
     rec = tmp_path / "rec.jsonl"
@@ -138,7 +138,8 @@ def test_system_prompt_without_the_local_about_is_neutral(tmp_path, monkeypatch)
 
 def test_mcp_config_is_private_and_points_at_the_proxy(tmp_path):
     p = C.write_mcp_config(9999, "secret-key", tmp_path / "mcp.json")
-    assert (p.stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":                     # POSIX mode bits; on Windows the ACL (P8.5d)
+        assert (p.stat().st_mode & 0o777) == 0o600
     cfg = json.loads(p.read_text())["mcpServers"]
     assert list(cfg) == ["biblica"]
     srv = cfg["biblica"]
@@ -570,7 +571,7 @@ def test_result_label_names_the_book_and_hits():
     assert "limit" in C.result_label("read", json.dumps({"error": "tool limit reached"}))
 
 
-def test_proxy_caps_tool_calls(monkeypatch):
+def test_proxy_caps_tool_calls(monkeypatch, tmp_path):
     import chat_mcp as P
     monkeypatch.setattr(P, "CAP", 2)
     monkeypatch.setattr(P, "CALLS", [0])
@@ -580,7 +581,7 @@ def test_proxy_caps_tool_calls(monkeypatch):
     out = f("c")
     assert "tool limit reached (2 calls" in out["error"] and "answer now" in out["error"]
     assert C.TOOL_CAP >= 8
-    cfg = json.loads(C.write_mcp_config(1, "k", Path(os.environ.get("TMPDIR", "/tmp")) / "mcp-cap.json").read_text())
+    cfg = json.loads(C.write_mcp_config(1, "k", tmp_path / "mcp-cap.json").read_text())
     assert cfg["mcpServers"]["biblica"]["env"]["BIBLICA_CHAT_TOOL_CAP"] == str(C.TOOL_CAP)
 
 

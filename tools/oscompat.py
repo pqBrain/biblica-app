@@ -139,6 +139,58 @@ def replace(src: str | Path, dst: str | Path, tries: int = 20, wait: float = 0.0
             time.sleep(wait)
 
 
+_FD_LOCK = None
+
+
+def _fd_lock():
+    global _FD_LOCK
+    if _FD_LOCK is None:
+        import threading
+        _FD_LOCK = threading.Lock()
+    return _FD_LOCK
+
+
+def pread(fd: int, n: int, offset: int) -> bytes:
+    """os.pread, which Windows lacks: there, seek and read under a lock (the descriptor's
+    position is shared by every thread)."""
+    if hasattr(os, "pread"):
+        return os.pread(fd, n, offset)
+    with _fd_lock():
+        os.lseek(fd, offset, os.SEEK_SET)
+        out = bytearray()
+        while len(out) < n:
+            b = os.read(fd, n - len(out))
+            if not b:
+                break
+            out += b
+        return bytes(out)
+
+
+def pwrite(fd: int, data: bytes, offset: int) -> int:
+    """os.pwrite, which Windows lacks (see pread)."""
+    if hasattr(os, "pwrite"):
+        return os.pwrite(fd, data, offset)
+    with _fd_lock():
+        os.lseek(fd, offset, os.SEEK_SET)
+        view, done = memoryview(data), 0
+        while done < len(data):
+            done += os.write(fd, view[done:])
+        return done
+
+
+def open_binary_flags() -> int:
+    """os.O_BINARY on Windows (without it os.read and os.write translate line ends), else 0."""
+    return getattr(os, "O_BINARY", 0)
+
+
+def script_argv(argv: list[str]) -> list[str]:
+    """A command whose program is a Python script (`*.py`, e.g. a fake CLI in tests) runs it
+    with this interpreter: Windows cannot start a script by its shebang."""
+    if argv and str(argv[0]).lower().endswith(".py"):
+        return [sys.executable, *argv]
+    return argv
+
+
 def cache_root() -> Path:
     """The per-user cache folder (without the `biblica` part)."""
     if MACOS:
