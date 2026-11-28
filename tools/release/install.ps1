@@ -52,6 +52,15 @@
   owner sends over chat.
 .PARAMETER HandoverPassphrase
   The passphrase as a SecureString, for unattended runs (tests). Otherwise it is asked for.
+.PARAMETER HandoverPassphraseFile
+  The passphrase in a file that is read once and deleted at once (BiblicaSetup.exe writes it
+  to the user's own temp folder; never on the command line).
+.PARAMETER ProgressFile
+  Progress for BiblicaSetup.exe's progress page, one ASCII line per event: `P|<step>|<pct>|<mb>`,
+  and at the end `D|<exit code>`. The summary goes to <ProgressFile>.summary.txt (UTF-8).
+.PARAMETER NoPrompt
+  Never ask (a hidden run): without a passphrase the configuration bundle is skipped and the
+  existing configuration is kept.
 .PARAMETER ConfigFrom
   Advanced: a plain folder with web.json, chat_about.md and tunnel\ instead of the bundle.
 .PARAMETER Port
@@ -82,6 +91,9 @@ param(
     [string]$DataSource,
     [string]$Handover,
     [securestring]$HandoverPassphrase,
+    [string]$HandoverPassphraseFile,
+    [string]$ProgressFile,
+    [switch]$NoPrompt,
     [string]$ConfigFrom,
     [string]$PdfLink,
     [string[]]$PublicHost,
@@ -126,6 +138,17 @@ $IsDryRun = [bool]$WhatIfPreference
 function Write-Step([string]$Text) { Write-Host "==> $Text" -ForegroundColor Cyan }
 function Add-Summary([string]$Text) { $Summary.Add($Text) | Out-Null }
 function Add-Warning([string]$Text) { $Warnings.Add($Text) | Out-Null; Write-Warning $Text }
+
+$ProgressWeights = @{ tools = 0; app = 10; data = 25; config = 85; tasks = 90; checks = 93; done = 100 }
+function Write-InstallProgress([string]$Step, [string]$Label, [double]$Pct = -1, [double]$Mb = -1) {
+    # One ASCII line per event for BiblicaSetup.exe (no-op without -ProgressFile); the exe has
+    # its own Vietnamese label per step, $Label is for the console
+    if (-not $ProgressFile) { return }
+    $p = if ($Pct -ge 0) { $Pct } else { $ProgressWeights[$Step] }
+    $line = 'P|{0}|{1}|{2}' -f $Step, [int][math]::Round($p), $(if ($Mb -ge 0) { [int][math]::Round($Mb) } else { -1 })
+    Write-Verbose $Label
+    try { [System.IO.File]::AppendAllText($ProgressFile, $line + "`r`n", [System.Text.Encoding]::ASCII) } catch { Write-Verbose "progress: $_" }
+}
 
 function Write-TextFile([string]$Path, [string]$Text) {
     $dir = Split-Path -Parent $Path
@@ -283,11 +306,18 @@ function Get-ReleaseFileSet([string]$Into) {
     $uri = if ($Version -eq 'latest') { "https://api.github.com/repos/$Repo/releases/latest" } else { "https://api.github.com/repos/$Repo/releases/tags/v$Version" }
     $rel = Invoke-RestMethod -UseBasicParsing -Uri $uri -Headers @{ 'User-Agent' = 'biblica-installer' }
     $ver = $rel.tag_name.TrimStart('v')
-    foreach ($n in @("biblica-app-$ver.zip", 'SHA256SUMS', 'SHA256SUMS.sig')) {
+    $get = {
+        param([string]$n)
         $a = $rel.assets | Where-Object { $_.name -eq $n } | Select-Object -First 1
         if (-not $a) { throw "release $($rel.tag_name) has no $n (not signed yet?)" }
-        $dst = Join-Path $Into $n
-        Invoke-WebRequest -UseBasicParsing -Uri $a.browser_download_url -OutFile $dst
+        Invoke-WebRequest -UseBasicParsing -Uri $a.browser_download_url -OutFile (Join-Path $Into $n)
+    }
+    & $get 'SHA256SUMS'
+    & $get 'SHA256SUMS.sig'
+    # every file SHA256SUMS lists (the zip, and BiblicaSetup.exe since P8.5i): all are checked
+    foreach ($line in [System.IO.File]::ReadAllLines((Join-Path $Into 'SHA256SUMS'))) {
+        $n = ($line -split '\s+', 2)[1]
+        if ($n) { & $get $n.TrimStart('*') }
     }
     return $ver
 }
@@ -354,9 +384,35 @@ function Sync-Data {
     $args2 = @('run', '--quiet', '--script', $py, $DataSource, $data, '--app-version', $AppVer, '--json')
     $dataKey = if ($TrustedDataKeyFile) { $TrustedDataKeyFile } else { $TrustedKeyFile }
     if ($dataKey) { $args2 += @('--pubkey', $dataKey) }
-    $c = Invoke-Capture $Uv $args2
-    if ($c.Code -ne 0) { throw "data sync failed (the current data, if any, is unchanged)" }
-    $r = ($c.Out | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) | ConvertFrom-Json
+    # Run the sync in the background and report the MB fetched so far (BiblicaSetup.exe shows it)
+    $total = 0
+    try {
+        if ($DataSource -notmatch '^https?://') {
+            $m = [System.IO.File]::ReadAllText((Join-Path $DataSource 'manifest.json'), $Utf8) | ConvertFrom-Json
+            $total = [double](Get-Prop $m 'total_size') / 1MB
+        }
+    } catch { $total = 0 }
+    $outF = [System.IO.Path]::GetTempFileName(); $errF = [System.IO.Path]::GetTempFileName()
+    $argLine = ($args2 | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
+    $p = Start-Process -FilePath $Uv -ArgumentList $argLine -NoNewWindow -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
+    $null = $p.Handle                                 # keeps ExitCode readable after the exit
+    $staging = Join-Path $data 'staging'
+    while (-not $p.HasExited) {
+        Start-Sleep -Seconds 2
+        $mb = 0
+        if (Test-Path -LiteralPath $staging) {
+            $mb = ((Get-ChildItem -LiteralPath $staging -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum) / 1MB
+        }
+        $pct = if ($total -gt 0) { 25 + 60 * [math]::Min(1, $mb / $total) } else { 25 }
+        Write-InstallProgress 'data' $(if ($total -gt 0) { "Đang tải dữ liệu: $([math]::Round($mb)) / $([math]::Round($total)) MB" } else { "Đang tải dữ liệu: $([math]::Round($mb)) MB" }) $pct $mb
+    }
+    $p.WaitForExit()
+    $code = $p.ExitCode
+    $outLines = @(Get-Content -LiteralPath $outF -ErrorAction SilentlyContinue)
+    Get-Content -LiteralPath $errF -ErrorAction SilentlyContinue | Select-Object -Last 5 | ForEach-Object { Write-Host "    $_" }
+    Remove-Item -LiteralPath $outF, $errF -Force -ErrorAction SilentlyContinue
+    if ($code -ne 0) { throw "data sync failed (the current data, if any, is unchanged)" }
+    $r = ($outLines | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) | ConvertFrom-Json
     $what = if (Get-Prop $r 'up_to_date') { 'đã mới nhất' } else { "$(Get-Prop $r 'fetched_shards') phần tải về" }
     Add-Summary "Dữ liệu: phiên bản $(Get-Prop $r 'data_version') ($what)."
 }
@@ -447,6 +503,10 @@ function Open-Handover {
     param([string]$Uv)
     if ($ConfigFrom) { return $null }
     $src = if ($Handover) { $Handover } else { Find-Handover }
+    if ($src -and $NoPrompt -and -not $HandoverPassphrase -and -not $HandoverPassphraseFile) {
+        Add-Warning 'Không có mật khẩu gói cấu hình: giữ cấu hình hiện có.'
+        return $null
+    }
     if (-not $src) {
         Add-Warning 'Không tìm thấy gói cấu hình (Biblica\handover) trong OneDrive: bỏ qua web.json, chat_about.md và tunnel.'
         return $null
@@ -462,6 +522,14 @@ function Open-Handover {
     Set-PrivateDirAcl $tmp
     $applied = Join-Path $InstallRoot 'handover-applied.json'
     try {
+        if ($HandoverPassphraseFile -and -not $HandoverPassphrase) {
+            # read once, delete at once (written by BiblicaSetup.exe into the user's temp folder)
+            $ss = New-Object System.Security.SecureString
+            foreach ($c in [System.IO.File]::ReadAllText($HandoverPassphraseFile).Trim().ToCharArray()) { $ss.AppendChar($c) }
+            $ss.MakeReadOnly()
+            Remove-Item -LiteralPath $HandoverPassphraseFile -Force -ErrorAction SilentlyContinue
+            $HandoverPassphrase = $ss
+        }
         for ($try = 1; $try -le 3; $try++) {
             $sec = if ($HandoverPassphrase) { $HandoverPassphrase } else { Read-Host -AsSecureString 'Mật khẩu của gói cấu hình (người quản trị gửi qua tin nhắn)' }
             $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
@@ -657,10 +725,12 @@ function Install-TaskSet {
     $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     Register-BiblicaTask 'Biblica Server' $ps "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$runner`"" $true @($logon)
     Register-BiblicaTask 'Biblica Updater' $ps "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$urunner`"" $true @($logon)
+    $tray = Join-Path $InstallRoot 'app\current\tools\release\tray\biblica-tray.ps1'
+    Register-BiblicaTask 'Biblica Tray' $ps "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$tray`" -Port $Port" $true @($logon)
     if ($HaveTunnel) {
         Register-BiblicaTask 'Biblica Tunnel' $Cloudflared "tunnel --config `"$(Join-Path $CfDir 'config.yml')`" run" ([bool]$StartTunnel) @($logon)
     }
-    Add-Summary "Task Scheduler: Biblica Server và Biblica Updater (khi đăng nhập; tự cập nhật mỗi giờ)$(if ($HaveTunnel) { ', Biblica Tunnel (' + $(if ($StartTunnel) { 'BẬT' } else { 'tắt' }) + ')' })."
+    Add-Summary "Task Scheduler: Biblica Server, Biblica Updater và Biblica Tray (khi đăng nhập; tự cập nhật mỗi giờ; biểu tượng cạnh đồng hồ)$(if ($HaveTunnel) { ', Biblica Tunnel (' + $(if ($StartTunnel) { 'BẬT' } else { 'tắt' }) + ')' })."
 }
 
 function Set-Power {
@@ -749,50 +819,67 @@ if (-not $SkipData -and -not $DataSource) {
     }
 }
 
-$uv = $null; $cloudflared = $null
-Write-Step 'Công cụ (uv, ripgrep, cloudflared)'
-if (-not $SkipTools) {
-    $uv = Install-Tool 'uv' 'uv.exe' 'astral-sh.uv'
-    Install-Tool 'ripgrep' 'rg.exe' 'BurntSushi.ripgrep.MSVC' | Out-Null
-    $cloudflared = Install-Tool 'cloudflared' 'cloudflared.exe' 'Cloudflare.cloudflared'
-} else {
-    $uv = Find-Tool 'uv.exe'; $cloudflared = Find-Tool 'cloudflared.exe'
-}
-if (-not $uv -and -not $IsDryRun) { throw 'uv is missing' }
+$installCode = 1
+try {
+    $uv = $null; $cloudflared = $null
+    Write-Step 'Công cụ (uv, ripgrep, cloudflared)'; Write-InstallProgress 'tools' 'Công cụ (uv, ripgrep, cloudflared)'
+    if (-not $SkipTools) {
+        $uv = Install-Tool 'uv' 'uv.exe' 'astral-sh.uv'
+        Install-Tool 'ripgrep' 'rg.exe' 'BurntSushi.ripgrep.MSVC' | Out-Null
+        $cloudflared = Install-Tool 'cloudflared' 'cloudflared.exe' 'Cloudflare.cloudflared'
+    } else {
+        $uv = Find-Tool 'uv.exe'; $cloudflared = Find-Tool 'cloudflared.exe'
+    }
+    if (-not $uv -and -not $IsDryRun) { throw 'uv is missing' }
 
-Write-Step 'Ứng dụng (bản phát hành có chữ ký)'
-$appVer = Install-App $uv
-if ($appVer) { Add-Summary "Ứng dụng: phiên bản $appVer (chữ ký và sha256 đúng), $InstallRoot\app\current." }
+    Write-Step 'Ứng dụng (bản phát hành có chữ ký)'; Write-InstallProgress 'app' 'Ứng dụng (bản phát hành có chữ ký)'
+    $appVer = Install-App $uv
+    if ($appVer) { Add-Summary "Ứng dụng: phiên bản $appVer (chữ ký và sha256 đúng), $InstallRoot\app\current." }
 
-Write-Step 'Dữ liệu (OneDrive, có chữ ký)'
-if (-not $SkipData -and $DataSource) { Sync-Data $uv $(if ($appVer) { $appVer } else { '0.0.0' }) }
+    Write-Step 'Dữ liệu (OneDrive, có chữ ký)'; Write-InstallProgress 'data' 'Dữ liệu (OneDrive, có chữ ký)'
+    if (-not $SkipData -and $DataSource) { Sync-Data $uv $(if ($appVer) { $appVer } else { '0.0.0' }) }
 
-Write-Step 'Cấu hình và tunnel'
-$handoverDir = $null
-if ($uv) { $handoverDir = Open-Handover $uv }
-if ($handoverDir) { $ConfigFrom = $handoverDir }
-Install-Config
-$haveTunnel = $false
-if ($cloudflared -or $IsDryRun) { $haveTunnel = Install-Tunnel }
+    Write-Step 'Cấu hình và tunnel'; Write-InstallProgress 'config' 'Cấu hình và tunnel'
+    $handoverDir = $null
+    if ($uv) { $handoverDir = Open-Handover $uv }
+    if ($handoverDir) { $ConfigFrom = $handoverDir }
+    Install-Config
+    $haveTunnel = $false
+    if ($cloudflared -or $IsDryRun) { $haveTunnel = Install-Tunnel }
 
-if ($handoverDir -and (Test-Path -LiteralPath $handoverDir)) { Remove-Item -LiteralPath $handoverDir -Recurse -Force }   # the plain copies
+    if ($handoverDir -and (Test-Path -LiteralPath $handoverDir)) { Remove-Item -LiteralPath $handoverDir -Recurse -Force }   # the plain copies
 
-Write-Step 'Tác vụ tự chạy và nguồn điện'
-Write-InstallConfig
-Install-TaskSet $haveTunnel $cloudflared
-Set-Power
-if ($StartTunnel -and $haveTunnel -and -not $NoTasks -and $PSCmdlet.ShouldProcess('Biblica Tunnel', 'start')) {
-    Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tunnel'
-    Add-Warning 'Tunnel trên máy này ĐANG CHẠY: hãy chắc chắn connector trên máy Mac đã tắt (nếu không, trợ lý sẽ trả lời lỗi).'
-}
+    Write-Step 'Tác vụ tự chạy và nguồn điện'; Write-InstallProgress 'tasks' 'Tác vụ tự chạy và nguồn điện'
+    Write-InstallConfig
+    Install-TaskSet $haveTunnel $cloudflared
+    Set-Power
+    if ($StartTunnel -and $haveTunnel -and -not $NoTasks -and $PSCmdlet.ShouldProcess('Biblica Tunnel', 'start')) {
+        Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tunnel'
+        Add-Warning 'Tunnel trên máy này ĐANG CHẠY: hãy chắc chắn connector trên máy Mac đã tắt (nếu không, trợ lý sẽ trả lời lỗi).'
+    }
 
-Write-Step 'Kiểm tra'
-Invoke-SelfCheck $uv
-Start-AndCheck
-if (-not $NoTasks -and -not $NoStart -and $PSCmdlet.ShouldProcess('Biblica Updater', 'start')) {
-    $ut = Get-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Updater' -ErrorAction SilentlyContinue
-    if ($ut -and $ut.State -ne 'Running') {
-        try { Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Updater' } catch { Add-Warning 'Chưa chạy được trình cập nhật; nó sẽ chạy ở lần đăng nhập sau.' }
+    Write-Step 'Kiểm tra'; Write-InstallProgress 'checks' 'Kiểm tra'
+    Invoke-SelfCheck $uv
+    Start-AndCheck
+    if (-not $NoTasks -and -not $NoStart -and $PSCmdlet.ShouldProcess('Biblica Updater', 'start')) {
+        $ut = Get-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Updater' -ErrorAction SilentlyContinue
+        if ($ut -and $ut.State -ne 'Running') {
+            try { Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Updater' } catch { Add-Warning 'Chưa chạy được trình cập nhật; nó sẽ chạy ở lần đăng nhập sau.' }
+        }
+        $tt = Get-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tray' -ErrorAction SilentlyContinue
+        if ($tt -and $tt.State -ne 'Running') {
+            try { Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tray' } catch { Add-Warning 'Chưa hiện được biểu tượng cạnh đồng hồ; nó sẽ hiện ở lần đăng nhập sau.' }
+        }
+    }
+
+    $installCode = 0
+} finally {
+    if ($ProgressFile) {
+        $txt = (@($Summary | ForEach-Object { "- $_" }) + @($Warnings | ForEach-Object { "! $_" })) -join "`r`n"
+        try {
+            [System.IO.File]::WriteAllText("$ProgressFile.summary.txt", $txt, (New-Object System.Text.UTF8Encoding $true))
+            [System.IO.File]::AppendAllText($ProgressFile, "D|$installCode`r`n", [System.Text.Encoding]::ASCII)
+        } catch { Write-Verbose "progress: $_" }
     }
 }
 

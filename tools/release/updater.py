@@ -365,8 +365,12 @@ def try_app(ins: Install, st: Status, cur: str, v: str, assets: dict) -> str:
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
     try:
-        for n in (f"biblica-app-{v}.zip", "SHA256SUMS", "SHA256SUMS.sig"):
+        for n in ("SHA256SUMS", "SHA256SUMS.sig"):
             fetch(assets[n], stage / n)
+        for line in (stage / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
+            parts = line.split(maxsplit=1)               # every file listed is fetched and checked
+            if len(parts) == 2 and parts[1].lstrip("*") in assets:
+                fetch(assets[parts[1].lstrip("*")], stage / parts[1].lstrip("*"))
         import verify as V                        # the INSTALLED app's verify.py and key
         key = Path(ins.cfg.get("trusted_key") or (ins.app_root / "current" / "tools" / "release" / "signing.pub.pem"))
         try:

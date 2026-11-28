@@ -94,7 +94,7 @@ jobs:
         shell: pwsh
         run: |
           Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
-          $r = @('tools/release/install.ps1', 'tools/release/uninstall.ps1') | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Severity Warning, Error }
+          $r = @('tools/release/install.ps1', 'tools/release/uninstall.ps1', 'tools/release/tray/biblica-tray.ps1', 'tools/release/tray/TrayState.psm1') | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Severity Warning, Error }
           if ($r) { $r | Format-Table -AutoSize -Wrap | Out-String -Width 250 | Write-Host; exit 1 }
           Write-Host "PSScriptAnalyzer: clean"
       - name: fixtures (fake release, signed data, owner config)
@@ -291,14 +291,93 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/uninstall.ps1 -RemoveData -RemoveConfig
 
+  setup:
+    # P8.5i: BiblicaSetup.exe (Inno Setup 6) built from this commit, installed with /VERYSILENT
+    # (fixture release and data, the encrypted handover bundle), the tray icon and shortcuts
+    # checked, then the uninstaller (data kept). The tray's state logic runs under Pester.
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - name: tray state logic (Pester)
+        shell: powershell
+        run: |
+          Install-Module Pester -MinimumVersion 5.5 -Force -SkipPublisherCheck -Scope CurrentUser
+          Import-Module Pester -MinimumVersion 5.5
+          $r = Invoke-Pester -Path tools/release/tray -PassThru -Output Detailed
+          if ($r.FailedCount -gt 0 -or $r.PassedCount -eq 0) { exit 1 }
+      - name: Inno Setup and the exe
+        shell: powershell
+        run: |
+          choco install innosetup -y --no-progress | Out-Null
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $iscc /Qp /DAppVersion=9.9.9 "/O$env:RUNNER_TEMP\out" tools\release\setup\biblica.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem "$env:RUNNER_TEMP\out" | Format-Table Name, Length | Out-String | Write-Host
+      - name: fixtures
+        shell: bash
+        run: |
+          git tag v9.9.9
+          uv run tools/release/ci_fixture.py --tag v9.9.9 --out "$RUNNER_TEMP/fx"
+      - name: silent install (/VERYSILENT)
+        shell: powershell
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          $pp = Join-Path $env:TEMP 'ci-handover-pass.txt'
+          Copy-Item "$fx\handover-pass.txt" $pp
+          $ia = "-ReleaseDir $fx\release -TrustedKeyFile $fx\pub.pem -DataSource $fx\data -Port 8790 -HandoverPassphraseFile $pp"
+          $p = Start-Process "$env:RUNNER_TEMP\out\BiblicaSetup-9.9.9.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:RUNNER_TEMP\setup.log", "/INSTALLARGS=""$ia""") -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 30 | Write-Host
+          if ($p.ExitCode -ne 0) { throw "setup exit $($p.ExitCode)" }
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\setup.log" -Pattern 'install.ps1 exit code 0' -Quiet)) { throw 'install.ps1 did not finish with 0' }
+          if (Test-Path $pp) { throw 'the passphrase file was not deleted' }
+      - name: checks (server, tray, shortcuts, Apps & features, config)
+        shell: powershell
+        run: |
+          $s = Invoke-RestMethod -UseBasicParsing http://127.0.0.1:8790/api/status
+          if ($s.app_version -ne '9.9.9') { throw "app $($s.app_version)" }
+          $end = (Get-Date).AddSeconds(90)
+          do { $tray = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*biblica-tray.ps1*' }; if (-not $tray) { Start-Sleep 3 } } while (-not $tray -and (Get-Date) -lt $end)
+          if (-not $tray) { Get-ScheduledTask -TaskPath '\Biblica\' | Format-Table TaskName, State | Out-String | Write-Host; throw 'the tray icon is not running' }
+          $once = & powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Biblica\app\current\tools\release\tray\biblica-tray.ps1" -Port 8790 -Once
+          Write-Host "tray -Once: $once"
+          if (($once | ConvertFrom-Json).state -notin @('running', 'starting')) { throw "tray state $once" }
+          foreach ($l in @("$env:USERPROFILE\Desktop\Biblica.url", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Biblica.url")) { if (-not (Test-Path $l)) { throw "missing shortcut $l" } }
+          $key = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'Biblica' }
+          if (-not $key) { throw 'not in Apps & features' }
+          if (-not (Test-Path "$env:USERPROFILE\.config\biblica\web.json")) { throw 'the handover bundle was not applied' }
+          Write-Host 'server, tray, shortcuts, Apps & features and config OK'
+      - name: uninstall (keeps the data)
+        shell: powershell
+        run: |
+          $u = Get-ChildItem "$env:LOCALAPPDATA\Biblica\setup\unins*.exe" | Select-Object -First 1
+          $p = Start-Process $u.FullName -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
+          Start-Sleep 5
+          if (Get-ScheduledTask -TaskPath '\Biblica\' -ErrorAction SilentlyContinue) { throw 'tasks left' }
+          if (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*biblica-tray.ps1*' }) { throw 'tray still running' }
+          if (Test-Path "$env:USERPROFILE\Desktop\Biblica.url") { throw 'desktop shortcut left' }
+          if (Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'Biblica' }) { throw 'still in Apps & features' }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Biblica\data\current.json")) { throw 'data removed' }
+          if (Test-Path "$env:LOCALAPPDATA\Biblica\app") { throw 'app left' }
+          Write-Host 'uninstalled, data kept'
+      - name: logs
+        if: always()
+        shell: powershell
+        run: Get-ChildItem "$env:LOCALAPPDATA\Biblica\logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName -Tail 40 }
+
   release:
-    # A tag vX.Y.Z: build the reproducible zip and SHA256SUMS and attach them to the release.
-    # The signature (SHA256SUMS.sig) is added by the maintainer from a local build of the same
-    # tag (tools/release/release.sh); the signing key is never in GitHub.
+    # A tag vX.Y.Z: the reproducible zip, BiblicaSetup-X.Y.Z.exe, and SHA256SUMS listing both,
+    # attached to the release. The maintainer checks that the zip line equals a local build and
+    # signs this SHA256SUMS (tools/release/release.sh); the signing key is never in GitHub.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [tests, frontend, installer, updater]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    needs: [tests, frontend, installer, updater, setup]
+    runs-on: windows-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -306,15 +385,27 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
-      - name: build the zip
-        run: uv run --python 3.13 tools/release/build_zip.py "${GITHUB_REF_NAME}" --out dist
+      - name: build the zip and the exe
+        shell: powershell
+        run: |
+          uv run --python 3.13 tools/release/build_zip.py "$env:GITHUB_REF_NAME" --out dist
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          choco install innosetup -y --no-progress | Out-Null
+          $v = $env:GITHUB_REF_NAME.TrimStart('v')
+          & (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe') /Qp "/DAppVersion=$v" "/O$PWD\dist" tools\release\setup\biblica.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $exe = "BiblicaSetup-$v.exe"
+          $h = (Get-FileHash "dist\$exe" -Algorithm SHA256).Hash.ToLower()
+          [System.IO.File]::AppendAllText("$PWD\dist\SHA256SUMS", "$h  $exe`n", (New-Object System.Text.UTF8Encoding $false))
+          Get-Content dist\SHA256SUMS | Write-Host
       - name: attach to the release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" dist/*.zip dist/SHA256SUMS --clobber
+            gh release upload "${GITHUB_REF_NAME}" dist/*.zip dist/*.exe dist/SHA256SUMS --clobber
           else
-            gh release create "${GITHUB_REF_NAME}" dist/*.zip dist/SHA256SUMS \
+            gh release create "${GITHUB_REF_NAME}" dist/*.zip dist/*.exe dist/SHA256SUMS \
               --title "Biblica ${GITHUB_REF_NAME}" --notes "Unsigned until SHA256SUMS.sig is attached." --prerelease
           fi

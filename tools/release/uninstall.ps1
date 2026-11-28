@@ -29,7 +29,7 @@ $ErrorActionPreference = 'Stop'
 $TaskPath = '\Biblica\'
 $done = New-Object System.Collections.Generic.List[string]
 
-foreach ($name in @('Biblica Server', 'Biblica Updater', 'Biblica Tunnel')) {
+foreach ($name in @('Biblica Server', 'Biblica Updater', 'Biblica Tray', 'Biblica Tunnel')) {
     $t = Get-ScheduledTask -TaskPath $TaskPath -TaskName $name -ErrorAction SilentlyContinue
     if ($t -and $PSCmdlet.ShouldProcess($name, 'stop and unregister the scheduled task')) {
         Stop-ScheduledTask -TaskPath $TaskPath -TaskName $name -ErrorAction SilentlyContinue
