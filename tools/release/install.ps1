@@ -113,10 +113,18 @@ function Write-TextFile([string]$Path, [string]$Text) {
 }
 
 function Set-PrivateAcl([string]$Path) {
-    # Only this user may read the file (secrets: web.json, chat_about.md, tunnel credentials).
-    $who = "$($env:USERDOMAIN)\$($env:USERNAME)"
-    & icacls.exe $Path /inheritance:r /grant:r "${who}:(F)" | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "icacls failed on $Path" }
+    # Only this user may open the file (secrets: web.json, chat_about.md, tunnel credentials):
+    # inheritance off, one rule (this user, full control), checked afterwards.
+    $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = New-Object System.Security.AccessControl.FileSecurity
+    $acl.SetOwner($me)
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($me, 'FullControl', 'Allow')))
+    Set-Acl -LiteralPath $Path -AclObject $acl
+    $rules = @((Get-Acl -LiteralPath $Path).Access)
+    if ($rules.Count -ne 1 -or $rules[0].IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -ne $me) {
+        throw "could not make $Path private"
+    }
 }
 
 function Invoke-Capture([string]$Exe, [string[]]$Arguments, [switch]$WithStderr) {
