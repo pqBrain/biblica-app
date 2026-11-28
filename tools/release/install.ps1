@@ -775,7 +775,12 @@ function Start-AndCheck {
         }
         $deadline = (Get-Date).AddSeconds(45)
         while (-not $st -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 3; $st = Get-Status }
-        if (-not $st) {
+        $taskRuns = $false
+        if ($startedByTask) {
+            $tk = Get-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Server' -ErrorAction SilentlyContinue
+            $taskRuns = [bool]($tk -and $tk.State -eq 'Running')    # still starting (first uv environment): wait, never a second launcher
+        }
+        if (-not $st -and -not $taskRuns) {
             if ($startedByTask) { Add-Warning 'Tác vụ đã chạy nhưng máy chủ chưa trả lời; chạy trình khởi động trực tiếp.' }
             $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
             Start-Process -FilePath $ps -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$runner`"") -WindowStyle Hidden | Out-Null

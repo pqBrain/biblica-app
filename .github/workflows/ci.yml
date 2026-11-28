@@ -347,7 +347,9 @@ jobs:
           if (-not $tray) { Get-ScheduledTask -TaskPath '\Biblica\' | Format-Table TaskName, State | Out-String | Write-Host; throw 'the tray icon is not running' }
           $once = & powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Biblica\app\current\tools\release\tray\biblica-tray.ps1" -Port 8790 -Once
           Write-Host "tray -Once: $once"
-          if (($once | ConvertFrom-Json).state -notin @('running', 'starting')) { throw "tray state $once" }
+          # the fixture has an index but no models, so the server reports preload_error: the tray must say "error" then
+          $want = if ($s.preload_error) { @('error') } else { @('running', 'starting') }
+          if (($once | ConvertFrom-Json).state -notin $want) { throw "tray state $once (expected $($want -join '/'))" }
           foreach ($l in @("$env:USERPROFILE\Desktop\Biblica.url", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Biblica.url")) { if (-not (Test-Path $l)) { throw "missing shortcut $l" } }
           $key = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'Biblica' }
           if (-not $key) { throw 'not in Apps & features' }
