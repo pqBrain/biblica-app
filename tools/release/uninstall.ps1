@@ -47,9 +47,14 @@ $cfConfig = Join-Path $env:USERPROFILE '.cloudflared\config.yml'
 $procs += @(Get-CimInstance Win32_Process -Filter "Name = 'cloudflared.exe'" | Where-Object {
     $_.CommandLine -and $_.CommandLine.Contains($cfConfig)
 })
-foreach ($p in ($procs | Sort-Object ProcessId -Unique)) {
+# The launcher first (it would restart the server), then the rest; a child already stopped
+# with its parent's tree is fine ("not found").
+$ordered = @($procs | Where-Object { $_.Name -like 'powershell*' }) + @($procs | Where-Object { $_.Name -notlike 'powershell*' })
+foreach ($p in ($ordered | Select-Object -Unique)) {
     if ($PSCmdlet.ShouldProcess("$($p.Name) $($p.ProcessId)", 'stop the process and its children')) {
-        & taskkill.exe /PID $p.ProcessId /T /F 2>$null | Out-Null
+        $old = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try { & taskkill.exe /PID $p.ProcessId /T /F 2>&1 | Out-Null } finally { $ErrorActionPreference = $old }
     }
 }
 if ($procs) { $done.Add("Đã dừng $(@($procs).Count) tiến trình.") | Out-Null }
