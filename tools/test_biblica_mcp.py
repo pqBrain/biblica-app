@@ -784,7 +784,11 @@ def test_positions_ref_tiers_and_outside_fill(long_book, refs):
 @real
 def test_real_positions_ref_prefers_the_pericope(real_lib):
     """P6.10b, the coordinator's browser case: with ref Mk 8,27-30 the passages must be on that
-    pericope, not ones that cite 8:30 in a list of the silence commands."""
+    pericope, not ones that cite 8:30 in a list of the silence commands.
+    Needs the real bge-m3 embedder: without torch it is skipped (P8.5a-drift: a test
+    environment without torch made it fail with ModuleNotFoundError, read as data drift)."""
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
     import verse_index as VI
     try:
         VI.open_index(B.index_db(), B.ref_index_db()).close()

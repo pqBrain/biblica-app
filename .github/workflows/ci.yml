@@ -25,10 +25,6 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    # Windows: the first real run (2026-11-28) found 21 failures in the server code (os.pread,
-    # file modes, the fake CLI); fixed in P8.5a-win. Until then this leg reports and does not
-    # block a release. Remove continue-on-error once it is green.
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     timeout-minutes: 30
     env:
       PYTHONUTF8: "1"              # as the server runs (it re-execs itself with -X utf8 on Windows)
