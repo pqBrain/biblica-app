@@ -320,7 +320,8 @@ jobs:
           $body = Join-Path $env:RUNNER_TEMP 'chat.json'
           [System.IO.File]::WriteAllText($body, '{"message": "hold 75"}')
           $first = & curl.exe -s -N -m 8 -X POST -H 'Content-Type: application/json' -H 'Origin: http://127.0.0.1:8790' --data-binary "@$body" http://127.0.0.1:8790/api/chat
-          Write-Host "chat stream (first 8 s): $((($first | Select-Object -First 12) -join ' | ').Substring(0, 300))"
+          $txt = (@($first) | Select-Object -First 12) -join ' | '
+          Write-Host "chat stream (first 8 s): $($txt.Substring(0, [Math]::Min(300, $txt.Length)))"
           $info = Invoke-RestMethod -UseBasicParsing http://127.0.0.1:8790/api/chat/info
           Write-Host "chat active: $($info.active)"
           if ($info.active -lt 1) { throw 'no chat answer is running' }
