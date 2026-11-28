@@ -68,8 +68,8 @@ Source: "..\install.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\uninstall.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [INI]
-Filename: "{userdesktop}\Biblica.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://127.0.0.1:8770/"
-Filename: "{userprograms}\Biblica.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://127.0.0.1:8770/"
+Filename: "{userdesktop}\Biblica.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://127.0.0.1:8770/"; Flags: uninsdeletesection
+Filename: "{userprograms}\Biblica.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://127.0.0.1:8770/"; Flags: uninsdeletesection
 
 [UninstallDelete]
 Type: files; Name: "{userdesktop}\Biblica.url"

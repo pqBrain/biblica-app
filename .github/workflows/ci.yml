@@ -365,7 +365,8 @@ jobs:
           do {
             Start-Sleep 3
             $still = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'Biblica' }
-          } while (($still -or (Get-Process -Name 'unins*', '_iu*' -ErrorAction SilentlyContinue)) -and (Get-Date) -lt $end)
+          } while (($still -or (Test-Path "$env:USERPROFILE\Desktop\Biblica.url") -or (Get-Process -Name 'unins*', '_iu*' -ErrorAction SilentlyContinue)) -and (Get-Date) -lt $end)
+          Get-Content "$env:TEMP\Setup Log*.txt", "$env:TEMP\Uninstall*.txt" -Tail 20 -ErrorAction SilentlyContinue | Write-Host
           if (Get-ScheduledTask -TaskPath '\Biblica\' -ErrorAction SilentlyContinue) { throw 'tasks left' }
           if (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*biblica-tray.ps1*' }) { throw 'tray still running' }
           if (Test-Path "$env:USERPROFILE\Desktop\Biblica.url") { throw 'desktop shortcut left' }
