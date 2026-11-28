@@ -201,3 +201,12 @@ export function newConversation() {
   S.conv = null; S.messages = []; S.preview = null; persist(); renderList(); layout(); renderPreview();
   $('#chat-input').focus();
 }
+
+/* P8.3l: the feedback comment box stays in view when the on-screen keyboard opens (the shell
+   follows visualViewport, P8.3m; this scrolls the list so the box sits above the keyboard) */
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', () => {
+    const el = document.activeElement;
+    if (el && el.classList && el.classList.contains('fb-text')) setTimeout(() => el.scrollIntoView({ block: 'nearest' }), 50);
+  });
+}

@@ -1,0 +1,186 @@
+/* Phones, tablets and touch screens (P8.3m). Loaded last. Nothing here changes a desktop with a
+   mouse: the safe-area insets are 0 there, and the rest sits under (pointer: coarse), a phone
+   width, a short landscape height or the open on-screen keyboard (.kb, set by layout.js).
+
+   Safe areas: with viewport-fit=cover the page runs under the status bar, the notch and the home
+   indicator; text and controls keep out of them through --sa-t/r/b/l (from env(), and set by the
+   responsive tests to emulate a device, tools/webapp/e2e/responsive.py). */
+:root { --sa-t: env(safe-area-inset-top, 0px); --sa-r: env(safe-area-inset-right, 0px);
+  --sa-b: env(safe-area-inset-bottom, 0px); --sa-l: env(safe-area-inset-left, 0px);
+  --app-h: calc(100vh - var(--sa-t)); -webkit-text-size-adjust: 100%; text-size-adjust: 100% }
+@supports (height: 100dvh) { :root { --app-h: calc(100dvh - var(--sa-t)) } }
+/* the on-screen keyboard is open: the app is as tall as what stays visible above it */
+:root.kb { --app-h: calc(var(--vv-h) - var(--sa-t)) }
+
+body { padding-top: var(--sa-t) }
+body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top: 0; height: var(--sa-t); background: var(--side); pointer-events: none }
+.shell { padding-left: var(--sa-l); padding-right: var(--sa-r) }
+.side, .dock { top: var(--sa-t) }
+.dock #chat-root { padding-bottom: var(--sa-b) }
+.dock-fab { right: calc(18px + var(--sa-r)); bottom: calc(18px + var(--sa-b)) }
+#toast { bottom: calc(20px + var(--sa-b)) }
+.settings select { max-width: min(460px, 100%) }
+
+/* Ask Biblica as a drawer (below 1200 px) and the filters as a sheet (below 900 px) */
+@media (max-width: 1199px) {
+  .dock { top: var(--sa-t); padding-right: var(--sa-r) }
+  .kb .dock, .kb .shell.ask-full .dock { position: fixed; top: calc(var(--vv-t) + var(--sa-t)); bottom: auto; height: calc(var(--vv-h) - var(--sa-t)); z-index: 45 }
+  .kb .shell.ask-full .dock { left: 0; right: 0; width: auto }
+  .kb .dock #chat-root { padding-bottom: 0 }
+  /* the keyboard is open for another field (an answer's feedback, P8.3l): the main input steps aside */
+  .kb #chat-root:has(textarea:focus:not(#chat-input)) #chat-form { display: none }
+}
+@media (max-width: 899px) {
+  .fpop { left: calc(8px + var(--sa-l)); right: calc(8px + var(--sa-r)); bottom: calc(8px + var(--sa-b)); max-height: calc(var(--app-h) - var(--sa-b) - 24px) }
+  .kb .fpop { top: calc(var(--vv-t) + var(--sa-t) + 8px); bottom: auto; max-height: calc(var(--vv-h) - var(--sa-t) - 16px) }
+}
+
+/* the phone navigation (index.html): hidden on wider screens, where side-pan is plain sidebar items */
+.side-more, .tabbar { display: none }
+.side-pan { display: contents }
+#qgo .qi { display: none }
+
+/* ---------- phone (below 768 px): one navigation, the tab bar at the bottom ----------
+   The header keeps the name and a menu button (Verse workspace, Settings, VI / EN, theme);
+   Search, Book and Ask are the three tabs of the bar (layout.js phoneNav, workspace.js tabbarGo). */
+@media (max-width: 767px) {
+  :root { --top-h: 52px; --tab-h: calc(58px + var(--sa-b)) }
+  :root.kb { --tab-h: 0px }
+  .side, .shell.side-mini .side { top: var(--sa-t); gap: 0; padding: 6px 8px 6px 14px; overflow: visible }
+  .side-top, .shell.side-mini .side-top { flex: 1 1 auto; justify-content: space-between; align-items: center }
+  .shell .side .brand, .shell.side-mini .side .brand { display: flex; min-height: 40px; align-items: center; padding: 0 }
+  .shell .side .brand-name, .shell.side-mini .side .brand-name { display: inline; font-size: 21px }
+  .shell .side .brand-b, .shell.side-mini .side .brand-b { display: none }
+  .side-more { display: grid; place-items: center; width: 44px; height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--ink2); padding: 0 }
+  .side-more svg { width: 22px; height: 22px }
+  .side.more-open .side-more { background: var(--acc-bg); color: var(--acc-ink) }
+
+  /* the menu: a panel under the header */
+  .side-pan { display: none }
+  .side.more-open .side-pan { display: flex; flex-direction: column; align-items: stretch; gap: 4px; position: fixed; z-index: 80;
+    top: calc(var(--sa-t) + var(--top-h) - 4px); right: calc(8px + var(--sa-r)); width: min(280px, calc(100vw - 16px)); padding: 8px;
+    max-height: calc(100vh - var(--sa-t) - var(--top-h) - var(--sa-b) - 8px); overflow-y: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 14px 36px rgba(27,30,36,.22) }
+  .side .side-pan a[data-nav], .shell.side-mini .side .side-pan a[data-nav] { display: flex; justify-content: flex-start; gap: 12px; min-height: 44px; padding: 0 12px; order: 0 }
+  .side .side-pan .nl, .shell.side-mini .side .side-pan .nl { display: inline; font-size: 15px }
+  /* Search and Ask are tabs of the bar */
+  .side .side-pan a[data-nav="search"], .side .side-pan a[data-nav="ask"], .shell.side-mini .side .side-pan a[data-nav="search"],
+  .shell.side-mini .side .side-pan a[data-nav="ask"], .side-pan .grow, .side-pan .side-status { display: none }
+  .side-pan .side-lang, .shell.side-mini .side-pan .side-lang { display: flex; flex-direction: row; align-self: stretch; margin: 4px 0 0; order: 0 }
+  .side-pan .side-lang button, .shell.side-mini .side-pan .side-lang button { flex: 1 1 0; min-height: 40px; font-size: 15px; padding: 0 }
+  .shell.side-mini .side-pan .side-lang button + button { border-top: 0; border-left: 1px solid var(--line) }
+  .side-pan .side-theme, .shell.side-mini .side-pan .side-theme { display: flex; align-self: stretch; justify-content: flex-start; gap: 12px; width: auto; height: 44px; margin: 0; padding: 0 12px; order: 0; font-size: 15px }
+  .side-pan .side-theme .nl, .shell.side-mini .side-pan .side-theme .nl { display: inline }
+
+  /* the tab bar */
+  .tabbar { display: grid; grid-template-columns: repeat(3, 1fr); position: fixed; z-index: 40; left: 0; right: 0; bottom: 0;
+    height: var(--tab-h); padding: 0 var(--sa-r) var(--sa-b) var(--sa-l); background: var(--panel); border-top: 1px solid var(--line) }
+  .tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; background: transparent; color: var(--mute); font-size: 14px; font-weight: 600; padding: 4px 0 0 }
+  .tabbar svg { width: 24px; height: 24px }
+  .tabbar [aria-current="page"] { color: var(--acc) }
+  .kb .tabbar { display: none }
+  .ws-tabs, .dock-fab { display: none !important }
+
+  /* heights between the header and the tab bar */
+  body { padding-bottom: var(--tab-h) }
+  .shell.ws-mode #view { height: calc(var(--app-h) - var(--top-h) - var(--tab-h)) }
+  .shell, .shell.side-mini { min-height: calc(var(--app-h) - var(--tab-h)) }
+  .shell.ask-full .dock, .kb .shell.ask-full .dock { height: calc(var(--app-h) - var(--top-h) - var(--tab-h)) }
+  .shell.ask-full .dock #chat-root { padding-bottom: 0 }
+  .kb .shell.ask-full .dock { position: static; height: calc(var(--vv-h) - var(--sa-t) - var(--top-h)) }
+  /* Ask Biblica as a drawer (from a citation or the book): between the header and the tab bar */
+  .shell.chat-over .dock { top: calc(var(--sa-t) + var(--top-h)); bottom: var(--tab-h); width: 100vw }
+  .kb .shell.chat-over .dock { bottom: auto }
+  .res-sc { padding-bottom: 24px }
+  .strip { padding-bottom: 24px }
+  .fpop { bottom: calc(8px + var(--tab-h)); max-height: calc(var(--app-h) - var(--top-h) - var(--tab-h) - 16px) }
+  #toast { bottom: calc(12px + var(--tab-h)) }
+
+  /* Ask on the phone: no expand or close buttons, suggestions as cards of one width */
+  #chat-full, #chat-hide, #chat-back { display: none !important }
+  .chat-ex { align-items: stretch }
+  .chat-ex .btn { width: 100%; text-align: left; justify-content: flex-start }
+  .chat-hello { text-align: left }
+  /* the head on one row: New conversation as a + button; no empty preview band before a citation */
+  #chat-root #chat-new .cl { display: none }
+  #chat-root #chat-new { width: 40px; padding: 0; justify-content: center }
+  .chat-head { flex-wrap: nowrap }
+  #chat-root .chat-preview:has(> .empty:only-child), #chat-root:has(.chat-preview > .empty:only-child) #chat-toggle { display: none }
+  /* the book toolbar fits: the printed page box only (the pdf box from 400 px), no quality badge below 400 px */
+  .rbar2 { gap: 4px }
+
+  /* the search row: the field takes the width; Search is a magnifier, with its word from 400 px */
+  .qbar2 input[type=search] { text-overflow: ellipsis }
+  #qgo { display: inline-grid; place-items: center; width: 44px; padding: 0 }
+  #qgo .qi { display: block; width: 20px; height: 20px }
+  #qgo .ql { display: none }
+  .examples { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; white-space: nowrap; padding-bottom: 2px }
+  .examples::-webkit-scrollbar { display: none }
+  .examples > * { flex: 0 0 auto }
+
+  .settings { padding: 12px 14px }
+  .settings select { width: 100% }
+  /* WebKit keeps the width of a select's longest option in the card's overflow (384 px on any phone) */
+  .settings { overflow-x: clip }
+  .settings p, .settings .small { overflow-wrap: anywhere }
+}
+@media (max-width: 399px) {
+  .rbar2 .pgbox:has(#jpdf), .rd-head .rd-badge { display: none }
+}
+@media (min-width: 400px) and (max-width: 767px) {
+  #qgo { display: inline-flex; width: auto; padding: 0 14px; gap: 6px }
+  #qgo .ql { display: inline }
+  #qgo .qi { width: 17px; height: 17px }
+}
+/* a phone in landscape: the bar keeps its icons only */
+@media (max-width: 767px) and (max-height: 500px) {
+  :root { --top-h: 48px; --tab-h: calc(46px + var(--sa-b)) }
+  .side, .shell.side-mini .side { padding-top: 4px; padding-bottom: 4px }
+  .tabbar .tl { display: none }
+  .tabbar { padding-top: 2px }
+}
+
+/* ---------- a short landscape screen (768 px and wider): a short menu column, everything in reach ---------- */
+@media (max-height: 500px) and (min-width: 768px) {
+  .side, .shell.side-mini .side { padding-top: 8px; padding-bottom: 8px; gap: 2px }
+  .shell.side-mini .side-top { gap: 2px; padding-bottom: 4px }
+  .shell.side-mini .side .brand { display: none }
+  .shell.side-mini .side a[data-nav] { padding: 0; min-height: 40px; align-items: center }
+  /* VI | EN side by side: the narrow menu is a little wider so both stay 40 px */
+  .shell.side-mini { --side-mini: 96px }
+  .shell.side-mini .side-lang { flex-direction: row; margin: 2px 0 }
+  .shell.side-mini .side-lang button + button { border-top: 0; border-left: 1px solid var(--line) }
+}
+
+/* ---------- touch screens: 40 px targets, 16 px inputs (no zoom on focus), 14 px text ---------- */
+@media (pointer: coarse) {
+  .btn, .btn.icon, .btn.icon2, .btn.sm, .btn.sm2, .rbar2 .btn, .rbar2 .btn.icon, .qbar2 .btn, .seg button,
+  .side-tg, .side-theme, .fchip button, .chat-dock #chat-new { min-height: 40px; min-width: 40px }
+  .btn.sm { padding: 0 12px }
+  input[type=text], input[type=search], input[type=number], select, textarea,
+  .rsel select, .rbar2 .pgbox input, .chat-form textarea { min-height: 40px; font-size: 16px }
+  /* WebKit draws a select at its height, not its min-height */
+  select, .rsel select, .filters select, .fpop-b select, .settings select { height: 40px }
+  .side a[data-nav], .side .brand { min-height: 40px }
+  .shell.side-mini .side .brand { min-width: 40px; justify-content: center }
+  .side a[data-nav] { align-items: center }
+  a.chip, .hit-f a.ref, .pv-tools a, a#chat-back, a#chat-full { display: inline-flex; align-items: center; min-height: 40px; padding-left: 12px; padding-right: 12px }
+  /* text links: a 40 px tall hit area without moving the text (padding taken back by margin) */
+  .hit-t, .hit-f a.open, .vtabs a, details > summary, .examples button, .reset, .rs-info .openpdf {
+    display: inline-block; padding-top: 10px; padding-bottom: 10px; margin-top: -10px; margin-bottom: -10px; min-height: 40px }
+  .fpop-b.filters .reset { margin: 0 }
+  .chat-ex .btn { min-height: 44px }
+  .msg-fb .btn, .msg-fb .btn.fb { min-width: 44px }   /* the answer's thumbs (P8.3l) */
+  /* the closed page tools drawer waits off to the right: keep it out of the page's width */
+  .rd-body { overflow: clip }
+  .hit-f [data-cite] { font-size: 14px !important; padding: 0 12px !important }  /* sized inline in search.js */
+
+  .chip, .small, .label, .seg, .badge, .hit-f, .hit-f .btn, .examples, .examples button, .filters, .filters legend,
+  .pgbox, .rbar2 .zlab, .rd-title .small, #chat-model, #chat-toggle, #chat-new .cl, #chat-back, #chat-full, .msg-tools, .msg-tools .btn,
+  .chat-foot, .chat-dock .chat-foot, .msg .who, .msg-steps, .msg-status, .msg-err, .pv-tools, .pv-tools .btn, .pv-label .small, #pv-note,
+  .chat-preview .empty, .cite-chip, .msg.asst .md code, .ask code, .meta-list, .bt-grid > div.h, .bt-foot, .vtabs a, .vgroup h2,
+  .vbook .pp, .yr, .side-status, .cite .small, .update-banner, .text .tag, .text .running_header, .text .page_number,
+  .timeline .tick, .st-sum, .rp-float, .reset, .hit-f a.ref, .hit-f .btn.sm, .ws-res .hit-f .btn, #pv-close, .pv-head button, .msg-fb .btn { font-size: 14px }
+  .label, .vgroup h2 { letter-spacing: .04em }
+  .badge { min-width: 22px; height: 22px; border-radius: 11px }
+}

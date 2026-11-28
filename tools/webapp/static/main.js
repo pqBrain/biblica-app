@@ -23,7 +23,7 @@ import { resume } from './chat/stream.js';
 import { applyChrome, loadStatus } from './chrome.js';
 import { $ } from './dom.js';
 import { tr } from './i18n.js';
-import { DOCK, MQ, UI, applyLayout, dragWidth, saveUi, sideMini, toggleChat } from './layout.js';
+import { DOCK, MQ, UI, applyLayout, dragWidth, followViewport, phoneNav, saveUi, sideMini, toggleChat } from './layout.js';
 import { route } from './router.js';
 import { initPlaces } from './state.js';
 
@@ -35,6 +35,8 @@ $('#side-tg').addEventListener('click', () => { UI.side = sideMini() ? 'open' : 
 $('#dock-fab').addEventListener('click', () => toggleChat(true));
 dragWidth($('#dock-gutter'), 'chatW', x => $('#shell').getBoundingClientRect().right - x, 300, 760);
 applyLayout();
+followViewport();
+phoneNav();
 loadStatus().then(route);
 // the chat panel (built once, kept across pages), and an answer that was coming when the page closed
 mountDock();

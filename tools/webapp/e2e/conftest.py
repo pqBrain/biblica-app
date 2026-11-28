@@ -96,11 +96,17 @@ def server(tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
-def browser():
+def pw():
+    """One Playwright driver for the whole run (two sync drivers cannot run at once)."""
     with sync_playwright() as p:
-        b = p.chromium.launch()
-        yield b
-        b.close()
+        yield p
+
+
+@pytest.fixture(scope="session")
+def browser(pw):
+    b = pw.chromium.launch()
+    yield b
+    b.close()
 
 
 class Page:
@@ -124,7 +130,7 @@ class Page:
     def shot(self, name):
         SHOTS.mkdir(parents=True, exist_ok=True)
         # hide numbers that change from run to run (timings, chat seconds) so shots compare
-        self.page.add_style_tag(content="#rcount, .msg-tools .small, .msg-status .el { visibility: hidden !important }"
+        self.page.add_style_tag(content="#rcount .rtime, .msg-tools .small, .msg-status .el { visibility: hidden !important }"
                                         " * { caret-color: transparent !important; transition: none !important; animation: none !important }")
         self.page.screenshot(path=str(SHOTS / f"{name}.png"))
 

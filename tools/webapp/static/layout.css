@@ -198,7 +198,7 @@ main#view { padding: 24px 28px 60px }
   .fpop-b.filters { grid-template-columns: 1fr 1fr }
 }
 /* ---------- phone: the menu is a top bar ---------- */
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   :root { --top-h: 49px }
   .shell, .shell.side-mini { flex-direction: column }
   .side, .shell.side-mini .side { position: sticky; top: 0; z-index: 30; height: var(--top-h); width: auto; flex: 0 0 auto; flex-direction: row; align-items: center; gap: 2px;
@@ -250,6 +250,6 @@ main#view { padding: 24px 28px 60px }
 .ws-res .more .btn { min-width: 60% }
 @container (max-width: 520px) { .btn.tools .tl { display: none } }
 .ws-rd { container-type: inline-size }
-@media (max-width: 640px) { .btn.tools .tl { display: none } }
+@media (max-width: 767px) { .btn.tools .tl { display: none } }
 .ws-rd > .rd-head, .ws-rd > .rbar2 { flex: 0 0 auto }
-@media (max-width: 640px) { #b-spread, .rbar2 .pgbox .tab { display: none } }
+@media (max-width: 767px) { #b-spread, .rbar2 .pgbox .tab { display: none } }

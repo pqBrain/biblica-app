@@ -14,7 +14,7 @@ import { LAST, SS, saveScroll, setLast } from './state.js';
 export const SEARCH_KEYS = ['q', 'mode', 'where', 'gospel', 'lang', 'genre', 'author', 'year_from', 'year_to', 'k', 'group', 'sort', 'lemma'];
 export const READ_KEYS = ['book', 'pdf', 'hl', 'line', 'printed', 'at'];
 /** the workspace: keys of the search and book on screen, the narrow-screen tab, the params */
-export const WS = { sKey: /** @type {string | null} */ (null), rKey: /** @type {string | null} */ (null), tab: 'res', name: 'search',
+export const WS = { sKey: /** @type {string | null} */ (null), rKey: /** @type {string | null} */ (null), tab: 'res', /** @type {string | null} */ want: null, last: '#/search', name: 'search',
   sp: /** @type {Record<string, string>} */ ({}), rp: /** @type {Record<string, string>} */ ({}), st: 0, /** @type {IntersectionObserver | null} */ moreIo: null };
 /**
  * The non-empty values of these keys.
@@ -75,6 +75,7 @@ export function Workspace(p, name) {
   const sNew = sk !== WS.sKey, rNew = rk !== WS.rKey;
   if (rNew) WS.tab = rp.book ? 'book' : 'res';
   else if (sNew) WS.tab = 'res';
+  if (WS.want) { WS.tab = WS.want; WS.want = null; }      // the phone tab bar asked for a pane
   if (sNew) { WS.sKey = sk; SearchPane(sp); }
   if (rNew) { WS.rKey = rk; Reader(rp); }
   else if (rp.at && READER.ready && +rp.at !== READER.cur && READER.byPdf && READER.byPdf.has(+rp.at)) goPage(+rp.at);
@@ -83,9 +84,34 @@ export function Workspace(p, name) {
   wsSync();
 }
 export function wsTabs() {
-  const ws = $('#ws'); if (!ws) return;
-  ws.dataset.tab = WS.tab;
-  $$('[data-wtab]', ws).forEach(b => b.setAttribute('aria-selected', String(b.dataset.wtab === WS.tab)));
+  const ws = $('#ws');
+  if (ws) {
+    ws.dataset.tab = WS.tab;
+    $$('[data-wtab]', ws).forEach(b => b.setAttribute('aria-selected', String(b.dataset.wtab === WS.tab)));
+  }
+  markTabbar();
+}
+/* P8.3m: the phone tab bar (Search / Book / Ask, index.html #tabbar): labels and the tab on
+   screen; the last search URL, so Search and Book come back to it from Ask or Settings */
+export function markTabbar() {
+  const bar = $('#tabbar'); if (!bar) return;
+  const h = location.hash, ws = $('#ws');
+  if (ws && /^#\/(search|read)/.test(h)) WS.last = h;
+  const on = h.startsWith('#/ask') ? 'ask' : ws ? WS.tab : '';
+  const L = /** @type {Record<string, string>} */ ({ res: 'Search', book: 'Book', ask: 'Ask' });
+  $$('[data-bt]', bar).forEach(b => {
+    const t = b.dataset.bt || '';
+    if (t === on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    const l = $('.tl', b); if (l) l.textContent = tr(L[t]);
+  });
+  bar.setAttribute('aria-label', tr('Sections'));
+  const m = $('#side-more'); if (m) { m.setAttribute('aria-label', tr('Menu')); m.title = tr('Menu'); }
+}
+/** a tab of the phone tab bar: Ask is its own page; Search and Book are the panes of the workspace */
+export function tabbarGo(/** @type {string} */ t) {
+  if (t === 'ask') { if (!location.hash.startsWith('#/ask')) location.hash = '#/ask'; return; }
+  if ($('#ws')) { WS.tab = t; wsTabs(); return; }
+  WS.want = t; location.hash = WS.last;
 }
 export function restoreResScroll() {
   const y = (SS.get('scroll') || {})['res:' + WS.sKey];

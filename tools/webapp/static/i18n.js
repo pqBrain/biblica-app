@@ -7,7 +7,7 @@ import { LS } from './state.js';
 export const VI = {
   // sidebar and shared
   'Main': 'Điều hướng chính', 'Search': 'Tìm kiếm', 'Verse workspace': 'Không gian câu Kinh Thánh', 'Reader': 'Trình đọc',
-  'Ask': 'Hỏi', 'Settings': 'Cài đặt', 'Language': 'Ngôn ngữ', 'Light': 'Sáng', 'Dark': 'Tối', 'Device': 'Theo thiết bị', 'Theme: {now} (click for {next})': 'Giao diện: {now} (bấm để chọn {next})', 'Connecting…': 'Đang kết nối…', 'Ready': 'Sẵn sàng',
+  'Ask': 'Hỏi', 'Sections': 'Các mục', 'Menu': 'Trình đơn', 'Settings': 'Cài đặt', 'Language': 'Ngôn ngữ', 'Light': 'Sáng', 'Dark': 'Tối', 'Device': 'Theo thiết bị', 'Theme: {now} (click for {next})': 'Giao diện: {now} (bấm để chọn {next})', 'Connecting…': 'Đang kết nối…', 'Ready': 'Sẵn sàng',
   'Loading models…': 'Đang tải mô hình…', '{n} books': '{n} sách', 'Sign out': 'Đăng xuất', 'Report an error': 'Báo lỗi',
   'Search results': 'Kết quả tìm kiếm', 'Loading…': 'Đang tải…', 'Close': 'Đóng', 'Open': 'Mở', 'Cite': 'Trích dẫn',
   'p.': 'tr.', 'n.d.': 'k.r.n.', 'no printed page': 'không có số trang in', 'Citation copied': 'Đã sao chép trích dẫn',

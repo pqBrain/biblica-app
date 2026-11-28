@@ -21,7 +21,7 @@ export function SearchPane(p) {
     <div class="qbar2">
       <input id="q" name="q" type="search" value="${esc(p.q || '')}" placeholder="${tr('Mc 4,26-34 · αὐτομάτη · regno di Dio · a question in any language')}" aria-label="${tr('Search')}">
       <button type="button" class="btn fbtn" id="fbtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="fpop" title="${tr('Search mode, where to search, Gospel, language, genre, author, year')}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M6 10h8M8.5 15h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="fl">${tr('Filters')}</span>${act.length ? `<span class="badge" aria-label="${tr('{n} active', { n: act.length })}">${act.length}</span>` : ''}</button>
-      <button class="btn primary" id="qgo">${tr('Search')}</button>
+      <button class="btn primary" id="qgo" aria-label="${tr('Search')}"><svg class="qi" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="m12.4 12.4 4.3 4.3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg><span class="ql">${tr('Search')}</span></button>
     </div>
     ${act.length ? `<div class="fchips">${act.map(([k, v]) => `<span class="chip pill fchip">${esc(tr(FLABEL[k]))}: ${esc(v)}<button type="button" data-unf="${k}" aria-label="${tr('Remove')}" title="${tr('Remove')}">×</button></span>`).join('')}<button type="button" class="reset" id="reset">${tr('Clear filters')}</button></div>` : ''}
     <div class="fpop" id="fpop" role="dialog" aria-modal="false" aria-label="${tr('Filters')}" hidden>
@@ -187,7 +187,7 @@ export function renderResults(v) {
   const hits = sortHits(r.hits || [], v.s);
   const nb = new Set(hits.map(h => h.book_id || h.path)).size;
   $('#rbar').hidden = false;
-  $('#rcount').innerHTML = `<strong>${tr('{n} passages', { n: hits.length + (r.end ? '' : '+') })}</strong> ${tr('in {n} books', { n: nb })} · ${(ms / 1000).toFixed(2)} s <span class="mute small">· ${tr('mode')} ${esc(tr(MODE[r.mode] || r.mode))}${r.note && UILANG === 'en' && !/^ref filter/.test(r.note) ? ' · ' + esc(r.note) : ''}</span>`;
+  $('#rcount').innerHTML = `<strong>${tr('{n} passages', { n: hits.length + (r.end ? '' : '+') })}</strong> ${tr('in {n} books', { n: nb })} · <span class="rtime">${(ms / 1000).toFixed(2)} s</span> <span class="mute small">· ${tr('mode')} ${esc(tr(MODE[r.mode] || r.mode))}${r.note && UILANG === 'en' && !/^ref filter/.test(r.note) ? ' · ' + esc(r.note) : ''}</span>`;
   if (!hits.length) { res.innerHTML = `<div class="card empty">${tr('Not found in the library. Try other words, another language, or the mode “Meaning only”.')}</div>`; return; }
   const hq = [r.text_query || '', (r.detected || {}).ref_text ? '' : ''].join(' ');
   if (v.g === 'book') {

@@ -39,7 +39,7 @@
 .side-theme svg { width: 15px; height: 15px; flex: 0 0 15px }
 .shell.side-mini .side-theme { align-self: center; margin: 4px 0; padding: 0 7px }
 .shell.side-mini .side-theme .nl { display: none }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .side-theme, .shell.side-mini .side-theme { flex: 0 0 auto; order: 1; margin: 0 6px 0 0; padding: 0 8px }
   .side-theme .nl { display: none }
 }

@@ -97,12 +97,12 @@ function renderAi() {
   const others = ST.all_providers.filter(p => !order.includes(p));
   const li = (p, on) => {
     const s = st[p], pill = !on ? '' : s && s.ok ? `<span class="pill ok">${esc(t('ready'))}</span>` : `<span class="pill warn">${esc(t('notReady'))}${s && s.why ? ': ' + esc(s.why) : ''}</span>`;
-    return `<li data-p="${p}"><b>${esc(p)}</b>${pill}<span class="grow"></span>${on ? `<button type="button" class="btn sm" data-mv="-1">${esc(t('up'))}</button><button type="button" class="btn sm" data-mv="1">${esc(t('down'))}</button><button type="button" class="btn sm" data-off>${esc(t('off'))}</button>` : `<button type="button" class="btn sm" data-on>${esc(t('use'))}</button>`}</li>`;
+    return `<li data-p="${p}"><b>${esc(p)}</b>${pill}<span class="acts">${on ? `<button type="button" class="btn sm" data-mv="-1">${esc(t('up'))}</button><button type="button" class="btn sm" data-mv="1">${esc(t('down'))}</button><button type="button" class="btn sm" data-off>${esc(t('off'))}</button>` : `<button type="button" class="btn sm" data-on>${esc(t('use'))}</button>`}</span></li>`;
   };
   const keyRow = p => {
     const impl = p === 'anthropic';
-    return `<div class="row" data-kp="${p}"><b style="min-width:90px">${esc(p)}</b>
-      <code>${esc(ST.keys[p] || t('none'))}</code>
+    return `<div class="row" data-kp="${p}"><b class="kname">${esc(p)}</b>
+      ${ST.keys[p] ? `<code>${esc(ST.keys[p])}</code>` : `<span class="mute">${esc(t('none'))}</span>`}
       ${impl ? `<input class="key" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(t('paste'))}" aria-label="${esc(t('paste'))}">
       <button type="button" class="btn primary" data-ksave>${esc(t('save'))}</button>
       <button type="button" class="btn" data-ktest${ST.keys[p] ? '' : ' disabled'}>${esc(t('test'))}</button>
@@ -120,18 +120,18 @@ function renderAi() {
     ${['anthropic', 'openai', 'gemini'].map(keyRow).join('')}
     <div class="row"><label class="f">${esc(t('model'))}<select id="model">${ST.models.map(m => `<option${m === a.model ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
     <label class="f">${esc(t('effort'))}<select id="effort">${['low', 'medium', 'high'].map(m => `<option${m === (a.effort || 'medium') ? ' selected' : ''}>${m}</option>`).join('')}</select></label>
-    <button type="button" class="btn" id="save-model" style="align-self:flex-end">${esc(t('save'))}</button></div></section>
+    <button type="button" class="btn end" id="save-model">${esc(t('save'))}</button></div></section>
   <section class="card"><h2>${esc(t('limits'))}</h2>
     <div class="row"><label class="f">${esc(t('cap'))}<input id="cap" type="number" min="0" max="1000" step="0.5" value="${esc(ST.cap_usd_day)}"></label>
     <label class="f">${esc(t('ipLimit'))}<input id="iph" type="number" min="0" max="10000" step="1" value="${esc(ST.ip_per_hour)}"></label>
-    <button type="button" class="btn primary" id="save-limits" style="align-self:flex-end">${esc(t('saveLimits'))}</button></div>
+    <button type="button" class="btn primary end" id="save-limits">${esc(t('saveLimits'))}</button></div>
     <p class="small">${esc(t('spent'))}: <b>${usd(ST.spent_today)} USD</b> / ${esc(ST.cap_usd_day)} USD</p>
     <label class="row small"><input type="checkbox" id="exp"${ST.export_onedrive ? ' checked' : ''}> ${esc(t('export'))}</label></section>
   <section class="card"><h2>${esc(t('access'))}</h2><p class="small mute">${esc(t('accessHelp'))}</p>
     <p class="small">${esc(t('team'))}: ${pill(acc.team)} · ${esc(t('aud'))}: ${pill(acc.aud)} · ${esc(t('emails'))}: ${acc.emails ? `<span class="pill ok">${acc.emails}</span>` : pill(false)}</p></section>
-  <section class="card"><h2>${esc(fmt(t('prices'), { d: prices.date }))}</h2><div class="scroll"><table>
-    <tr><th>model</th><th class="num">input</th><th class="num">output</th><th class="num">${esc(t('cacheR'))}</th><th class="num">${esc(t('cacheW'))}</th></tr>
-    ${Object.entries(prices.models).map(([m, p]) => `<tr><td>${esc(m)}</td><td class="num">${p.input}</td><td class="num">${p.output}</td><td class="num">${p.cache_read}</td><td class="num">${p.cache_write}</td></tr>`).join('')}
+  <section class="card"><h2>${esc(fmt(t('prices'), { d: prices.date }))}</h2><div class="scroll"><table class="cards">
+    <tr class="h"><th>model</th><th class="num">input</th><th class="num">output</th><th class="num">${esc(t('cacheR'))}</th><th class="num">${esc(t('cacheW'))}</th></tr>
+    ${Object.entries(prices.models).map(([m, p]) => `<tr><td><b>${esc(m)}</b></td><td class="num" data-l="input">${p.input}</td><td class="num" data-l="output">${p.output}</td><td class="num" data-l="${esc(t('cacheR'))}">${p.cache_read}</td><td class="num" data-l="${esc(t('cacheW'))}">${p.cache_write}</td></tr>`).join('')}
   </table></div></section>`;
   const ol = $('#order');
   ol.addEventListener('click', e => {
@@ -176,15 +176,15 @@ async function renderUsage() {
   const u = await api('/api/admin/usage?days=30');
   const days = Object.entries(u.days).reverse();
   const max = Math.max(0.0001, ...days.map(([, ps]) => Object.values(ps).reduce((s, x) => s + x.cost_usd, 0)));
-  const rows = days.flatMap(([d, ps]) => Object.entries(ps).map(([p, x], k) => `<tr>${k === 0 ? `<td rowspan="${Object.keys(ps).length}">${esc(d)}</td>` : ''}<td>${esc(p)}</td>
-    <td class="num">${x.turns}</td><td class="num">${x.errors}</td><td class="num">${x.input}</td><td class="num">${x.output}</td><td class="num">${x.cache_read}</td><td class="num">${x.cache_write}</td>
-    <td class="num">${usd(x.cost_usd)}</td><td style="width:120px"><div class="bar" style="width:${Math.round(100 * x.cost_usd / max)}%"></div></td></tr>`)).join('');
+  const rows = days.flatMap(([d, ps]) => Object.entries(ps).map(([p, x], k) => `<tr><td><b>${esc(d)}</b></td><td data-l="${esc(t('provider'))}">${esc(p)}</td>
+    <td class="num" data-l="${esc(t('turns'))}">${x.turns}</td><td class="num" data-l="${esc(t('errors'))}">${x.errors}</td><td class="num" data-l="${esc(t('tokIn'))}">${x.input}</td><td class="num" data-l="${esc(t('tokOut'))}">${x.output}</td><td class="num" data-l="${esc(t('cacheR'))}">${x.cache_read}</td><td class="num" data-l="${esc(t('cacheW'))}">${x.cache_write}</td>
+    <td class="num" data-l="USD">${usd(x.cost_usd)}</td><td class="barcell"><div class="bar" style="width:${Math.round(100 * x.cost_usd / max)}%"></div></td></tr>`)).join('');
   main.innerHTML = `<section class="card"><div class="stats">
     <div class="stat"><span class="small mute">${esc(t('today'))}</span><b>${u.today.turns}</b><span class="small">${esc(t('turns'))}</span></div>
     <div class="stat"><span class="small mute">${esc(t('today'))}</span><b>${usd(u.today.cost_usd)}</b><span class="small">USD / ${esc(ST.cap_usd_day)}</span></div>
     <div class="stat"><span class="small mute">${esc(t('days30'))}</span><b>${u.total.turns}</b><span class="small">${esc(t('turns'))}</span></div>
     <div class="stat"><span class="small mute">${esc(t('days30'))}</span><b>${usd(u.total.cost_usd)}</b><span class="small">USD</span></div></div></section>
-  <section class="card scroll"><table><tr><th>${esc(t('day'))}</th><th>${esc(t('provider'))}</th><th class="num">${esc(t('turns'))}</th><th class="num">${esc(t('errors'))}</th>
+  <section class="card scroll"><table class="cards"><tr class="h"><th>${esc(t('day'))}</th><th>${esc(t('provider'))}</th><th class="num">${esc(t('turns'))}</th><th class="num">${esc(t('errors'))}</th>
     <th class="num">${esc(t('tokIn'))}</th><th class="num">${esc(t('tokOut'))}</th><th class="num">${esc(t('cacheR'))}</th><th class="num">${esc(t('cacheW'))}</th><th class="num">USD</th><th></th></tr>
     ${rows || `<tr><td colspan="10" class="mute">${esc(t('noRows'))}</td></tr>`}</table>
     <p class="small mute">claude_cli: subscription (not billed); its tokens are shown for comparison.</p></section>`;
@@ -199,7 +199,7 @@ async function renderLogs() {
     <label class="f">${esc(t('provider'))}<select id="lp"><option value="">*</option>${ST.all_providers.map(p => `<option>${esc(p)}</option>`).join('')}</select></label>
     <label class="row small"><input type="checkbox" id="le"${LF.error ? ' checked' : ''}> ${esc(t('onlyErr'))}</label>
     <label class="f">${esc(t('search'))}<input id="lq" value="${esc(LF.q)}"></label>
-    <button type="button" class="btn" id="lgo" style="align-self:flex-end">${esc(t('refresh'))}</button></div><div class="scroll" id="lrows"></div></section>`;
+    <button type="button" class="btn end" id="lgo">${esc(t('refresh'))}</button></div><div class="scroll" id="lrows"></div></section>`;
   /** @type {HTMLSelectElement} */ ($('#lk')).value = LF.kind; /** @type {HTMLSelectElement} */ ($('#lp')).value = LF.provider;
   const go = async () => {
     Object.assign(LF, { kind: /** @type {HTMLSelectElement} */ ($('#lk')).value, days: +/** @type {HTMLInputElement} */ ($('#ld')).value || 1,
@@ -207,12 +207,12 @@ async function renderLogs() {
     const r = await api('/api/admin/logs?' + new URLSearchParams({ ...LF, days: String(LF.days), limit: '500' }));
     const rows = r.rows;
     $('#lrows').innerHTML = !rows.length ? `<p class="mute">${esc(t('noRows'))}</p>` : LF.kind === 'chat'
-      ? `<table><tr><th>${esc(t('time'))}</th><th>${esc(t('provider'))}</th><th>model</th><th class="num">${esc(t('lat'))}</th><th class="num">${esc(t('ttft'))}</th><th>${esc(t('tools'))}</th><th class="num">tok</th><th class="num">USD</th><th>${esc(t('err'))}</th><th>${esc(t('lang'))}</th><th>ip</th></tr>
-        ${rows.map(x => `<tr><td>${esc(when(x.t))}</td><td>${esc(x.provider || '')}${x.test ? ' (test)' : ''}</td><td>${esc(x.model_id || x.model || '')}</td><td class="num">${x.s ?? ''}</td><td class="num">${x.ttft_s ?? ''}</td>
-          <td>${esc((x.tool_log || []).map(z => `${z.name} ${z.ms ?? '?'}ms`).join(', ') || (x.tools || []).join(', '))}</td>
-          <td class="num">${x.tokens ? `${x.tokens.input || 0}/${x.tokens.output || 0}` : ''}</td><td class="num">${x.billed ? usd(x.cost_usd) : ''}</td>
-          <td>${x.error ? `<span class="pill err">${esc(x.error)}</span>` : ''}</td><td>${esc(x.lang || '')}</td><td><code>${esc((x.ip_hash || '').slice(0, 8))}</code></td></tr>`).join('')}</table>`
-      : `<table><tr><th>${esc(t('time'))}</th><th>${esc(t('kind'))}</th><th>detail</th></tr>${rows.map(x => { const { t: tt, kind, ...rest } = x; return `<tr><td>${esc(when(tt))}</td><td>${esc(kind)}</td><td><code>${esc(JSON.stringify(rest))}</code></td></tr>`; }).join('')}</table>`;
+      ? `<table class="cards"><tr class="h"><th>${esc(t('time'))}</th><th>${esc(t('provider'))}</th><th>model</th><th class="num">${esc(t('lat'))}</th><th class="num">${esc(t('ttft'))}</th><th>${esc(t('tools'))}</th><th class="num">tok</th><th class="num">USD</th><th>${esc(t('err'))}</th><th>${esc(t('lang'))}</th><th>ip</th></tr>
+        ${rows.map(x => `<tr><td><b>${esc(when(x.t))}</b></td><td data-l="${esc(t('provider'))}">${esc(x.provider || '')}${x.test ? ' (test)' : ''}</td><td data-l="model">${esc(x.model_id || x.model || '')}</td><td class="num" data-l="${esc(t('lat'))}">${x.s ?? ''}</td><td class="num" data-l="${esc(t('ttft'))}">${x.ttft_s ?? ''}</td>
+          <td data-l="${esc(t('tools'))}">${esc((x.tool_log || []).map(z => `${z.name} ${z.ms ?? '?'}ms`).join(', ') || (x.tools || []).join(', '))}</td>
+          <td class="num" data-l="tok">${x.tokens ? `${x.tokens.input || 0}/${x.tokens.output || 0}` : ''}</td><td class="num" data-l="USD">${x.billed ? usd(x.cost_usd) : ''}</td>
+          <td data-l="${esc(t('err'))}">${x.error ? `<span class="pill err">${esc(x.error)}</span>` : ''}</td><td data-l="${esc(t('lang'))}">${esc(x.lang || '')}</td><td data-l="ip"><code>${esc((x.ip_hash || '').slice(0, 8))}</code></td></tr>`).join('')}</table>`
+      : `<table class="cards"><tr class="h"><th>${esc(t('time'))}</th><th>${esc(t('kind'))}</th><th>detail</th></tr>${rows.map(x => { const { t: tt, kind, ...rest } = x; return `<tr><td><b>${esc(when(tt))}</b></td><td data-l="${esc(t('kind'))}">${esc(kind)}</td><td><code>${esc(JSON.stringify(rest))}</code></td></tr>`; }).join('')}</table>`;
   };
   $('#lgo').onclick = () => go().catch(e => toast(e.message));
   await go();
@@ -235,7 +235,7 @@ async function renderHist(conv) {
     <label class="f">${esc(t('search'))}<input id="hq" value="${esc(HF.q)}"></label>
     <label class="f">&nbsp;<select id="hr"><option value="">${esc(t('allRatings'))}</option><option value="any">${esc(t('anyRating'))}</option><option value="up">${esc(t('upOnly'))}</option><option value="down">${esc(t('downOnly'))}</option></select></label>
     <label class="f">${esc(t('daysN'))}<input id="hd" type="number" min="1" max="3650" value="${HF.days}"></label>
-    <button type="button" class="btn" id="hgo" style="align-self:flex-end">${esc(t('refresh'))}</button>
+    <button type="button" class="btn end" id="hgo">${esc(t('refresh'))}</button>
     <span class="grow"></span><a class="btn" href="/api/admin/export">${esc(t('exportBtn'))}</a><a class="btn" href="/api/admin/export?all=1">${esc(t('exportAll'))}</a></div>
     <p class="small mute" id="hstats"></p><div class="scroll" id="hrows"></div></section>`;
   /** @type {HTMLSelectElement} */ ($('#hr')).value = HF.rating;
@@ -244,13 +244,24 @@ async function renderHist(conv) {
     const r = await api('/api/admin/history?' + new URLSearchParams({ q: HF.q, rating: HF.rating, days: String(HF.days) }));
     const s = r.stats || {};
     $('#hstats').textContent = `${s.conversations ?? 0} ${t('convs')} · ${s.turns ?? 0} ${t('turns')} · 👍 ${s.up ?? 0} · 👎 ${s.down ?? 0}`;
-    $('#hrows').innerHTML = !r.rows.length ? `<p class="mute">${esc(t('noRows'))}</p>` : `<table><tr><th>${esc(t('last'))}</th><th>${esc(t('first'))}</th><th class="num">${esc(t('turns'))}</th><th>👍/👎</th><th>${esc(t('provider'))}</th><th></th></tr>
-      ${r.rows.map(x => `<tr><td>${esc(when(x.last))}</td><td>${esc(String(x.question || '').slice(0, 160))}</td><td class="num">${x.turns}</td><td>${x.up || 0}/${x.down || 0}</td><td>${esc(x.providers || '')}</td>
+    $('#hrows').innerHTML = !r.rows.length ? `<p class="mute">${esc(t('noRows'))}</p>` : `<table class="cards"><tr class="h"><th>${esc(t('last'))}</th><th>${esc(t('first'))}</th><th class="num">${esc(t('turns'))}</th><th>👍/👎</th><th>${esc(t('provider'))}</th><th></th></tr>
+      ${r.rows.map(x => `<tr><td><b>${esc(when(x.last))}</b></td><td>${esc(String(x.question || '').slice(0, 160))}</td><td class="num" data-l="${esc(t('turns'))}">${x.turns}</td><td data-l="👍/👎">${x.up || 0}/${x.down || 0}</td><td data-l="${esc(t('provider'))}">${esc(x.providers || '')}</td>
         <td><button type="button" class="btn sm" data-conv="${esc(x.conv)}">${esc(t('view'))}</button></td></tr>`).join('')}</table>`;
   };
   $('#hgo').onclick = () => go().catch(e => toast(e.message));
   $('#hrows').addEventListener('click', e => { const b = /** @type {HTMLElement} */ (e.target).closest('[data-conv]'); if (b) renderHist(/** @type {HTMLElement} */ (b).dataset.conv).catch(er => toast(er.message)); });
   await go();
+}
+
+/* a focused field stays above the on-screen keyboard (visualViewport shrinks when it opens) */
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', () => {
+    const el = document.activeElement, vv = window.visualViewport;
+    if (!el || !el.matches('input, textarea, select')) return;
+    const r = el.getBoundingClientRect(), bottom = vv.offsetTop + vv.height - 12;
+    if (r.bottom > bottom) window.scrollBy(0, r.bottom - bottom);
+    else if (r.top < vv.offsetTop + 60) window.scrollBy(0, r.top - vv.offsetTop - 60);
+  });
 }
 
 window.addEventListener('hashchange', () => { const h = (location.hash || '#ai').slice(1); if (h !== TAB) { TAB = h; render(); } });

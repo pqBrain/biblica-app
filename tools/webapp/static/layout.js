@@ -7,7 +7,7 @@
 import { $, $$, closest } from './dom.js';
 import { tr } from './i18n.js';
 import { LS } from './state.js';
-import { WS, wsTabs } from './workspace.js';
+import { WS, tabbarGo, wsTabs } from './workspace.js';
 
 export const UI = Object.assign({ side: null, res: true, chat: true, focus: false, spread: false, resW: 0, chatW: 0 }, (() => { const v = LS.get('biblica.ui'); return v && typeof v === 'object' ? v : {}; })());
 export function saveUi() { LS.set('biblica.ui', UI); }
@@ -75,4 +75,47 @@ export function dragWidth(handle, key, edge, min, max) {
     handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
   });
   handle.addEventListener('dblclick', () => { UI[key] = 0; saveUi(); applyLayout(); });
+}
+
+/**
+ * P8.3m. Below 768 px (touch.css): one navigation, the tab bar at the bottom (tabbarGo); the
+ * header keeps the name and a menu button (side-more) that opens Verse workspace, Settings,
+ * VI / EN and the theme (side-pan, on wider screens plain items of the sidebar).
+ */
+export function phoneNav() {
+  const bar = $('#tabbar'), more = $('#side-more'), side = $('nav.side');
+  if (bar) bar.addEventListener('click', e => { const b = closest(e, '[data-bt]'); if (b) tabbarGo(b.dataset.bt || ''); });
+  if (!more || !side) return;
+  const close = () => { side.classList.remove('more-open'); more.setAttribute('aria-expanded', 'false'); };
+  more.addEventListener('click', () => {
+    const on = !side.classList.contains('more-open');
+    side.classList.toggle('more-open', on); more.setAttribute('aria-expanded', String(on));
+  });
+  document.addEventListener('pointerdown', e => {
+    if (side.classList.contains('more-open') && !closest(e, '#side-pan, #side-more')) close();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  $('#side-pan').addEventListener('click', e => { if (closest(e, 'a[data-nav]')) close(); });
+  window.addEventListener('hashchange', close);
+}
+/**
+ * Follow the visual viewport (P8.3m). When the on-screen keyboard opens, iOS Safari keeps the
+ * layout viewport and scrolls it, which pushed the fixed panels (Ask Biblica, the filters sheet)
+ * above the top of the screen. `.kb` on <html> with --vv-h/--vv-t (the visible height and its
+ * offset) lets touch.css fit them into what stays visible above the keyboard.
+ */
+export function followViewport() {
+  const vv = window.visualViewport, root = document.documentElement;
+  if (!vv) return;
+  const fit = () => {
+    const kb = window.innerHeight - vv.height > 120;
+    root.classList.toggle('kb', kb);
+    if (kb) {
+      root.style.setProperty('--vv-h', Math.round(vv.height) + 'px');
+      root.style.setProperty('--vv-t', Math.round(vv.offsetTop) + 'px');
+    } else {
+      root.style.removeProperty('--vv-h'); root.style.removeProperty('--vv-t');
+    }
+  };
+  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit();
 }
