@@ -226,6 +226,9 @@ jobs:
         run: |
           git tag v9.9.9
           $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          # the chat uses a fake CLI that can keep an answer open ("hold N"); a user variable,
+          # so the server started by the scheduled task sees it
+          [Environment]::SetEnvironmentVariable('BIBLICA_CHAT_CLAUDE', (Resolve-Path 'tools\release\ci_fake_claude.py').Path, 'User')
           uv run tools/release/ci_fixture.py --tag v9.9.9 --out $fx
           if ($LASTEXITCODE -ne 0) { exit 1 }
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 `
@@ -281,6 +284,58 @@ jobs:
           $ref = Get-Content -Raw "$env:LOCALAPPDATA\biblica\update\refused.json" | ConvertFrom-Json
           if (-not $ref.data.'2026.11.28.101') { throw 'data 101 not recorded as refused' }
           Write-Host 'refused, the live data is unchanged'
+          exit 0
+      - name: a release that passes its self-test but does not come up live is swapped back
+        shell: powershell
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          uv run tools/release/ci_fixture.py --out $fx --tag v9.9.13 --app-release --broken-live 8790
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $ij = "$env:LOCALAPPDATA\Biblica\install.json"
+          $cfg = Get-Content -Raw $ij | ConvertFrom-Json
+          $cfg | Add-Member -NotePropertyName swap_timeout_s -NotePropertyValue 90 -Force
+          [System.IO.File]::WriteAllText($ij, ($cfg | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding $false))
+          $env:BIBLICA_INSTALL_ROOT = "$env:LOCALAPPDATA\Biblica"
+          uv run --quiet --script "$env:LOCALAPPDATA\Biblica\app\current\tools\release\updater.py" check
+          $end = (Get-Date).AddMinutes(10)
+          do { Start-Sleep 5; try { $s = Invoke-RestMethod -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:8790/api/status } catch { $s = $null } } while (-not ($s -and $s.app_version -eq '9.9.10') -and (Get-Date) -lt $end)
+          if (-not ($s -and $s.app_version -eq '9.9.10')) { throw "the old version does not serve again: $($s.app_version)" }
+          $ref = Get-Content -Raw "$env:LOCALAPPDATA\biblica\update\refused.json" | ConvertFrom-Json
+          if ($ref.app.'9.9.13'.reason -notlike '*after the swap*') { throw "9.9.13 not refused after the swap: $($ref.app.'9.9.13'.reason)" }
+          if ((Get-Content "$env:LOCALAPPDATA\Biblica\app\current\VERSION").Trim() -ne '9.9.10') { throw 'app\current not swapped back' }
+          Write-Host 'swapped back to 9.9.10 by itself; 9.9.13 refused'
+          exit 0
+      - name: an app update waits for a running chat answer
+        shell: powershell
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          uv run tools/release/ci_fixture.py --out $fx --tag v9.9.14 --app-release
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $h = @{ Origin = 'http://127.0.0.1:8790' }
+          # start an answer that streams for 75 s; the turn keeps running after this request ends
+          try { Invoke-WebRequest -UseBasicParsing -Method Post -Uri http://127.0.0.1:8790/api/chat -Headers $h -ContentType 'application/json' -Body '{"message": "hold 75"}' -TimeoutSec 4 | Out-Null } catch { Write-Host "chat started ($($_.Exception.Message))" }
+          $info = Invoke-RestMethod -UseBasicParsing http://127.0.0.1:8790/api/chat/info
+          Write-Host "chat active: $($info.active)"
+          if ($info.active -lt 1) { throw 'no chat answer is running' }
+          $root = "$env:LOCALAPPDATA\Biblica"
+          $job = Start-Job -ScriptBlock { param($r) $env:BIBLICA_INSTALL_ROOT = $r; uv run --quiet --script "$r\app\current\tools\release\updater.py" check } -ArgumentList $root
+          $st = "$env:LOCALAPPDATA\biblica\update\status.json"
+          $sawWait = $false; $end = (Get-Date).AddMinutes(4)
+          while (-not $sawWait -and (Get-Date) -lt $end) {
+            Start-Sleep 2
+            try { if ((Get-Content -Raw $st | ConvertFrom-Json).state -eq 'waiting_chat') { $sawWait = $true } } catch { }
+          }
+          if (-not $sawWait) { throw 'the updater never waited for the chat' }
+          $v1 = (Invoke-RestMethod -UseBasicParsing http://127.0.0.1:8790/api/status).app_version
+          $a1 = (Invoke-RestMethod -UseBasicParsing http://127.0.0.1:8790/api/chat/info).active
+          Write-Host "while waiting: app $v1, chat active $a1"
+          if ($v1 -ne '9.9.10') { throw "swapped during the chat: app $v1" }
+          Wait-Job $job -Timeout 1200 | Out-Null
+          Receive-Job $job | Select-Object -Last 3 | Write-Host
+          $end = (Get-Date).AddMinutes(5)
+          do { Start-Sleep 3; try { $s = Invoke-RestMethod -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:8790/api/status } catch { $s = $null } } while (-not ($s -and $s.app_version -eq '9.9.14') -and (Get-Date) -lt $end)
+          if (-not ($s -and $s.app_version -eq '9.9.14')) { throw "9.9.14 not applied after the chat: $($s.app_version)" }
+          Write-Host 'the update waited for the running chat answer, then applied 9.9.14'
           exit 0
       - name: logs
         if: always()

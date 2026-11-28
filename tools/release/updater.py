@@ -408,7 +408,8 @@ def try_app(ins: Install, st: Status, cur: str, v: str, assets: dict) -> str:
         return "postponed"
     st.set(state="applying", channel="app", target=v)
     swap_and_restart(ins, v)
-    up = wait_for(lambda: (s := status_of(ins.port)) and s.get("app_version") == v and s, 900, 3)
+    swap_timeout = float(ins.cfg.get("swap_timeout_s") or 900)    # install.json; CI makes it short
+    up = wait_for(lambda: (s := status_of(ins.port)) and s.get("app_version") == v and s, swap_timeout, 3)
     if up:
         prune_versions(ins.app_root, keep={v, cur})
         st.event("app", "applied", v, f"Đã cập nhật ứng dụng từ {cur} lên {v}.")

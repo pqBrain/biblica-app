@@ -113,11 +113,25 @@ def sign_release(rel: Path, key) -> None:
     (rel / "SHA256SUMS.sig").write_text(json.dumps(sig) + "\n", encoding="utf-8")
 
 
-def app_release(out: Path, repo: Path, tag: str, other_key: bool, broken: bool) -> Path:
+def app_release(out: Path, repo: Path, tag: str, other_key: bool, broken: bool, broken_live: int = 0) -> Path:
     """<out>/releases/<v>/: a release of HEAD (or of HEAD with a server that exits at once, for
     `broken`), signed by the fixture key (or by another key, for `other_key`)."""
     v = tag.lstrip("v")
-    if broken:
+    if broken_live:
+        # passes the self-test on the test port, exits at once on the live port: the updater
+        # must swap back after the restart
+        wt = out / f"wt-{v}"
+        git(repo, "worktree", "add", "--detach", str(wt), "HEAD")
+        srv = wt / "tools" / "webapp" / "server.py"
+        s = srv.read_text(encoding="utf-8")
+        i = s.index("from __future__ import annotations\n") + len("from __future__ import annotations\n")
+        srv.write_text(s[:i] + "import sys as _s\n"
+                       f'if "--port" in _s.argv and _s.argv[_s.argv.index("--port") + 1] == "{broken_live}":\n'
+                       '    raise SystemExit("broken on the live port (CI fixture)")\n' + s[i:], encoding="utf-8")
+        git(wt, "commit", "-qam", f"live-port-broken server for {tag}")
+        git(wt, "tag", tag)
+        src = wt
+    elif broken:
         wt = out / f"wt-{v}"
         git(repo, "worktree", "add", "--detach", str(wt), "HEAD")
         srv = wt / "tools" / "webapp" / "server.py"
@@ -157,10 +171,12 @@ def main() -> int:
     ap.add_argument("--data-version", help="P8.5e: publish this data version into <out>/data")
     ap.add_argument("--other-key", action="store_true", help="sign with another key (a refused update)")
     ap.add_argument("--broken", action="store_true", help="the release's server exits at once (a failing self-test)")
+    ap.add_argument("--broken-live", type=int, default=0, metavar="PORT",
+                    help="the release's server exits only on this (live) port: rollback after the swap")
     a = ap.parse_args()
     out = a.out.resolve()
     if a.app_release:
-        print(app_release(out, a.repo.resolve(), a.tag, a.other_key, a.broken))
+        print(app_release(out, a.repo.resolve(), a.tag, a.other_key, a.broken, a.broken_live))
         return 0
     if a.data_version:
         data_update(out, a.data_version, a.other_key)
