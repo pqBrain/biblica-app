@@ -585,6 +585,11 @@ def watch(ins: Install, interval: float = HOURLY_S) -> None:
 
 
 def main() -> int:
+    for s in (sys.stdout, sys.stderr):              # a console or job in cp1252 must not break on Vietnamese
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["watch", "check", "status"])
     ap.add_argument("--root", type=Path)

@@ -313,7 +313,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $h = @{ Origin = 'http://127.0.0.1:8790' }
           # start an answer that streams for 75 s; the turn keeps running after this request ends
-          try { Invoke-WebRequest -UseBasicParsing -Method Post -Uri http://127.0.0.1:8790/api/chat -Headers $h -ContentType 'application/json' -Body '{"message": "hold 75"}' -TimeoutSec 4 | Out-Null } catch { Write-Host "chat started ($($_.Exception.Message))" }
+          Write-Host "BIBLICA_CHAT_CLAUDE (user): $([Environment]::GetEnvironmentVariable('BIBLICA_CHAT_CLAUDE', 'User'))"
+          Invoke-RestMethod -UseBasicParsing http://127.0.0.1:8790/api/chat/info | ConvertTo-Json -Compress -Depth 4 | Write-Host
+          try {
+            $resp = Invoke-WebRequest -UseBasicParsing -Method Post -Uri http://127.0.0.1:8790/api/chat -Headers $h -ContentType 'application/json' -Body '{"message": "hold 75"}' -TimeoutSec 4
+            Write-Host "chat answered at once: $($resp.Content.Substring(0, [Math]::Min(600, $resp.Content.Length)))"
+          } catch { Write-Host "chat started ($($_.Exception.Message))" }
           $info = Invoke-RestMethod -UseBasicParsing http://127.0.0.1:8790/api/chat/info
           Write-Host "chat active: $($info.active)"
           if ($info.active -lt 1) { throw 'no chat answer is running' }
