@@ -360,7 +360,12 @@ jobs:
         run: |
           $u = Get-ChildItem "$env:LOCALAPPDATA\Biblica\setup\unins*.exe" | Select-Object -First 1
           $p = Start-Process $u.FullName -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
-          Start-Sleep 5
+          # the uninstaller re-launches itself from a temp copy and returns at once: wait for it
+          $end = (Get-Date).AddMinutes(5)
+          do {
+            Start-Sleep 3
+            $still = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'Biblica' }
+          } while (($still -or (Get-Process -Name 'unins*', '_iu*' -ErrorAction SilentlyContinue)) -and (Get-Date) -lt $end)
           if (Get-ScheduledTask -TaskPath '\Biblica\' -ErrorAction SilentlyContinue) { throw 'tasks left' }
           if (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*biblica-tray.ps1*' }) { throw 'tray still running' }
           if (Test-Path "$env:USERPROFILE\Desktop\Biblica.url") { throw 'desktop shortcut left' }
