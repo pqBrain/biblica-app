@@ -26,20 +26,19 @@
    5. Task Scheduler: "Biblica Server" starts the server at logon. "Biblica Updater" starts
       tools/release/updater.py at logon (P8.5e): it checks at once, then hourly and when the
       "Kiểm tra cập nhật" button is pressed, and applies app and data updates by itself.
-      "Biblica Tunnel" runs the tunnel connector and is registered DISABLED unless -StartTunnel
-      (see below). Settings for the updater: %LOCALAPPDATA%\Biblica\install.json.
+      "Biblica Tunnel" runs the tunnel connector, enabled and started (since P8.5k; -NoTunnel
+      leaves it off, see below). Settings for the updater: %LOCALAPPDATA%\Biblica\install.json.
    6. Power: during work hours (default 07-19, Monday to Saturday), on AC power, the server
       launcher keeps the PC from sleeping (SetThreadExecutionState). No system setting is
       changed. -SetPowerPlan also sets "never sleep on AC" with powercfg.
    7. Checks: the server's --self-check, then /api/status on the local port, and a summary in
       Vietnamese.
 
-  Tunnel (-StartTunnel). The PC joins the SAME named tunnel "biblica" as a second connector.
-  Cloudflare spreads requests over all connectors of a tunnel, so while the owner's Mac is also
-  connected, half of the requests would reach the PC and half the Mac. The chat keeps its state
-  in the server that started an answer, so answers would break ("split brain"). The connector
-  is therefore installed but not started. Start it (-StartTunnel) only once the Mac's connector
-  is stopped; P8.5f automates that hand-over.
+  Tunnel. The PC is the only server (decision 0061), so its connector of the named tunnel
+  "biblica" is enabled and started by default. While the owner's Mac is still connected too,
+  Cloudflare spreads requests over both and the chat breaks ("split brain"): install the PC
+  right before the cutover, then run tools/release/mac_retire.sh on the Mac at once
+  (tools/release/cutover.md). -NoTunnel installs the connector but leaves it off.
 
 .PARAMETER DataSource
   The data: the shared folder synced by OneDrive (for example
@@ -67,8 +66,10 @@
   Local port of the server (default 8770, the port the tunnel points at).
 .PARAMETER Version
   App version to install, X.Y.Z, or "latest" (default).
+.PARAMETER NoTunnel
+  Install the tunnel connector but leave it off (tests, or a PC installed ahead of the cutover).
 .PARAMETER StartTunnel
-  Enable and start the tunnel connector. Read the description first.
+  Kept for older command lines: the tunnel starts by default now.
 .PARAMETER ReleaseDir
   Test only: a folder holding biblica-app-X.Y.Z.zip, SHA256SUMS and SHA256SUMS.sig instead of
   the GitHub release.
@@ -104,6 +105,7 @@ param(
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'Biblica'),
     [string]$WorkHours = '07-19',
     [switch]$StartTunnel,
+    [switch]$NoTunnel,
     [switch]$SetPowerPlan,
     [switch]$SkipTools,
     [switch]$SkipData,
@@ -743,9 +745,9 @@ function Install-TaskSet {
     $tray = Join-Path $InstallRoot 'app\current\tools\release\tray\biblica-tray.ps1'
     Register-BiblicaTask 'Biblica Tray' $ps "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$tray`" -Port $Port" $true @($logon)
     if ($HaveTunnel) {
-        Register-BiblicaTask 'Biblica Tunnel' $Cloudflared "tunnel --config `"$(Join-Path $CfDir 'config.yml')`" run" ([bool]$StartTunnel) @($logon)
+        Register-BiblicaTask 'Biblica Tunnel' $Cloudflared "tunnel --config `"$(Join-Path $CfDir 'config.yml')`" run" (-not $NoTunnel) @($logon)
     }
-    Add-Summary "Task Scheduler: Biblica Server, Biblica Updater và Biblica Tray (khi đăng nhập; tự cập nhật mỗi giờ; biểu tượng cạnh đồng hồ)$(if ($HaveTunnel) { ', Biblica Tunnel (' + $(if ($StartTunnel) { 'BẬT' } else { 'tắt' }) + ')' })."
+    Add-Summary "Task Scheduler: Biblica Server, Biblica Updater và Biblica Tray (khi đăng nhập; tự cập nhật mỗi giờ; biểu tượng cạnh đồng hồ)$(if ($HaveTunnel) { ', Biblica Tunnel (' + $(if (-not $NoTunnel) { 'BẬT' } else { 'tắt' }) + ')' })."
 }
 
 function Set-Power {
@@ -873,9 +875,9 @@ try {
     Write-InstallConfig
     Install-TaskSet $haveTunnel $cloudflared
     Set-Power
-    if ($StartTunnel -and $haveTunnel -and -not $NoTasks -and $PSCmdlet.ShouldProcess('Biblica Tunnel', 'start')) {
+    if (-not $NoTunnel -and $haveTunnel -and -not $NoTasks -and -not $NoStart -and $PSCmdlet.ShouldProcess('Biblica Tunnel', 'start')) {
         Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tunnel'
-        Add-Warning 'Tunnel trên máy này ĐANG CHẠY: hãy chắc chắn connector trên máy Mac đã tắt (nếu không, trợ lý sẽ trả lời lỗi).'
+        Add-Warning 'Tunnel trên máy này ĐANG CHẠY. Nếu máy Mac vẫn còn phục vụ trang web, hãy báo người quản trị chạy mac_retire.sh ngay (tools/release/cutover.md).'
     }
 
     Write-Step 'Kiểm tra'; Write-InstallProgress 'checks' 'Kiểm tra'

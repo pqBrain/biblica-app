@@ -107,7 +107,7 @@ jobs:
         run: |
           $fx = Join-Path $env:RUNNER_TEMP 'fx'
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 -WhatIf `
-            -ReleaseDir "$fx\release" -TrustedKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" -Port 8790
+            -ReleaseDir "$fx\release" -TrustedKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" -Port 8790 -NoTunnel
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (Test-Path "$env:LOCALAPPDATA\Biblica") { Write-Error '-WhatIf created the install folder'; exit 1 }
           if (Get-ScheduledTask -TaskPath '\Biblica\' -ErrorAction SilentlyContinue) { Write-Error '-WhatIf registered tasks'; exit 1 }
@@ -118,7 +118,7 @@ jobs:
           $wrong = ConvertTo-SecureString 'AAAA-BBBB-CCCC-DDDD-EEEE-FFFF' -AsPlainText -Force
           $failed = $false
           try { & tools/release/install.ps1 -ReleaseDir "$fx\release" -TrustedKeyFile "$fx\pub.pem" -DataSource "$fx\data" `
-            -HandoverPassphrase $wrong -Port 8790 -NoTasks -NoStart } catch { $failed = $true; Write-Host "install stopped: $($_.Exception.Message)" }
+            -HandoverPassphrase $wrong -Port 8790 -NoTunnel -NoTasks -NoStart } catch { $failed = $true; Write-Host "install stopped: $($_.Exception.Message)" }
           if (-not $failed) { Write-Error 'the install went on with a wrong passphrase'; exit 1 }
           if (Test-Path "$env:USERPROFILE\.config\biblica\web.json") { Write-Error 'config written after a wrong passphrase'; exit 1 }
           if (Test-Path "$env:LOCALAPPDATA\Biblica\handover-tmp") { Write-Error 'plain copies left'; exit 1 }
@@ -146,21 +146,22 @@ jobs:
           $t = Get-ScheduledTask -TaskPath '\Biblica\'
           $t | Format-Table TaskName, State | Out-String | Write-Host
           if (($t | Where-Object TaskName -eq 'Biblica Updater').State -eq 'Disabled') { throw 'updater task disabled' }
-          if (($t | Where-Object TaskName -eq 'Biblica Tunnel').State -ne 'Disabled') { throw 'tunnel task not disabled' }
+          # this install ran without -NoTunnel: the connector is on by default (P8.5k; its
+          # fixture credentials are fake, so cloudflared itself may stop again)
+          if (($t | Where-Object TaskName -eq 'Biblica Tunnel').State -eq 'Disabled') { throw 'the tunnel task is off by default' }
           $acl = (Get-Acl "$env:USERPROFILE\.config\biblica\web.json").Access
           $acl | Format-Table IdentityReference, FileSystemRights | Out-String | Write-Host
           if (@($acl).Count -ne 1 -or $acl[0].IdentityReference -notlike "*\$env:USERNAME") { throw 'web.json is readable by others' }
           if (-not (Test-Path "$env:USERPROFILE\.config\biblica\chat_about.md")) { throw 'chat_about.md missing' }
           $cf = Get-Content -Raw "$env:USERPROFILE\.cloudflared\config.yml"
           if ($cf -notmatch 'service: http://127.0.0.1:8790') { throw 'tunnel config' }
-          if (Get-Process cloudflared -ErrorAction SilentlyContinue) { throw 'the tunnel connector runs without -StartTunnel' }
       - name: second run repairs (idempotent)
         shell: powershell
         run: |
           $fx = Join-Path $env:RUNNER_TEMP 'fx'
           Remove-Item "$env:LOCALAPPDATA\Biblica\run-server.ps1"
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 `
-            -ReleaseDir "$fx\release" -TrustedKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" -Port 8790 -SkipTools
+            -ReleaseDir "$fx\release" -TrustedKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" -Port 8790 -NoTunnel -SkipTools
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not (Test-Path "$env:LOCALAPPDATA\Biblica\run-server.ps1")) { throw 'launcher not repaired' }
       - name: a release signed by another key is refused
@@ -168,7 +169,7 @@ jobs:
         run: |
           $fx = Join-Path $env:RUNNER_TEMP 'fx'
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 `
-            -ReleaseDir "$fx\release" -DataSource "$fx\data" -Port 8790 -SkipTools -NoStart -NoTasks
+            -ReleaseDir "$fx\release" -DataSource "$fx\data" -Port 8790 -NoTunnel -SkipTools -NoStart -NoTasks
           if ($LASTEXITCODE -eq 0) { Write-Error 'a release not signed by the release key was installed'; exit 1 }
           if (Get-ChildItem "$env:LOCALAPPDATA\Biblica\downloads" -ErrorAction SilentlyContinue) { Write-Error 'the refused download was left behind'; exit 1 }
           if ((Get-Content "$env:LOCALAPPDATA\Biblica\app\current\VERSION").Trim() -ne '9.9.9') { Write-Error 'the installed app changed'; exit 1 }
@@ -180,7 +181,7 @@ jobs:
           $fx = Join-Path $env:RUNNER_TEMP 'fx'
           $latest = (Invoke-RestMethod -UseBasicParsing https://api.github.com/repos/pqBrain/biblica-app/releases/latest).tag_name.TrimStart('v')
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 `
-            -TrustedDataKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" -Port 8790 -SkipTools -NoStart
+            -TrustedDataKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" -Port 8790 -NoTunnel -SkipTools -NoStart
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $v = (Get-Content "$env:LOCALAPPDATA\Biblica\app\current\VERSION").Trim()
           if ($v -ne $latest) { Write-Error "app\current is $v, the latest release is $latest"; exit 1 }
@@ -233,7 +234,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 `
             -ReleaseDir "$fx\release" -TrustedKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" `
-            -Port 8790 -UpdateReleaseDir "$fx\releases"
+            -Port 8790 -NoTunnel -UpdateReleaseDir "$fx\releases"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: the updater task runs (first cycle at start)
         shell: powershell
@@ -397,7 +398,7 @@ jobs:
           $fx = Join-Path $env:RUNNER_TEMP 'fx'
           $pp = Join-Path $env:TEMP 'ci-handover-pass.txt'
           Copy-Item "$fx\handover-pass.txt" $pp
-          $ia = "-ReleaseDir $fx\release -TrustedKeyFile $fx\pub.pem -DataSource $fx\data -Port 8790 -HandoverPassphraseFile $pp"
+          $ia = "-ReleaseDir $fx\release -TrustedKeyFile $fx\pub.pem -DataSource $fx\data -Port 8790 -NoTunnel -HandoverPassphraseFile $pp"
           $p = Start-Process "$env:RUNNER_TEMP\out\BiblicaSetup-9.9.9.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:RUNNER_TEMP\setup.log", "/INSTALLARGS=""$ia""") -PassThru
           if (-not $p.WaitForExit(25 * 60 * 1000)) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 40 | Write-Host; Stop-Process -Id $p.Id -Force; throw 'setup did not finish in 25 min' }
           Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 30 | Write-Host
