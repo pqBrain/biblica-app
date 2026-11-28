@@ -130,7 +130,7 @@ jobs:
           if ((Get-Content "$root\app\current\VERSION").Trim() -ne '9.9.9') { throw 'app\current' }
           $t = Get-ScheduledTask -TaskPath '\Biblica\'
           $t | Format-Table TaskName, State | Out-String | Write-Host
-          if (($t | Where-Object TaskName -eq 'Biblica Updater').State -ne 'Disabled') { throw 'updater task not disabled' }
+          if (($t | Where-Object TaskName -eq 'Biblica Updater').State -eq 'Disabled') { throw 'updater task disabled' }
           if (($t | Where-Object TaskName -eq 'Biblica Tunnel').State -ne 'Disabled') { throw 'tunnel task not disabled' }
           $acl = (Get-Acl "$env:USERPROFILE\.config\biblica\web.json").Access
           $acl | Format-Table IdentityReference, FileSystemRights | Out-String | Write-Host
@@ -189,12 +189,99 @@ jobs:
         shell: powershell
         run: Get-ChildItem "$env:LOCALAPPDATA\Biblica\logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName -Tail 40 }
 
+  updater:
+    # P8.5e: automatic updates on a clean runner, with fake releases and data signed by a
+    # throwaway key (ci_fixture.py). After the install, the Biblica Updater task runs
+    # updater.py watch. The "check for updates" button (POST /api/update/check) must then
+    # apply, with no other action: of 9.9.12 (its server is broken: self-test fails, refused),
+    # 9.9.11 (another key: refused) and 9.9.10 (good), the newest good one, 9.9.10, by a
+    # restart; and data 2026.11.28.100 by /api/_reload. Then data signed by another key is
+    # refused and the live data stays.
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - name: fixtures and install of 9.9.9
+        shell: powershell
+        run: |
+          git tag v9.9.9
+          $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          uv run tools/release/ci_fixture.py --tag v9.9.9 --out $fx
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 `
+            -ReleaseDir "$fx\release" -TrustedKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" `
+            -Port 8790 -UpdateReleaseDir "$fx\releases"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: the updater task runs (first cycle at start)
+        shell: powershell
+        run: |
+          $st = "$env:LOCALAPPDATA\biblica\update\status.json"
+          $end = (Get-Date).AddMinutes(5)
+          while (-not (Test-Path $st) -and (Get-Date) -lt $end) { Start-Sleep 5 }
+          if (-not (Test-Path $st)) { Get-ScheduledTask -TaskPath '\Biblica\' | Format-Table TaskName, State | Out-String | Write-Host; throw 'the updater wrote no status' }
+          $end = (Get-Date).AddMinutes(5)
+          while (((Get-Content -Raw $st | ConvertFrom-Json).state -ne 'idle') -and (Get-Date) -lt $end) { Start-Sleep 5 }
+          Get-Content -Raw $st | Write-Host
+      - name: updates appear; the button applies them with no other action
+        shell: powershell
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          foreach ($a in @('--tag v9.9.10 --app-release', '--tag v9.9.11 --app-release --other-key', '--tag v9.9.12 --app-release --broken', '--tag x --data-version 2026.11.28.100')) {
+            uv run tools/release/ci_fixture.py --out $fx @($a -split ' ')
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          $h = @{ Origin = 'http://127.0.0.1:8790' }
+          $r = Invoke-RestMethod -UseBasicParsing -Method Post -Uri http://127.0.0.1:8790/api/update/check -Headers $h -ContentType 'application/json' -Body '{}'
+          if (-not $r.recorded) { throw "button not recorded: $($r | ConvertTo-Json -Compress)" }
+          $end = (Get-Date).AddMinutes(20)
+          do {
+            Start-Sleep 5
+            try { $s = Invoke-RestMethod -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:8790/api/status } catch { $s = $null }
+          } while (-not ($s -and $s.app_version -eq '9.9.10' -and $s.data_version -eq '2026.11.28.100') -and (Get-Date) -lt $end)
+          $u = Invoke-RestMethod -UseBasicParsing http://127.0.0.1:8790/api/update
+          $u.updater.history | Format-Table at, channel, result, version, message_vi -Wrap | Out-String -Width 250 | Write-Host
+          if (-not ($s -and $s.app_version -eq '9.9.10' -and $s.data_version -eq '2026.11.28.100')) { throw "not applied: app $($s.app_version) data $($s.data_version)" }
+          $ref = Get-Content -Raw "$env:LOCALAPPDATA\biblica\update\refused.json" | ConvertFrom-Json
+          if ($ref.app.'9.9.11'.reason -notlike 'signature*') { throw '9.9.11 not refused for its signature' }
+          if ($ref.app.'9.9.12'.reason -notlike 'self-test*') { throw '9.9.12 not refused by its self-test' }
+          if ((Get-Content "$env:LOCALAPPDATA\Biblica\app\current\VERSION").Trim() -ne '9.9.10') { throw 'app\current' }
+          if (Test-Path "$env:LOCALAPPDATA\Biblica\app\9.9.12") { throw 'the refused 9.9.12 was left unpacked' }
+          Write-Host "applied: app 9.9.10, data 2026.11.28.100 (generation $($s.generation)); 9.9.11 and 9.9.12 refused"
+      - name: data signed by another key is refused, the live data stays
+        shell: powershell
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          uv run tools/release/ci_fixture.py --out $fx --tag x --data-version 2026.11.28.101 --other-key
+          $env:BIBLICA_INSTALL_ROOT = "$env:LOCALAPPDATA\Biblica"
+          uv run --quiet --script "$env:LOCALAPPDATA\Biblica\app\current\tools\release\updater.py" check
+          $s = Invoke-RestMethod -UseBasicParsing http://127.0.0.1:8790/api/status
+          if ($s.data_version -ne '2026.11.28.100') { throw "live data is $($s.data_version)" }
+          $cur = Get-Content -Raw "$env:LOCALAPPDATA\Biblica\data\current.json" | ConvertFrom-Json
+          if ($cur.data_version -ne '2026.11.28.100') { throw "current.json is $($cur.data_version)" }
+          $ref = Get-Content -Raw "$env:LOCALAPPDATA\biblica\update\refused.json" | ConvertFrom-Json
+          if (-not $ref.data.'2026.11.28.101') { throw 'data 101 not recorded as refused' }
+          Write-Host 'refused, the live data is unchanged'
+          exit 0
+      - name: logs
+        if: always()
+        shell: powershell
+        run: Get-ChildItem "$env:LOCALAPPDATA\Biblica\logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName -Tail 60 }
+      - name: uninstall
+        if: always()
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/uninstall.ps1 -RemoveData -RemoveConfig
+
   release:
     # A tag vX.Y.Z: build the reproducible zip and SHA256SUMS and attach them to the release.
     # The signature (SHA256SUMS.sig) is added by the maintainer from a local build of the same
     # tag (tools/release/release.sh); the signing key is never in GitHub.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [tests, frontend, installer]
+    needs: [tests, frontend, installer, updater]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

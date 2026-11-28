@@ -34,7 +34,9 @@ export async function Settings() {
     <dl class="meta-list"><dt>${tr('Folder')}</dt><dd class="small">${esc(c.dir)}</dd><dt>${tr('Used')}</dt><dd>${tr('{a} of {b} GB', { a: mb(c.bytes), b: (c.cap_bytes / 1e9).toFixed(1) })} · ${tr('{n} books', { n: esc(c.books) })}</dd></dl>
     <label class="label" for="st-cap">${tr('Cap (GB)')}</label>
     <div class="row"><input type="number" id="st-cap" min="0.5" max="500" step="0.5" value="${(c.cap_bytes / 1e9).toFixed(1)}"><button class="btn" id="st-capsave">${tr('Save cap')}</button></div>
-  </section>`;
+  </section>
+  <section class="card settings" id="st-update"><h2>${tr('Updates')}</h2><div class="small mute"><span class="spinner"></span>${tr('Loading…')}</div></section>`;
+  drawUpdates();
   const out = $('#st-out');
   const busy = (b, msg) => { for (const id of ['st-test', 'st-save']) $('#' + id).disabled = b; if (msg) out.innerHTML = msg; };
   $('#st-test').onclick = async () => {
@@ -68,4 +70,29 @@ export function folderSummary(f) {
     ${f.complete === false ? `<div class="small mute">${tr('Listing stopped once every library book was found ({n} folders listed, commentary folders first); the rest of the folder was not read.', { n: esc(f.listed) })}</div>` : ''}
     ${(f.unmatched_sample || []).length ? `<details><summary class="small">${tr('PDFs not in the library')}</summary><ul class="small">${f.unmatched_sample.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
   </div>`;
+}
+
+/** P8.5e: versions, the updater's state and history, and the "Check for updates" button. */
+async function drawUpdates() {
+  const box = $('#st-update'); if (!box) return;
+  let u;
+  try { u = await api('/api/update'); } catch (e) { box.innerHTML = `<h2>${tr('Updates')}</h2><div class="err small">${esc(e.message)}</div>`; return; }
+  const up = u.updater || {};
+  const none = !up.state || up.state === 'none';
+  const hist = (up.history || []).slice(-5).reverse();
+  box.innerHTML = `<h2>${tr('Updates')}</h2>
+    <dl class="meta-list"><dt>${tr('App version')}</dt><dd>${esc(u.app_version)}</dd><dt>${tr('Data version')}</dt><dd>${esc(u.data_version || '—')}</dd>
+    <dt>${tr('Updater')}</dt><dd>${none ? tr('not installed on this machine') : esc(tr(up.state))}${up.last_check ? ` · ${tr('last check {t}', { t: esc(new Date(up.last_check).toLocaleString()) })}` : ''}</dd></dl>
+    ${hist.length ? `<ul class="small update-hist">${hist.map(h => `<li class="${h.result === 'applied' ? 'ok' : h.result === 'error' || h.result === 'refused' || h.result === 'rolled_back' ? 'err' : ''}">${esc(new Date(h.at).toLocaleString())}: ${esc(h.message_vi || h.result)}</li>`).join('')}</ul>` : ''}
+    <div class="row"><button class="btn primary" id="st-upcheck" ${none ? 'disabled' : ''}>${tr('Check for updates')}</button></div>
+    <div class="small mute" id="st-upout">${u.check_requested_at ? tr('Last request: {t}', { t: esc(new Date(u.check_requested_at).toLocaleString()) }) : ''}</div>`;
+  const b = $('#st-upcheck');
+  if (b) b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const j = await apiPost('/api/update/check', {});
+      $('#st-upout').textContent = j.recorded ? tr('Asked: the updater checks within a few seconds.') : (j.note || j.error || '');
+      setTimeout(drawUpdates, 8000);
+    } catch (e) { $('#st-upout').textContent = e.message; b.disabled = false; }
+  };
 }

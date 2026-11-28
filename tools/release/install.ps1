@@ -23,9 +23,11 @@
       names, access key) and chat_about.md, both from -ConfigFrom, readable by this user only
       (icacls). The cloudflared tunnel credentials go to %USERPROFILE%\.cloudflared, also
       readable by this user only.
-   5. Task Scheduler: "Biblica Server" starts the server at logon. "Biblica Updater" is a
-      placeholder for P8.5e and is registered disabled. "Biblica Tunnel" runs the tunnel
-      connector and is registered DISABLED unless -StartTunnel (see below).
+   5. Task Scheduler: "Biblica Server" starts the server at logon. "Biblica Updater" starts
+      tools/release/updater.py at logon (P8.5e): it checks at once, then hourly and when the
+      "Kiểm tra cập nhật" button is pressed, and applies app and data updates by itself.
+      "Biblica Tunnel" runs the tunnel connector and is registered DISABLED unless -StartTunnel
+      (see below). Settings for the updater: %LOCALAPPDATA%\Biblica\install.json.
    6. Power: during work hours (default 07-19, Monday to Saturday), on AC power, the server
       launcher keeps the PC from sleeping (SetThreadExecutionState). No system setting is
       changed. -SetPowerPlan also sets "never sleep on AC" with powercfg.
@@ -60,6 +62,11 @@
   and the data.
 .PARAMETER TrustedDataKeyFile
   Test only: a public key for the data manifest alone (the app keeps the release key).
+.PARAMETER UpdateReleaseDir
+  Test only: the updater takes new releases from this folder (one subfolder per version)
+  instead of GitHub.
+.PARAMETER TestPort
+  Port of the updater's self-test server (default: -Port + 1).
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'An interactive installer prints to the console')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'ShouldProcess is called inside each step, on the script''s own -WhatIf')]
@@ -84,6 +91,8 @@ param(
     [string]$ReleaseDir,
     [string]$TrustedKeyFile,
     [string]$TrustedDataKeyFile,
+    [string]$UpdateReleaseDir,
+    [int]$TestPort = 0,
     [int]$StartTimeoutSec = 900
 )
 
@@ -492,23 +501,68 @@ function Register-BiblicaTask([string]$Name, [string]$Exe, [string]$Arguments, [
     if (-not $Enabled) { $t | Disable-ScheduledTask | Out-Null }
 }
 
+$UpdaterLauncher = @'
+# Biblica updater launcher (written by install.ps1, P8.5e). Task Scheduler runs it at logon.
+# It runs app\current\tools\release\updater.py watch (a check now, then hourly and when the
+# UI button asks) and starts it again if it stops.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$logDir = Join-Path $root 'logs'
+New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+$env:Path = (@((Join-Path $root 'bin'), (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'), (Join-Path $env:USERPROFILE '.local\bin'), [Environment]::GetEnvironmentVariable('Path', 'User'), [Environment]::GetEnvironmentVariable('Path', 'Machine')) | Where-Object { $_ }) -join ';'
+$uv = (Get-Command uv.exe -ErrorAction Stop).Source
+$env:BIBLICA_INSTALL_ROOT = $root
+$env:PYTHONUTF8 = '1'
+while ($true) {
+    $stamp = Get-Date -Format 'yyyyMMdd'
+    $u = Join-Path $root 'app\current\tools\release\updater.py'
+    $p = Start-Process -FilePath $uv -ArgumentList @('run', '--quiet', '--script', "`"$u`"", 'watch') -WindowStyle Hidden -PassThru `
+        -RedirectStandardOutput (Join-Path $logDir "updater-$stamp.out.log") -RedirectStandardError (Join-Path $logDir "updater-$stamp.err.log")
+    $p.WaitForExit()
+    Add-Content -LiteralPath (Join-Path $logDir 'launcher.log') -Value "$(Get-Date -Format s) updater exited with $($p.ExitCode)"
+    Start-Sleep -Seconds 60
+}
+'@
+
+function Write-InstallConfig {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
+    $path = Join-Path $InstallRoot 'install.json'
+    if (-not $PSCmdlet.ShouldProcess($path, 'write the settings the updater reads (this user only)')) { return }
+    $old = @{}
+    if (Test-Path -LiteralPath $path) {
+        $j = [System.IO.File]::ReadAllText($path, $Utf8) | ConvertFrom-Json
+        foreach ($p in $j.PSObject.Properties) { $old[$p.Name] = $p.Value }
+    }
+    $tp = if ($TestPort) { $TestPort } else { $Port + 1 }
+    $cfg = [ordered]@{ port = $Port; test_port = $tp; repo = $Repo; work_hours = $WorkHours; written_at = (Get-Date).ToUniversalTime().ToString('s') + 'Z' }
+    $src = if ($DataSource) { $DataSource } elseif ($old.ContainsKey('data_source')) { $old['data_source'] } else { $null }
+    if ($src) { $cfg['data_source'] = $src }
+    if ($UpdateReleaseDir) { $cfg['release_dir'] = $UpdateReleaseDir }
+    if ($TrustedKeyFile) { $cfg['trusted_key'] = $TrustedKeyFile }
+    if ($TrustedDataKeyFile) { $cfg['trusted_data_key'] = $TrustedDataKeyFile }
+    Write-TextFile $path ($cfg | ConvertTo-Json -Depth 4)
+    Set-PrivateAcl $path                          # a share link in data_source is a capability
+}
+
 function Install-TaskSet {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([bool]$HaveTunnel, [string]$Cloudflared)
     $runner = Join-Path $InstallRoot 'run-server.ps1'
-    if (-not $PSCmdlet.ShouldProcess($runner, 'write the server launcher')) { return }
+    if (-not $PSCmdlet.ShouldProcess($runner, 'write the server and updater launchers')) { return }
     Write-TextFile $runner ($Launcher.Replace('__PORT__', "$Port").Replace('__HOURS__', $WorkHours))
+    $urunner = Join-Path $InstallRoot 'run-updater.ps1'
+    Write-TextFile $urunner $UpdaterLauncher
     if ($NoTasks) { return }
     if (-not $PSCmdlet.ShouldProcess("Task Scheduler $TaskPath", 'register Biblica Server (at logon), Biblica Updater (disabled), Biblica Tunnel')) { return }
     $logon = New-ScheduledTaskTrigger -AtLogOn -User "$($env:USERDOMAIN)\$($env:USERNAME)"
     $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     Register-BiblicaTask 'Biblica Server' $ps "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$runner`"" $true @($logon)
-    $daily = New-ScheduledTaskTrigger -Daily -At '07:30'
-    Register-BiblicaTask 'Biblica Updater' $ps '-NoProfile -Command "exit 0"' $false @($logon, $daily)
+    Register-BiblicaTask 'Biblica Updater' $ps "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$urunner`"" $true @($logon)
     if ($HaveTunnel) {
         Register-BiblicaTask 'Biblica Tunnel' $Cloudflared "tunnel --config `"$(Join-Path $CfDir 'config.yml')`" run" ([bool]$StartTunnel) @($logon)
     }
-    Add-Summary "Task Scheduler: Biblica Server (khi đăng nhập), Biblica Updater (tắt, chờ P8.5e)$(if ($HaveTunnel) { ', Biblica Tunnel (' + $(if ($StartTunnel) { 'BẬT' } else { 'tắt' }) + ')' })."
+    Add-Summary "Task Scheduler: Biblica Server và Biblica Updater (khi đăng nhập; tự cập nhật mỗi giờ)$(if ($HaveTunnel) { ', Biblica Tunnel (' + $(if ($StartTunnel) { 'BẬT' } else { 'tắt' }) + ')' })."
 }
 
 function Set-Power {
@@ -621,6 +675,7 @@ $haveTunnel = $false
 if ($cloudflared -or $IsDryRun) { $haveTunnel = Install-Tunnel }
 
 Write-Step 'Tác vụ tự chạy và nguồn điện'
+Write-InstallConfig
 Install-TaskSet $haveTunnel $cloudflared
 Set-Power
 if ($StartTunnel -and $haveTunnel -and -not $NoTasks -and $PSCmdlet.ShouldProcess('Biblica Tunnel', 'start')) {
@@ -631,6 +686,12 @@ if ($StartTunnel -and $haveTunnel -and -not $NoTasks -and $PSCmdlet.ShouldProces
 Write-Step 'Kiểm tra'
 Invoke-SelfCheck $uv
 Start-AndCheck
+if (-not $NoTasks -and -not $NoStart -and $PSCmdlet.ShouldProcess('Biblica Updater', 'start')) {
+    $ut = Get-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Updater' -ErrorAction SilentlyContinue
+    if ($ut -and $ut.State -ne 'Running') {
+        try { Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Updater' } catch { Add-Warning 'Chưa chạy được trình cập nhật; nó sẽ chạy ở lần đăng nhập sau.' }
+    }
+}
 
 Write-Host ''
 Write-Host '================ Kết quả cài đặt Biblica ================' -ForegroundColor Green

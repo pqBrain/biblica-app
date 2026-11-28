@@ -62,10 +62,29 @@ document.addEventListener('biblica-theme', drawThemeButton);
 export function drawStatus(s) {
   $('#side-status').innerHTML = `<span class="dot ${s.models_ready ? 'ok' : 'wait'}"></span>${s.models_ready ? tr('Ready') : tr('Loading models…')}<br>${tr('{n} books', { n: s.books })}${s.signed_in ? ` · <a href="/logout">${tr('Sign out')}</a>` : ''}`;
 }
+const UPDATE_BUSY = ['checking', 'downloading', 'testing', 'waiting_chat', 'applying'];
+/** P8.5e: a banner while the updater works, and for an hour after it applied or rolled back. */
+export function drawUpdateBanner(s) {
+  /** @type {HTMLElement | null} */
+  let el = document.getElementById('update-banner');
+  const u = /** @type {any} */ (s.update);
+  const last = u && u.last;
+  const recent = last && last.at && (Date.now() - Date.parse(last.at)) < 3600e3 && ['applied', 'rolled_back', 'refused'].includes(last.result);
+  const busy = u && UPDATE_BUSY.includes(u.state) && u.state !== 'checking';
+  if (s.public || !u || !(busy || recent)) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'update-banner'; el.setAttribute('role', 'status'); /** @type {HTMLElement} */ (document.getElementById('view')).before(el); }
+  el.className = 'update-banner ' + (busy ? 'busy' : last.result === 'applied' ? 'ok' : 'warn');
+  el.innerHTML = busy
+    ? `<span class="spinner"></span>${tr('Updating Biblica ({what} {v})…', { what: tr(u.channel === 'data' ? 'data' : 'app'), v: esc(u.target || '') })}`
+    : `${esc(last.message_vi || '')} <a href="#/settings">${tr('Details')}</a>`;
+}
 export async function loadStatus() {
   try {
     const s = await api('/api/status'); STATE.status = s;
     drawStatus(s);
+    drawUpdateBanner(s);
+    const u = /** @type {any} */ (s.update);
+    if (s.models_ready && u && UPDATE_BUSY.includes(u.state)) setTimeout(loadStatus, 5000);
     // P8.3c: through the tunnel the Settings page (the OneDrive link) stays on the owner's Mac
     const st = $('[data-nav="settings"]'); if (st) st.hidden = !!s.public;
     if (!s.models_ready) setTimeout(loadStatus, 3000);

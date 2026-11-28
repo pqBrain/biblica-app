@@ -72,6 +72,7 @@ API (all GET, JSON unless noted)
                                         Biblica MCP tools; /api/chat/stop, /api/chat/info;
                                         GET /api/chat/stream?turn=&after= resumes a kept turn
                                         (P8.3i), /api/chat/turns?conversation=
+    GET  /api/update                    the updater's status.json (P8.5e) with the versions
     POST /api/report                    an error report (JSON) appended to
                                         feedback/user-reports.jsonl (feature 12)
 """
@@ -666,7 +667,16 @@ class App:
                 "verse_index": M.ref_index_db().exists(), "bible_texts": M.verses_db().exists(),
                 "models_ready": self.ready.is_set(), "preload_error": self.preload_error,
                 "uptime_s": round(time.time() - self.t0), "app_version": APP_VERSION,
-                "data_version": M.data_version(), "generation": M.state().gen}
+                "data_version": M.data_version(), "generation": M.state().gen,
+                "update": self.update_brief()}
+
+    def update_brief(self) -> dict | None:
+        """The updater's state for the UI banner (P8.5e): state, the last event, when."""
+        try:
+            u = json.loads((update_dir() / "status.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return {k: u.get(k) for k in ("state", "target", "channel", "last", "last_check", "updated_at")}
 
     def search(self, q: dict) -> dict:
         # While the models load in the preload thread, a search must not load them a second
@@ -1238,7 +1248,7 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
               "/api/bible_text": app.bible_text, "/api/book": app.book, "/api/compare": app.compare,
               "/api/positions": app.positions, "/api/pdf_state": app.pdf_state,
               "/api/settings": app.settings, "/api/word": app.word, "/api/pages": app.pages,
-              "/api/version": app.version}
+              "/api/version": app.version, "/api/update": lambda q: app.update_state()}
     posts = {"/api/report": app.report, "/api/settings": app.save_settings,
              "/api/settings/test": app.test_source, "/api/update/check": app.update_check,
              "/api/_reload": app.reload}

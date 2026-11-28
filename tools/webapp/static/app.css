@@ -266,3 +266,12 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .textcard summary { cursor: pointer }
 .textcard .text { padding: 10px 0 0; max-height: 50vh; font-size: 15px; border: 0 }
 .pdftools2 { padding: 10px 14px; display: flex; flex-direction: column; gap: 4px }
+
+/* P8.5e: updater banner and history */
+.update-banner { margin: 8px 16px 0; padding: 8px 12px; border-radius: 8px; font-size: .9rem; display: flex; gap: 8px; align-items: center; }
+.update-banner.busy { background: var(--acc-bg); }
+.update-banner.ok { background: var(--ok-bg); }
+.update-banner.warn { background: var(--warn-bg); }
+.update-hist { margin: 6px 0; padding-left: 18px; }
+.update-hist .ok { color: var(--ok); }
+.update-hist .err { color: var(--err); }
