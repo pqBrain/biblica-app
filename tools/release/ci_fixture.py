@@ -192,6 +192,14 @@ def main() -> int:
         "    service: http://127.0.0.1:8770\n  - service: http_status:404\n", encoding="utf-8")
     fake = {"Account" + "Tag": "0" * 32, "Tunnel" + "Secret": base64.b64encode(b"\0" * 32).decode(), "Tunnel" + "ID": tid}  # keys split: scan.py rejects credential-shaped JSON
     (cfg / "tunnel" / f"{tid}.json").write_text(json.dumps(fake), encoding="utf-8")
+    # P8.5d-handover: the same config as the encrypted, signed bundle, next to the data folder
+    # (where install.ps1 looks for it); the test passphrase is written beside it (test only)
+    import handover as HO
+    files = {p.relative_to(cfg).as_posix(): p.read_bytes() for p in cfg.rglob("*") if p.is_file()}
+    bundle, pw = HO.pack(files, key)
+    (out / "handover").mkdir(exist_ok=True)
+    (out / "handover" / HO.NAME).write_text(json.dumps(bundle), encoding="utf-8")
+    (out / "handover-pass.txt").write_text(pw, encoding="utf-8")
     print(json.dumps({"release": str(rel), "data": str(out / "data"), "config": str(cfg),
                       "pub": str(out / "pub.pem"), "tunnel_id": tid}))
     return 0

@@ -63,7 +63,7 @@ $appCurrent = Join-Path $InstallRoot 'app\current'
 if ((Test-Path -LiteralPath $appCurrent) -and $PSCmdlet.ShouldProcess($appCurrent, 'remove the link')) {
     [System.IO.Directory]::Delete($appCurrent)          # the junction only, never its target
 }
-foreach ($rel in @('app', 'bin', 'logs', 'downloads', 'update', 'run-server.ps1', 'run-updater.ps1', 'install.json')) {
+foreach ($rel in @('app', 'bin', 'logs', 'downloads', 'update', 'run-server.ps1', 'run-updater.ps1', 'install.json', 'handover-tmp')) {
     $p = Join-Path $InstallRoot $rel
     if ((Test-Path -LiteralPath $p) -and $PSCmdlet.ShouldProcess($p, 'remove')) {
         Remove-Item -LiteralPath $p -Recurse -Force

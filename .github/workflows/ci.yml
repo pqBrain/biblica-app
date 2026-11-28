@@ -53,7 +53,7 @@ jobs:
           tools/webapp/test_public.py tools/webapp/test_chat.py tools/webapp/test_pdf_source.py
           tools/test_biblica_mcp.py tools/test_semsearch.py tools/test_bibleref.py
           tools/test_cite.py tools/test_lemmas.py
-          tools/test_publish.py tools/release/test_datasync.py
+          tools/test_publish.py tools/release/test_datasync.py tools/release/test_handover.py
       - name: serve-only install and self-check (locked dependencies, CPU torch)
         shell: bash
         run: uv run --script tools/webapp/server.py --self-check
@@ -111,13 +111,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (Test-Path "$env:LOCALAPPDATA\Biblica") { Write-Error '-WhatIf created the install folder'; exit 1 }
           if (Get-ScheduledTask -TaskPath '\Biblica\' -ErrorAction SilentlyContinue) { Write-Error '-WhatIf registered tasks'; exit 1 }
-      - name: install (Windows PowerShell 5.1)
+      - name: a wrong handover passphrase stops the install before any config is written
         shell: powershell
         run: |
           $fx = Join-Path $env:RUNNER_TEMP 'fx'
-          powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 `
-            -ReleaseDir "$fx\release" -TrustedKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" -Port 8790
+          $wrong = ConvertTo-SecureString 'AAAA-BBBB-CCCC-DDDD-EEEE-FFFF' -AsPlainText -Force
+          $failed = $false
+          try { & tools/release/install.ps1 -ReleaseDir "$fx\release" -TrustedKeyFile "$fx\pub.pem" -DataSource "$fx\data" `
+            -HandoverPassphrase $wrong -Port 8790 -NoTasks -NoStart } catch { $failed = $true; Write-Host "install stopped: $($_.Exception.Message)" }
+          if (-not $failed) { Write-Error 'the install went on with a wrong passphrase'; exit 1 }
+          if (Test-Path "$env:USERPROFILE\.config\biblica\web.json") { Write-Error 'config written after a wrong passphrase'; exit 1 }
+          if (Test-Path "$env:LOCALAPPDATA\Biblica\handover-tmp") { Write-Error 'plain copies left'; exit 1 }
+          Write-Host 'refused, nothing written'
+          exit 0
+      - name: install (Windows PowerShell 5.1) with the encrypted handover bundle found next to the data
+        shell: powershell
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          $pw = (Get-Content "$fx\handover-pass.txt").Trim()
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "& { `$p = ConvertTo-SecureString '$pw' -AsPlainText -Force; & '.\tools\release\install.ps1' -ReleaseDir '$fx\release' -TrustedKeyFile '$fx\pub.pem' -DataSource '$fx\data' -HandoverPassphrase `$p -Port 8790; exit `$LASTEXITCODE }"
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (Test-Path "$env:LOCALAPPDATA\Biblica\handover-tmp") { throw 'plain copies left' }
+          if (-not (Test-Path "$fx\handover\biblica-handover.json")) { throw 'the bundle on the share was changed' }
       - name: checks
         shell: powershell
         run: |

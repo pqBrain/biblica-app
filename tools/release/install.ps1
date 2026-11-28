@@ -20,9 +20,9 @@
       owner's OneDrive into %LOCALAPPDATA%\Biblica\data (resumable, sha256 per shard). The
       source is a synced OneDrive folder, an https base URL, or a folder share link.
    4. Config, in %USERPROFILE%\.config\biblica: web.json (the PDF folder link, public host
-      names, access key) and chat_about.md, both from -ConfigFrom, readable by this user only
-      (icacls). The cloudflared tunnel credentials go to %USERPROFILE%\.cloudflared, also
-      readable by this user only.
+      names, access key) and chat_about.md, from the owner's encrypted bundle on OneDrive
+      (-Handover; the passphrase is asked once), readable by this user only. The cloudflared
+      tunnel credentials go to %USERPROFILE%\.cloudflared, also readable by this user only.
    5. Task Scheduler: "Biblica Server" starts the server at logon. "Biblica Updater" starts
       tools/release/updater.py at logon (P8.5e): it checks at once, then hourly and when the
       "Kiểm tra cập nhật" button is pressed, and applies app and data updates by itself.
@@ -44,10 +44,16 @@
 .PARAMETER DataSource
   The data: the shared folder synced by OneDrive (for example
   "C:\Users\me\OneDrive - Contoso\Biblica\data"), an https base URL, or the folder's share link.
+.PARAMETER Handover
+  The owner's encrypted configuration bundle (tools/release/pc_handover.sh on the Mac):
+  biblica-handover.json, its folder, or the folder's share link. Without it the installer looks
+  for Biblica\handover\biblica-handover.json next to the OneDrive data folder. The bundle is
+  signed (checked first) and encrypted; the installer asks once for its passphrase, which the
+  owner sends over chat.
+.PARAMETER HandoverPassphrase
+  The passphrase as a SecureString, for unattended runs (tests). Otherwise it is asked for.
 .PARAMETER ConfigFrom
-  The folder the owner prepared (tools/release/pc_handover.sh on the Mac): web.json,
-  chat_about.md and tunnel\ (config.yml and the credentials file). Copy it from a USB stick or
-  a private OneDrive folder; it holds secrets.
+  Advanced: a plain folder with web.json, chat_about.md and tunnel\ instead of the bundle.
 .PARAMETER Port
   Local port of the server (default 8770, the port the tunnel points at).
 .PARAMETER Version
@@ -74,6 +80,8 @@
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [string]$DataSource,
+    [string]$Handover,
+    [securestring]$HandoverPassphrase,
     [string]$ConfigFrom,
     [string]$PdfLink,
     [string[]]$PublicHost,
@@ -387,6 +395,75 @@ function Format-Link([string]$s) {
 $ConfigDir = Join-Path $env:USERPROFILE '.config\biblica'
 $CfDir = Join-Path $env:USERPROFILE '.cloudflared'
 
+function Set-PrivateDirAcl([string]$Path) {
+    # A folder only this user may open; files created in it inherit the rule.
+    $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetOwner($me)
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($me, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+function Find-Handover {
+    # Biblica\handover\biblica-handover.json next to the data folder, or under a OneDrive root
+    if ($DataSource -and -not ($DataSource -match '^https?://')) {
+        $c = Join-Path (Split-Path -Parent $DataSource) 'handover\biblica-handover.json'
+        if (Test-Path -LiteralPath $c) { return $c }
+    }
+    $roots = @($env:OneDriveCommercial, $env:OneDrive) + @(Get-ChildItem -LiteralPath $env:USERPROFILE -Directory -Filter 'OneDrive*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    foreach ($r in ($roots | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)) {
+        $hit = Get-ChildItem -LiteralPath $r -Filter 'biblica-handover.json' -Recurse -Depth 4 -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($hit) { return $hit.FullName }
+    }
+    return $null
+}
+
+function Open-Handover {
+    # Verify the bundle's signature, ask the passphrase (3 tries), decrypt into a private
+    # folder that then serves as -ConfigFrom. Nothing on OneDrive is changed.
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$Uv)
+    if ($ConfigFrom) { return $null }
+    $src = if ($Handover) { $Handover } else { Find-Handover }
+    if (-not $src) {
+        Add-Warning 'Không tìm thấy gói cấu hình (Biblica\handover) trong OneDrive: bỏ qua web.json, chat_about.md và tunnel.'
+        return $null
+    }
+    if (-not $PSCmdlet.ShouldProcess((Format-Link $src), 'verify the owner''s signed configuration bundle, ask its passphrase, decrypt it')) { return $null }
+    $py = Join-Path $InstallRoot 'app\current\tools\release\handover.py'
+    $pub = if ($TrustedKeyFile) { $TrustedKeyFile } else { Join-Path $InstallRoot 'app\current\tools\release\signing.pub.pem' }
+    $v = Invoke-Capture $Uv @('run', '--quiet', '--script', $py, 'verify', $src, '--pubkey', $pub) -WithStderr
+    if ($v.Code -ne 0) { throw "the configuration bundle is REFUSED: $($v.Out -join ' ')" }
+    $tmp = Join-Path $InstallRoot 'handover-tmp'
+    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+    New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+    Set-PrivateDirAcl $tmp
+    $applied = Join-Path $InstallRoot 'handover-applied.json'
+    for ($try = 1; $try -le 3; $try++) {
+        $sec = if ($HandoverPassphrase) { $HandoverPassphrase } else { Read-Host -AsSecureString 'Mật khẩu của gói cấu hình (người quản trị gửi qua tin nhắn)' }
+        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+        try {
+            $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+            $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+            try { $out = $plain | & $Uv run --quiet --script $py unpack $src $tmp --pubkey $pub --applied $applied 2>&1 | ForEach-Object { "$_" }; $code = $LASTEXITCODE }
+            finally { $ErrorActionPreference = $old }
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+            $plain = $null
+        }
+        if ($code -eq 0) {
+            $r = ($out | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) | ConvertFrom-Json
+            Add-Summary "Gói cấu hình: chữ ký đúng, đã giải mã $(@($r.files).Count) tệp (tạo lúc $($r.created_at))."
+            return $tmp
+        }
+        $msg = ($out -join ' ')
+        if ($HandoverPassphrase -or $msg -notmatch 'wrong passphrase|24 letters') { throw "the configuration bundle could not be opened: $msg" }
+        Write-Warning "Mật khẩu không đúng (lần $try/3)."
+    }
+    throw 'wrong passphrase three times'
+}
+
 function Install-Config {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()
@@ -670,9 +747,14 @@ Write-Step 'Dữ liệu (OneDrive, có chữ ký)'
 if (-not $SkipData -and $DataSource) { Sync-Data $uv $(if ($appVer) { $appVer } else { '0.0.0' }) }
 
 Write-Step 'Cấu hình và tunnel'
+$handoverDir = $null
+if ($uv) { $handoverDir = Open-Handover $uv }
+if ($handoverDir) { $ConfigFrom = $handoverDir }
 Install-Config
 $haveTunnel = $false
 if ($cloudflared -or $IsDryRun) { $haveTunnel = Install-Tunnel }
+
+if ($handoverDir -and (Test-Path -LiteralPath $handoverDir)) { Remove-Item -LiteralPath $handoverDir -Recurse -Force }   # the plain copies
 
 Write-Step 'Tác vụ tự chạy và nguồn điện'
 Write-InstallConfig
