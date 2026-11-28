@@ -80,7 +80,8 @@ def norm_passphrase(p: str) -> str:
     s = "".join(c for c in p.upper() if c.isalnum())
     s = s.replace("0", "O").replace("1", "I").replace("8", "B")     # read-aloud slips
     if len(s) != 24 or any(c not in B32 for c in s):
-        raise HandoverError("the passphrase has 24 letters and digits 2-7 (6 groups of 4)")
+        raise HandoverError(f"the passphrase has 24 letters and digits 2-7 (6 groups of 4); "
+                            f"got {len(s)} usable characters of {len(p)}")
     return s
 
 
@@ -250,7 +251,8 @@ def main() -> int:
             check_signature(read_bundle(a.source), pub)
             print("handover: signature OK")
             return 0
-        pw = sys.stdin.readline().strip()
+        raw = sys.stdin.buffer.readline()
+        pw = raw.decode("utf-8", "replace").lstrip("\ufeff").strip()
         r = unpack(a.source, a.dest, pw, pub, a.applied)
         print(json.dumps(r))
         return 0
