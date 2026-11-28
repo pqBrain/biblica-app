@@ -47,11 +47,13 @@ jobs:
           uv run --with pytest --with pytest-anyio --with anyio --with "mcp>=1.9,<2"
           --with numpy --with sqlite-vec --with citeproc-py --with citeproc-py-styles
           --with pybtex --with jsonschema --with requests --with pypdfium2 --with pillow
+          --with cryptography --with zstandard
           pytest -q -p no:cacheprovider
           tools/test_oscompat.py tools/webapp/test_reload.py tools/webapp/test_server.py
           tools/webapp/test_public.py tools/webapp/test_chat.py tools/webapp/test_pdf_source.py
           tools/test_biblica_mcp.py tools/test_semsearch.py tools/test_bibleref.py
           tools/test_cite.py tools/test_lemmas.py
+          tools/test_publish.py tools/release/test_datasync.py
       - name: serve-only install and self-check (locked dependencies, CPU torch)
         shell: bash
         run: uv run --script tools/webapp/server.py --self-check
@@ -74,12 +76,110 @@ jobs:
           uv run --quiet --with playwright==1.57.0 python -m playwright install --with-deps chromium
           tools/webapp/check.sh e2e
 
+  installer:
+    # P8.5d: the Windows installer end to end on a clean runner. PSScriptAnalyzer, a -WhatIf
+    # dry run that must change nothing, a real install under Windows PowerShell 5.1 (the target)
+    # of a fake release and a tiny data manifest signed with a throwaway key (ci_fixture.py),
+    # the server answering on its port, a second run (repair), then uninstall.
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $r = Invoke-ScriptAnalyzer -Path tools/release/install.ps1, tools/release/uninstall.ps1 -Severity Warning, Error
+          if ($r) { $r | Format-Table -AutoSize -Wrap | Out-String -Width 250 | Write-Host; exit 1 }
+          Write-Host "PSScriptAnalyzer: clean"
+      - name: fixtures (fake release, signed data, owner config)
+        shell: bash
+        run: |
+          git tag v9.9.9
+          uv run tools/release/ci_fixture.py --tag v9.9.9 --out "$RUNNER_TEMP/fx"
+      - name: dry run (-WhatIf changes nothing)
+        shell: powershell
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 -WhatIf `
+            -ReleaseDir "$fx\release" -TrustedKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" -Port 8790
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (Test-Path "$env:LOCALAPPDATA\Biblica") { Write-Error '-WhatIf created the install folder'; exit 1 }
+          if (Get-ScheduledTask -TaskPath '\Biblica\' -ErrorAction SilentlyContinue) { Write-Error '-WhatIf registered tasks'; exit 1 }
+      - name: install (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 `
+            -ReleaseDir "$fx\release" -TrustedKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" -Port 8790
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: checks
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $s = Invoke-RestMethod -UseBasicParsing http://127.0.0.1:8790/api/status
+          $s | ConvertTo-Json -Compress | Write-Host
+          if ($s.app_version -ne '9.9.9') { throw "app_version $($s.app_version)" }
+          if ($s.data_version -ne '2026.11.28.99') { throw "data_version $($s.data_version)" }
+          $root = "$env:LOCALAPPDATA\Biblica"
+          if ((Get-Content "$root\app\current\VERSION").Trim() -ne '9.9.9') { throw 'app\current' }
+          $t = Get-ScheduledTask -TaskPath '\Biblica\'
+          $t | Format-Table TaskName, State | Out-String | Write-Host
+          if (($t | Where-Object TaskName -eq 'Biblica Updater').State -ne 'Disabled') { throw 'updater task not disabled' }
+          if (($t | Where-Object TaskName -eq 'Biblica Tunnel').State -ne 'Disabled') { throw 'tunnel task not disabled' }
+          $acl = (Get-Acl "$env:USERPROFILE\.config\biblica\web.json").Access
+          $acl | Format-Table IdentityReference, FileSystemRights | Out-String | Write-Host
+          if (@($acl).Count -ne 1 -or $acl[0].IdentityReference -notlike "*\$env:USERNAME") { throw 'web.json is readable by others' }
+          if (-not (Test-Path "$env:USERPROFILE\.config\biblica\chat_about.md")) { throw 'chat_about.md missing' }
+          $cf = Get-Content -Raw "$env:USERPROFILE\.cloudflared\config.yml"
+          if ($cf -notmatch 'service: http://127.0.0.1:8790') { throw 'tunnel config' }
+          if (Get-Process cloudflared -ErrorAction SilentlyContinue) { throw 'the tunnel connector runs without -StartTunnel' }
+      - name: second run repairs (idempotent)
+        shell: powershell
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          Remove-Item "$env:LOCALAPPDATA\Biblica\run-server.ps1"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 `
+            -ReleaseDir "$fx\release" -TrustedKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" -Port 8790 -SkipTools
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Biblica\run-server.ps1")) { throw 'launcher not repaired' }
+      - name: a release signed by another key is refused
+        shell: powershell
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 `
+            -ReleaseDir "$fx\release" -DataSource "$fx\data" -Port 8790 -SkipTools -NoStart -NoTasks
+          if ($LASTEXITCODE -eq 0) { Write-Error 'a release not signed by the release key was installed'; exit 1 }
+          Write-Host 'refused, as it should be'
+      - name: uninstall keeps the data
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/uninstall.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $root = "$env:LOCALAPPDATA\Biblica"
+          if (Test-Path "$root\app") { throw 'app not removed' }
+          if (-not (Test-Path "$root\data\current.json")) { throw 'data removed without -RemoveData' }
+          if (Get-ScheduledTask -TaskPath '\Biblica\' -ErrorAction SilentlyContinue) { throw 'tasks left' }
+          Start-Sleep -Seconds 3
+          try { Invoke-RestMethod -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8790/api/status; throw 'server still answers' } catch { if ($_.Exception.Message -eq 'server still answers') { throw } }
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/uninstall.ps1 -RemoveData -RemoveConfig
+          if (Test-Path $root) { throw 'install folder left after -RemoveData' }
+      - name: logs
+        if: always()
+        shell: powershell
+        run: Get-ChildItem "$env:LOCALAPPDATA\Biblica\logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName -Tail 40 }
+
   release:
     # A tag vX.Y.Z: build the reproducible zip and SHA256SUMS and attach them to the release.
     # The signature (SHA256SUMS.sig) is added by the maintainer from a local build of the same
     # tag (tools/release/release.sh); the signing key is never in GitHub.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [tests, frontend]
+    needs: [tests, frontend, installer]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
