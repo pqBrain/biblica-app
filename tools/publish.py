@@ -9,7 +9,7 @@
 """Data shards on OneDrive (P8.5c, P8.2 reshaped; docs/publish.md).
 
 The web server (P8.5a) reads one data root (`BIBLICA_DATA`): `library/`, `build/index/`
-(semsearch.sqlite and its .fts5, .refs, .lemmas side files), `build/catalog.sqlite`,
+(semsearch.sqlite and its .fts5, .refs, .lemmas and .vecq side files), `build/catalog.sqlite`,
 `build/open/verses.sqlite` (Bible texts), `build/open/lemmas.sqlite` (full lemma map),
 `build/books/*.json` (page blocks for the Reader) and, through `HF_HUB_CACHE`, the bge-m3
 embedder and the bge-reranker-v2-m3 reranker. `publish` cuts that tree into shards, signs a
@@ -111,6 +111,7 @@ FILES = (("build/index/semsearch.sqlite", 2 * MiB),
          ("build/index/semsearch.fts5.sqlite", 16 * MiB),
          ("build/index/semsearch.refs.sqlite", 16 * MiB),
          ("build/index/semsearch.lemmas.sqlite", 4 * MiB),
+         ("build/index/semsearch.vecq.sqlite", 16 * MiB),      # P6.4c fast KNN (exact KNN without it)
          ("build/catalog.sqlite", 16 * MiB),
          ("build/open/verses.sqlite", 16 * MiB),
          ("build/open/lemmas.sqlite", 16 * MiB))

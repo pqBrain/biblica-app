@@ -582,3 +582,74 @@ def test_log_retention_deletes_old_days(tmp_path):
 
 def calls(rec: Path) -> list[dict]:
     return [json.loads(x) for x in rec.read_text().splitlines()] if rec.exists() else []
+
+
+# ---------------------------------------------------------------- P8.3n: chat readiness in /api/status
+
+def auth_cli(tmp_path, code: int) -> tuple[Path, Path]:
+    """A fake `claude` whose `auth status` exits with `code` (read from a file) and counts calls."""
+    exe, n, c = tmp_path / "claude_auth.py", tmp_path / "auth_calls", tmp_path / "auth_code"
+    c.write_text(str(code))
+    exe.write_text("import sys, pathlib\n"
+                   f"n = pathlib.Path({str(n)!r}); n.write_text(str(int(n.read_text() or 0) + 1) if n.exists() else '1')\n"
+                   f"sys.exit(int(pathlib.Path({str(c)!r}).read_text()) if sys.argv[1:3] == ['auth', 'status'] else 9)\n")
+    return exe, n
+
+
+def test_readiness_cli_logged_in_is_cached(tmp_path):
+    exe, n = auth_cli(tmp_path, 0)
+    svc = service(tmp_path, exe)
+    r = svc.readiness()
+    assert r["provider"] == "claude_cli" and r["ready"] is True and r["cli_logged_in"] is True
+    assert r["note"] == "" and [p["name"] for p in r["providers"]] == ["anthropic", "claude_cli"]
+    assert svc.readiness()["cli_logged_in"] is True and n.read_text() == "1"   # 60 s cache
+
+
+def test_readiness_cli_logged_out_then_refreshed_in_background(tmp_path):
+    exe, n = auth_cli(tmp_path, 1)
+    svc = service(tmp_path, exe)
+    r = svc.readiness()
+    assert r["ready"] is False and r["cli_logged_in"] is False and "claude auth login" in r["note"]
+    (tmp_path / "auth_code").write_text("0")                    # the operator logs in
+    cli = svc.providers["claude_cli"]
+    cli._auth = (time.time() - cli.AUTH_TTL_S - 1, False)        # cache expired
+    assert svc.readiness()["cli_logged_in"] is False             # stale value, no wait
+    for _ in range(100):
+        if cli._auth[1] is True:
+            break
+        time.sleep(0.05)
+    assert svc.readiness() == {**r, "ready": True, "cli_logged_in": True, "note": ""}
+    assert n.read_text() == "2"
+
+
+def test_readiness_unknown_and_api_key(tmp_path):
+    exe, _ = auth_cli(tmp_path, 7)                               # odd exit code: unknown
+    fc = FakeClient([])
+    svc = service(tmp_path, exe, fc)
+    r = svc.readiness()
+    assert r["ready"] is True and r["cli_logged_in"] is None and "not checked" in r["note"]
+    K.set("anthropic", "sk-ant-test-0000000000a1b2")
+    r = svc.readiness()
+    assert r["provider"] == "anthropic" and r["ready"] is True and r["note"] == ""
+    assert "sk-ant" not in json.dumps(r)
+
+
+def test_readiness_no_cli(tmp_path, monkeypatch):
+    from providers import claude_cli as CC
+    svc = service(tmp_path, tmp_path / "unused")
+    svc.providers["claude_cli"].claude = None
+    monkeypatch.setattr(CC.OSC, "find_exe", lambda *a, **k: None)
+    r = svc.readiness()
+    assert r["provider"] is None and r["ready"] is False and r["cli_logged_in"] is None
+    assert "not installed" in r["note"]
+
+
+def test_api_status_has_chat(admin_web, monkeypatch):
+    base, svc, _ = admin_web
+    monkeypatch.setattr(svc.providers["claude_cli"], "_probe_auth", lambda: True)
+    code, _, body = get(base + "/api/status")
+    chat = json.loads(body)["chat"]
+    assert chat["provider"] == "claude_cli" and chat["ready"] is True and chat["cli_logged_in"] is True
+    C.configure(None)
+    assert json.loads(get(base + "/api/status")[2])["chat"]["note"] == "chat is off"
+    C.configure(svc)

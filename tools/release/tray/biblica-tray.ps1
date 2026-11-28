@@ -31,7 +31,9 @@ function Get-ClaudeLogin($Status) {
     if (((Get-Date) - $script:claudeAt).TotalMinutes -lt 5) { return $script:claudeOk }
     $script:claudeAt = Get-Date
     $exe = Get-Command claude.exe -ErrorAction SilentlyContinue
-    if (-not $exe) { $exe = Get-Item (Join-Path $env:USERPROFILE '.local\bin\claude.exe') -ErrorAction SilentlyContinue }
+    foreach ($c in @((Join-Path $env:USERPROFILE '.local\bin\claude.exe'), (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\claude.exe'))) {
+        if (-not $exe) { $exe = Get-Item $c -ErrorAction SilentlyContinue }
+    }
     if (-not $exe) { $script:claudeOk = $null; return $null }
     $path = if ($exe.PSObject.Properties['Source']) { $exe.Source } else { $exe.FullName }
     & $path auth status *> $null

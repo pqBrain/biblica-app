@@ -455,10 +455,14 @@ def test_router_verse_legs_from_the_verse_index(refs, monkeypatch, capsys):
     assert S.verse_legs(con, S.lexical_plan(con, "fishers", S.Filters()), S.Filters(), 50, {"verse": 1}) == []
     hits = S.run_search(con, B.embedder(), "Mk 1,16-20", 5, S.Filters(), "hybrid", router=True)
     assert hits
+    S.close_side_files()                    # Windows: an open file cannot be deleted
     refs.refs_path(B.index_db()).unlink()
-    S._VERSE.clear()
-    assert S.verse_legs(con, plan, S.Filters(), 50, {"verse": 0.5}) == []
-    assert "router verse legs off" in capsys.readouterr().err
+    try:
+        assert S.verse_legs(con, plan, S.Filters(), 50, {"verse": 0.5}) == []
+        assert "router verse legs off" in capsys.readouterr().err
+    finally:
+        S.close_side_files()
+        con.close()
 
 
 def test_passage_map_stale_verse_index_falls_back(refs, monkeypatch, tmp_path, capsys):

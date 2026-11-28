@@ -42,7 +42,8 @@ characters) via the /login page (HttpOnly, Secure, SameSite=Strict cookie), fail
 rate limited. See tools/tunnel.sh and docs/webapp.md, "Use outside this Mac".
 
 API (all GET, JSON unless noted)
-    /api/status                         library, index and model state
+    /api/status                         library, index and model state; `chat`: provider,
+                                        ready, cli_logged_in (claude auth status, 60 s cache), note
     /api/search?q=&mode=&gospel=&lang=&author=&year_from=&year_to=&genre=&where=&k=&lemma=0|1
                                         mode auto|hybrid|semantic|rg|rerank; where = comma list
                                         of body,footnote,scripture,heading,back
@@ -1574,6 +1575,13 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                     if u.path == "/api/status" and isinstance(out, dict):
                         out["public"] = bool(self.public)
                         out["signed_in"] = bool(self.public and require_key)
+                        try:                                    # P8.3n: for the PC tray / setup
+                            out["chat"] = (CHAT.SERVICE.readiness() if CHAT.SERVICE else
+                                           {"provider": None, "ready": False, "cli_logged_in": None,
+                                            "note": "chat is off", "providers": []})
+                        except Exception as e:  # noqa: BLE001  never break /api/status
+                            out["chat"] = {"provider": None, "ready": False, "cli_logged_in": None,
+                                           "note": f"{type(e).__name__}: {e}"[:200], "providers": []}
                     if isinstance(out, dict) and out.get("status") == "loading":
                         return self.send(503, json.dumps(out, ensure_ascii=False).encode(),
                                          "application/json; charset=utf-8",

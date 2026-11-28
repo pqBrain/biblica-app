@@ -585,7 +585,7 @@ def test_fuse_routed_matches_fuse_without_knobs():
                                                                      [([(9, 1.0)], 2.0)])]
 
 
-def test_router_hybrid_words_query_skips_lexical_side(tmp_path):
+def test_router_hybrid_words_query_skips_lexical_side(tmp_path, side_files_closed):
     """A words-only query runs no lexical side under the router: semantic order, no rg stage."""
     con, emb = hybrid_index(tmp_path)
     flt = S.Filters(lib_root=Path("/"))
@@ -597,11 +597,71 @@ def test_router_hybrid_words_query_skips_lexical_side(tmp_path):
     a = S.run_search(con, emb, "zorblax Mk 1:18", 4, flt, "hybrid", router=True, lex="rg")
     b = S.run_search(con, emb, "zorblax Mk 1:18", 4, flt, "hybrid", router=False, lex="rg")
     assert a == b
+    con.close()
 
 
 def test_eval_mode_options():
     assert S.eval_mode("hybrid") == ("hybrid", {"router": None})
     assert S.eval_mode("hybrid:norouter") == ("hybrid", {"router": False})
     assert S.eval_mode("rerank:d50:router", False) == ("rerank", {"router": True, "rerank_depth": 50})
+    assert S.eval_mode("hybrid:exactknn") == ("hybrid", {"router": None, "knn": "exact"})
     with pytest.raises(SystemExit):
         S.eval_mode("rerank:x")
+
+
+# ---------------------------------------------------------------- P6.4c fast KNN
+
+
+@pytest.fixture
+def side_files_closed():
+    """Close cached side-file connections after the test (Windows locks open files)."""
+    yield
+    S.close_side_files()
+
+
+def test_vecq_knn_matches_exact_and_falls_back(tmp_path, monkeypatch, capsys, side_files_closed):
+    con, emb = hybrid_index(tmp_path)
+    con.commit()
+    flt = S.Filters(lib_root=Path("/"))
+    db = tmp_path / "i.sqlite"
+    monkeypatch.setattr(S, "KNN_DEFAULT", "exact")
+    exact = {q: S.semantic(con, emb, q, 4, flt) for q in ("zorblax", "h2x4 h2x5", "h0x1")}
+    one = [p for (p,) in con.execute("select path from files order by path limit 2")]
+    exact_f = S.semantic(con, emb, "zorblax", 4, flt, paths=one)
+    monkeypatch.setattr(S, "KNN_DEFAULT", "bin")
+    monkeypatch.setattr(S, "_VECQ", {})
+    monkeypatch.setattr(S, "_VECQ_WARNED", set())
+    # no side file yet: exact, with one warning
+    assert S.semantic(con, emb, "zorblax", 4, flt) == exact["zorblax"]
+    assert "exact KNN" in capsys.readouterr().err
+    meta = S.build_vecq(db, log=lambda *_: None)
+    assert meta["vectors"] == con.execute("select count(*) from chunks").fetchone()[0]
+    with pytest.raises(SystemExit):
+        S.build_vecq(db, db)
+    # every chunk fits in the candidate pool: same order as exact, fp16 scores
+    for q, want in exact.items():
+        got = S.semantic(con, emb, q, 4, flt)
+        pos = [c for c, x in want if x > 0]                 # ties at 0 may come in any order
+        assert [c for c, _ in got][:len(pos)] == pos and {c for c, _ in got} >= set(pos)
+        assert all(abs(a[1] - b[1]) < 1e-2 for a, b in zip(got, want))
+    assert [c for c, x in S.semantic(con, emb, "zorblax", 4, flt, paths=one) if x > 0] == \
+        [c for c, x in exact_f if x > 0]
+    assert S.semantic(con, emb, "zorblax", 4, flt, paths=[]) == []
+    # a pool smaller than the index: the Hamming step runs (the top hit survives)
+    monkeypatch.setattr(S, "KNN_CAND", 3)
+    monkeypatch.setattr(S, "KNN_DEFAULT", "exact")
+    top = S.semantic(con, emb, "h3x1 h3x2 h3x3", 1, flt)[0][0]
+    monkeypatch.setattr(S, "KNN_DEFAULT", "bin")
+    got = S.semantic(con, emb, "h3x1 h3x2 h3x3", 2, flt)
+    assert len(got) == 2 and got[0][0] == top
+    # a re-index makes the copies stale: exact again, one warning
+    c = book(tmp_path, "z", ["<!-- p. 1 | pdf 1 -->", para(320, "nuovo")], book_id="bz")
+    S.index_files(con, [c], emb, log=lambda *_: None)
+    con.commit()
+    capsys.readouterr()
+    monkeypatch.setattr(S, "KNN_DEFAULT", "exact")
+    want = S.semantic(con, emb, "nuovo", 3, flt)
+    monkeypatch.setattr(S, "KNN_DEFAULT", "bin")
+    assert S.semantic(con, emb, "nuovo", 3, flt) == want
+    assert "stale" in capsys.readouterr().err
+    con.close()

@@ -52,6 +52,15 @@ Latency (P6.0h): in hybrid the rg side (rg processes, then lines to chunks on it
 SQLite connection) runs in a thread while the query is encoded and the KNN runs; the ranking is
 identical to the serial order (`eval --serial`).
 
+Fast KNN (P6.4c, decision 0066): `vecq-index` (also run by `fts-index`) writes
+`<index>.vecq.sqlite`, a 1-bit and an fp16 copy of the vectors; a query takes the 4,000 nearest
+chunks by Hamming distance (in memory) and ranks them by fp16 cosine: 20-45 ms instead of
+0.5 s, same rankings within noise. Missing or stale file: the exact vec0 KNN (one warning);
+BIBLICA_KNN=exact turns it off.
+
+Query router (P6.3b, decision 0065): the hybrid's fusion knobs depend on the query's class
+(`route`, `ROUTER`); `--no-router` gives the fusion below.
+
 FTS5 lexical side (P6.3; the default since P6.3c, decision 0038): the hybrid's lexical side is
 SQLite FTS5 bm25 over the accent-folded chunk text (`fts_fold`); the terms are the ones rg gets
 (`lexical_plan`, common words left out); a query with a Bible reference also runs the rg side
@@ -648,12 +657,209 @@ class Filters:
         return out
 
 
+# ---------------------------------------------------------------- fast KNN (P6.4c)
+#
+# `<index>.vecq.sqlite` (`semsearch.py vecq-index`, also run by `fts-index`) holds a 1-bit copy
+# of every vector (sign of each dimension, 128 bytes) and an fp16 copy (2 KB). A query takes the
+# KNN_CAND chunks nearest by Hamming distance over the bits (numpy popcount over a 46 MB array
+# kept in memory), then ranks them by the fp16 dot product (cosine: the vectors are unit
+# length). A filtered search over at most KNN_CAND chunks rescores all of them, so it is exact.
+# Measured on the 140 questions: overlap@10 with the exact KNN 0.997, overlap@100 0.992,
+# 20 ms against 0.54 s (P6.4c, decision 0066). Missing or stale file: the exact vec0 KNN, one
+# stderr line per process. KNN_DEFAULT = "exact" (or BIBLICA_KNN=exact) turns it off.
+
+KNN_DEFAULT = os.environ.get("BIBLICA_KNN", "bin")
+KNN_CAND = 4000
+VECQ_VERSION = "vecq-1"
+_VECQ: dict[str, tuple] = {}
+_VECQ_WARNED: set[str] = set()
+
+
+def vecq_path(db: Path | str) -> Path:
+    db = Path(db)
+    return db.with_name(db.stem + ".vecq.sqlite")
+
+
+def build_vecq(src: Path | str, out: Path | None = None, log=_log) -> dict:
+    """The bit and fp16 copies of the vectors of index `src` (read-only), written to a
+    temporary file and renamed over `out` (default `<index>.vecq.sqlite`)."""
+    import numpy as np
+    out = vecq_path(src) if out is None else Path(out)
+    if out.resolve() == Path(src).resolve():
+        raise SystemExit("refusing to write the vector copies into the semantic index")
+    import sqlite_vec
+    s = sqlite3.connect(ro_uri(src), uri=True)
+    s.enable_load_extension(True)
+    sqlite_vec.load(s)
+    s.enable_load_extension(False)
+    stamp = _index_stamp(s)
+    tmp = out.with_name(out.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    d = sqlite3.connect(tmp)
+    d.execute("pragma page_size=16384")                  # 2 KB rows: 4 KB pages waste half
+    d.execute("pragma journal_mode=off")
+    d.execute("pragma synchronous=off")
+    d.execute("create table bits(id integer primary key, b blob not null)")
+    d.execute("create table f16(id integer primary key, v blob not null)")
+    d.execute("create table meta(k text primary key, v text)")
+    t0, last, n = time.perf_counter(), -1, 0
+    while True:
+        rows = s.execute("select rowid, embedding from vec where rowid > ? order by rowid limit 5000",
+                         (last,)).fetchall()
+        if not rows:
+            break
+        m = np.frombuffer(b"".join(e for _, e in rows), dtype=np.float32).reshape(len(rows), DIM)
+        bits = np.packbits(m > 0, axis=1, bitorder="little")
+        f16 = m.astype(np.float16)
+        ids = [r for r, _ in rows]
+        d.executemany("insert into bits values (?, ?)", [(i, bits[j].tobytes()) for j, i in enumerate(ids)])
+        d.executemany("insert into f16 values (?, ?)", [(i, f16[j].tobytes()) for j, i in enumerate(ids)])
+        last, n = ids[-1], n + len(rows)
+        if n % 100000 < 5000:
+            log(f"vecq: {n} vectors, {time.perf_counter() - t0:.0f} s")
+    meta = stamp | {"version": VECQ_VERSION, "vectors": n, "src": str(src),
+                    "built_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    d.executemany("insert into meta values (?, ?)", [(k, json.dumps(v)) for k, v in meta.items()])
+    d.commit()
+    d.close()
+    s.close()
+    os.replace(tmp, out)
+    return meta | {"out": str(out), "s": round(time.perf_counter() - t0, 1),
+                   "mb": round(out.stat().st_size / 1e6, 1)}
+
+
+def _vecq_warn(msg: str) -> None:
+    if msg not in _VECQ_WARNED:
+        _VECQ_WARNED.add(msg)
+        print(f"semsearch: {msg}; exact KNN", file=sys.stderr, flush=True)
+
+
+def vecq_open(con):
+    """(ids sorted, bits matrix, fp16 file path) for the index of `con`, loaded once per file
+    version; None (exact KNN) when off, in memory, missing, of another version or stale."""
+    if KNN_DEFAULT != "bin":
+        return None
+    db = _db_file(con)
+    if not db:
+        return None
+    f = vecq_path(db)
+    try:
+        st = f.stat()
+    except OSError:
+        _vecq_warn(f"no {f.name} (build it with `semsearch.py vecq-index`)")
+        return None
+    try:
+        dst = Path(db).stat()
+        key = (st.st_mtime_ns, st.st_size, dst.st_mtime_ns, dst.st_size)
+    except OSError:
+        return None
+    got = _VECQ.get(db)
+    if got and got[0] == key:                            # neither file changed: no recount
+        return got[1]
+    now = _index_stamp(con)
+    import numpy as np
+    c = sqlite3.connect(ro_uri(f), uri=True)
+    try:
+        meta = {k: json.loads(v) for k, v in c.execute("select k, v from meta")}
+        if meta.get("version") != VECQ_VERSION or any(meta.get(x) != now[x] for x in now):
+            _vecq_warn(f"{f.name} is stale ({meta.get('chunks')} chunks, index {now['chunks']})")
+            _VECQ[db] = (key, None)
+            return None
+        rows = c.execute("select id, b from bits order by id").fetchall()
+    finally:
+        c.close()
+    ids = np.array([r for r, _ in rows], dtype=np.int64)
+    bits = np.frombuffer(b"".join(b for _, b in rows), dtype=np.uint8).reshape(len(rows), DIM // 8)
+    val = (ids, bits, str(f))
+    _VECQ[db] = (key, val)
+    return val
+
+
+_POP = None
+
+
+def _hamming(bits, qb):
+    """Hamming distance of each row of `bits` to `qb` (numpy >= 2 popcount, else a table)."""
+    import numpy as np
+    x = np.bitwise_xor(bits, qb)
+    if hasattr(np, "bitwise_count"):
+        return np.bitwise_count(x).sum(axis=1, dtype=np.int32)
+    global _POP
+    if _POP is None:
+        _POP = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
+    return _POP[x].sum(axis=1, dtype=np.int32)
+
+
+def close_side_files() -> None:
+    """Close the cached verse-index connections and drop the fast-KNN cache (before a side
+    file is replaced or deleted: Windows keeps open files locked, WinError 32)."""
+    for db in list(_VERSE):
+        _close_verse(db)
+    _VECQ.clear()
+
+
+def _close_verse(db: str) -> None:
+    got = _VERSE.pop(db, None)
+    if got and got[1] is not None:
+        try:
+            got[1].close()
+        except sqlite3.Error:
+            pass
+
+
+def knn_bin(con, vq, qv, k: int, paths: list[str] | None) -> list[tuple[int, float]]:
+    """Binary candidates, fp16 rescoring (see above)."""
+    import numpy as np
+    ids, bits, fpath = vq
+    if paths is not None:
+        ph = ",".join("?" * len(paths))
+        allow = np.array(sorted(i for (i,) in con.execute(f"select id from chunks where path in ({ph})", paths)),
+                         dtype=np.int64)
+        pos = np.searchsorted(ids, allow)
+        ok = (pos < len(ids)) & (ids[np.minimum(pos, len(ids) - 1)] == allow)
+        pos = pos[ok]
+        if len(pos) <= max(KNN_CAND, k):
+            cand = ids[pos]
+        else:
+            qb = np.packbits(qv > 0, bitorder="little")
+            dist = _hamming(bits[pos], qb)
+            cand = ids[pos[np.argpartition(dist, KNN_CAND)[:KNN_CAND]]]
+    else:
+        qb = np.packbits(qv > 0, bitorder="little")
+        dist = _hamming(bits, qb)
+        c = min(max(KNN_CAND, k), len(ids))
+        cand = ids[np.argpartition(dist, c - 1)[:c]] if c < len(ids) else ids
+    if not len(cand):
+        return []
+    # a connection per query (under a ms), never cached: an open file stays locked on Windows
+    fc = sqlite3.connect(ro_uri(fpath), uri=True)
+    got, cl = [], [int(x) for x in cand]
+    try:
+        for i in range(0, len(cl), 900):                   # SQLite's variable limit
+            part = cl[i:i + 900]
+            got += fc.execute(f"select id, v from f16 where id in ({','.join('?' * len(part))})", part).fetchall()
+    finally:
+        fc.close()
+    rid = np.array([r for r, _ in got], dtype=np.int64)
+    m = np.frombuffer(b"".join(v for _, v in got), dtype=np.float16).reshape(len(got), DIM)
+    sc = m.astype(np.float32) @ np.asarray(qv, dtype=np.float32)
+    order = np.lexsort((rid, -sc))[:k]
+    return [(int(rid[j]), float(sc[j])) for j in order]
+
+
 def semantic(con, emb: "Embedder", query: str, k: int, flt: Filters, qv=None,
              paths: list[str] | None = None) -> list[tuple[int, float]]:
-    """k nearest chunks; `qv` reuses a query vector, `paths` narrows the filter's files."""
-    q = (emb.encode([query])[0] if qv is None else qv).tobytes()
+    """k nearest chunks; `qv` reuses a query vector, `paths` narrows the filter's files.
+    Binary candidates with fp16 rescoring when `<index>.vecq.sqlite` is fresh (P6.4c)."""
+    qv = emb.encode([query])[0] if qv is None else qv
+    q = qv.tobytes()
     if paths is None:
         paths = flt.paths(con)
+    if paths is not None and not paths:
+        return []
+    vq = vecq_open(con)
+    if vq is not None:
+        return knn_bin(con, vq, qv, k, paths)
     if paths is None:
         rows = con.execute("select rowid, distance from vec where embedding match ? and k = ? "
                            "order by distance", (q, k)).fetchall()
@@ -836,6 +1042,9 @@ def forget_index(db: str, keep: tuple | None = None) -> None:
         _NAMES.pop(k, None)
     for k in [k for k in _INDEX_PATH if gone(k[0])]:
         _INDEX_PATH.pop(k, None)
+    if keep is None:                     # P6.3b/P6.4c: the router's verse connection, the KNN bits
+        _close_verse(db)
+        _VECQ.pop(db, None)
 
 
 def est_df(con, t: "Term | str") -> float:
@@ -1125,6 +1334,8 @@ def verse_con(db_file: str):
     got = _VERSE.get(db_file)
     if got and got[0] == stamp:
         return got[1]
+    if got:
+        _close_verse(db_file)                            # the file changed: never leak the old one
     con = None
     if stamp is not None:
         try:
@@ -1762,8 +1973,15 @@ def cmd_index(a) -> int:
     return 0
 
 
+def cmd_vecq_index(a) -> int:
+    print(json.dumps(build_vecq(a.db, a.out)))
+    return 0
+
+
 def cmd_fts_index(a) -> int:
     print(json.dumps(build_fts(a.db, a.out)))
+    if a.out is None:
+        print(json.dumps(build_vecq(a.db)))                  # P6.4c: the fast-KNN copies
     if a.out is None and not getattr(a, "no_lemmas", False):
         print(json.dumps(build_lemmas(a.db), ensure_ascii=False))
     return 0
@@ -1802,7 +2020,8 @@ def cmd_search(a) -> int:
 
 def eval_mode(m: str, router: bool | None = None) -> tuple[str, dict]:
     """An eval arm: a mode with options after colons, so arms can be compared in one run
-    (timings interleaved per question): `hybrid:norouter`, `rerank:d50`, `rerank:d50:norouter`."""
+    (timings interleaved per question): `hybrid:norouter`, `rerank:d50`, `rerank:d50:norouter`,
+    `hybrid:exactknn` (P6.4c: the exact vec0 KNN instead of the binary copies)."""
     base, *opt = m.split(":")
     out: dict = {"router": router}
     for o in opt:
@@ -1810,6 +2029,8 @@ def eval_mode(m: str, router: bool | None = None) -> tuple[str, dict]:
             out["router"] = False
         elif o == "router":
             out["router"] = True
+        elif o in ("exactknn", "binknn"):
+            out["knn"] = o[:-3]
         elif re.fullmatch(r"d\d+", o):
             out["rerank_depth"] = int(o[1:])
         else:
@@ -1845,6 +2066,9 @@ def cmd_eval(a) -> int:
             order.reverse()
         for m in order:
             base_m, opts = eval_mode(m, a.router)
+            global KNN_DEFAULT
+            knn_was = KNN_DEFAULT
+            KNN_DEFAULT = opts.pop("knn", knn_was)
             runs = []
             for _ in range(max(1, a.repeat)):
                 clear_query_cache(emb)           # every run encodes its query (honest timing)
@@ -1858,6 +2082,7 @@ def cmd_eval(a) -> int:
                 for st_, v in tm.items():
                     stages[m].setdefault(st_, []).append(v)
                 runs.append((dt, ranked, tm))
+            KNN_DEFAULT = knn_was
             if any(r[1] != runs[0][1] for r in runs):
                 print(f"warning: {q['id']} {m}: ranking changed between repeats", file=sys.stderr)
             s = score_question(q, runs[0][1], con, a.k, books)
@@ -2015,6 +2240,9 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--alternate", action="store_true",
                    help="reverse the order of the modes on every other question (fair timing)")
     model_args(e)
+    vq = sub.add_parser("vecq-index", help="build the fast-KNN copies <index>.vecq.sqlite (P6.4c)")
+    vq.add_argument("--db", type=Path, default=DEFAULT_DB)
+    vq.add_argument("--out", type=Path, help="default: next to the index")
     fi = sub.add_parser("fts-index", help="build the FTS5 table <index>.fts5.sqlite (P6.3)")
     fi.add_argument("--db", type=Path, default=DEFAULT_DB)
     fi.add_argument("--out", type=Path, help="default: next to the index")
@@ -2029,7 +2257,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-q", type=int, default=20)
     model_args(p)
     a = ap.parse_args(argv)
-    return {"index": cmd_index, "fts-index": cmd_fts_index, "search": cmd_search, "eval": cmd_eval, "score": cmd_eval, "chunks": cmd_chunks,
+    return {"index": cmd_index, "fts-index": cmd_fts_index, "vecq-index": cmd_vecq_index, "search": cmd_search, "eval": cmd_eval, "score": cmd_eval, "chunks": cmd_chunks,
             "stats": cmd_stats, "precision": cmd_precision}[a.cmd](a)
 
 

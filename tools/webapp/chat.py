@@ -442,6 +442,30 @@ class ChatService:
                 "tool_cap": TOOL_CAP, "keep_s": TURN_KEEP_S, "active": active,
                 "history": self.history is not None, **self.queue.stats()}
 
+    def readiness(self) -> dict:
+        """For GET /api/status (the PC tray and setup summary): the provider the next question
+        goes to, whether one is usable, and the CLI's login state."""
+        cfg = self.config()
+        st = self.provider_status(cfg)
+        first = next((s for s in st if s["ok"]), None)
+        cli = self.providers.get("claude_cli")
+        logged = cli.logged_in() if cli is not None and hasattr(cli, "logged_in") else None
+        cli_st = next((s for s in st if s["name"] == "claude_cli"), None)
+        ready = first is not None and not (first["name"] == "claude_cli" and logged is False)
+        if ready and first["name"] == "claude_cli" and logged is None:
+            note = "claude CLI login not checked yet"
+        elif ready:
+            note = ""
+        elif first is not None:
+            note = "claude CLI is not logged in (claude auth login)"
+        elif cli_st and not cli_st["ok"]:
+            note = cli_st["why"] or "no provider available"
+        else:
+            note = "; ".join(f"{s['name']}: {s['why']}" for s in st) or "no provider configured"
+        return {"provider": first["name"] if first else None, "ready": ready,
+                "cli_logged_in": logged, "note": note,
+                "providers": [{"name": s["name"], "ok": s["ok"], "why": s["why"]} for s in st]}
+
     # -- turns --
 
     def _prune(self) -> None:

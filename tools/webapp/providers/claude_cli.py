@@ -267,6 +267,51 @@ class ClaudeCli(Provider):
         exe = self.claude or OSC.find_exe("claude", "BIBLICA_CHAT_CLAUDE")
         return (True, "") if exe else (False, "the claude CLI is not installed")
 
+    # -- login state (`claude auth status`: exit 0 logged in, 1 not), for /api/status --
+
+    AUTH_TTL_S = 60
+    _auth: tuple[float, bool | None] | None = None      # (checked at, logged in)
+    _auth_busy = False
+
+    def _probe_auth(self) -> bool | None:
+        exe = self.claude or OSC.find_exe("claude", "BIBLICA_CHAT_CLAUDE")
+        if not exe:
+            return None
+        try:
+            r = subprocess.run(OSC.script_argv([exe, "auth", "status"]), env=cli_env(),
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=15)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return {0: True, 1: False}.get(r.returncode)
+
+    def _refresh_auth(self) -> None:
+        v = None
+        try:
+            v = self._probe_auth()
+        finally:
+            with self.lock:
+                self._auth = (time.time(), v)
+                self._auth_busy = False
+
+    def logged_in(self, wait: bool = False) -> bool | None:
+        """Whether the CLI is logged in; None when unknown (no CLI, timeout, odd exit code).
+        Cached AUTH_TTL_S. The first call checks inline; later stale reads return the cached
+        value and refresh in the background, so /api/status never waits a second for it."""
+        with self.lock:
+            cur, busy = self._auth, self._auth_busy
+            stale = cur is None or time.time() - cur[0] > self.AUTH_TTL_S
+            if stale and not busy:
+                self._auth_busy = True
+        if stale and not busy:
+            if cur is None or wait:
+                self._refresh_auth()
+            else:
+                threading.Thread(target=self._refresh_auth, daemon=True,
+                                 name="claude-auth-status").start()
+        with self.lock:
+            return self._auth[1] if self._auth else None
+
     def models(self, cfg: dict) -> list[str]:
         return sorted(MODELS)
 
