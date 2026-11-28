@@ -48,11 +48,11 @@ codec, and where it unpacks: a piece of `target` at `offset`, or the `members` o
 shared with the app releases of P8.5b, created with O_EXCL when missing, never printed); the
 public key is `tools/release/signing.pub.pem`.
 
-Upload order on OneDrive (`<OneDrive>/BIBLICUM/Biblica/data/`): new shards first (each written
+Upload order on OneDrive (`<OneDrive>/<folder>/Biblica/data/`): new shards first (each written
 to a temporary name, then renamed), then the old manifest is kept as `manifest.prev.json`, then
 the new `manifest.json` is renamed into place. Shards referenced by neither manifest are then
 removed from `shards/` (one generation back is kept for rollback). Nothing outside
-`Biblica/data/` is touched (the source books and the C2 archives in `BIBLICUM/2026-11-28/`).
+`Biblica/data/` is touched (the source books and any archives next to it).
 
 Sync. `sync SOURCE TARGET` (SOURCE: the synced folder, or an https base URL) reads the
 manifest, checks the signature (and `min_app_version` with `--app-version`), plans which files
@@ -66,7 +66,7 @@ server at `TARGET/versions/<v>` (BIBLICA_DATA, or POST /api/_reload {"data": …
 `--reload`) and `HF_HUB_CACHE` at `<that>/models/hub`.
 
 Defaults chosen by Claude (2026-11-28, P8.5c; the owner may overturn them): the OneDrive folder
-`BIBLICUM/Biblica/data`; piece sizes and 64 buckets as above; zstd level 3; `min_app_version`
+`<OneDrive>/<folder>/Biblica/data` (found by `default_dest`); piece sizes and 64 buckets as above; zstd level 3; `min_app_version`
 0.0.0 (any app) until P8.5b tags releases; one generation kept back on both sides.
 """
 from __future__ import annotations
@@ -563,21 +563,64 @@ def default_notes(man: dict, prev: dict | None, new_shards: int, new_bytes: int)
     return s
 
 
-def find_onedrive() -> Path | None:
+def onedrive_roots() -> list[Path]:
+    """The OneDrive folders of this machine: macOS File Provider folders and the Windows roots."""
+    roots: list[Path] = []
     base = Path.home() / "Library" / "CloudStorage"
-    cands = sorted(p for p in base.glob("OneDrive-*") if p.is_dir() and "SharedLibraries" not in p.name)
-    for p in cands:
-        if (p / "BIBLICUM").is_dir():
-            return p
-    return cands[0] if cands else None
+    if base.is_dir():
+        roots += sorted(p for p in base.glob("OneDrive-*") if p.is_dir() and "SharedLibraries" not in p.name)
+    for k in ("OneDriveCommercial", "OneDrive"):
+        if os.environ.get(k):
+            roots.append(Path(os.environ[k]))
+    roots += sorted(p for p in Path.home().glob("OneDrive*") if p.is_dir())
+    out = []
+    for r in roots:
+        if r not in out:
+            out.append(r)
+    return out
+
+
+def find_data_folders(max_depth: int = 3) -> list[Path]:
+    """Existing `.../Biblica/data` folders holding a manifest, at most `max_depth` folder levels
+    below a OneDrive root (names of the owner's folders are not written in this code)."""
+    hits = []
+    for root in onedrive_roots():
+        stack = [(root, 0)]
+        while stack:
+            d, depth = stack.pop()
+            if d.name == "data" and d.parent.name == "Biblica" and (d / "manifest.json").is_file():
+                if all(d.resolve() != h.resolve() for h in hits):   # ~/OneDrive - X links to CloudStorage
+                    hits.append(d)
+                continue
+            if depth >= max_depth + 2:
+                continue
+            try:
+                subs = [s for s in d.iterdir() if s.is_dir() and not s.name.startswith(".")]
+            except OSError:
+                continue
+            stack += [(s, depth + 1) for s in subs]
+    return hits
+
+
+def local_config() -> dict:
+    """~/.config/biblica/publish.json (BIBLICA_PUBLISH_CONFIG moves it): local settings that
+    the code does not carry, for example {"dest": "<the data folder>"}."""
+    p = Path(os.environ.get("BIBLICA_PUBLISH_CONFIG") or Path.home() / ".config" / "biblica" / "publish.json")
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def default_dest() -> Path | None:
-    v = os.environ.get("BIBLICA_PUBLISH_DEST")
+    """Where to publish: BIBLICA_PUBLISH_DEST, then `dest` in the local config, then the one
+    existing `<OneDrive>/.../Biblica/data` with a manifest. Several or none: None (pass --dest)."""
+    v = os.environ.get("BIBLICA_PUBLISH_DEST") or local_config().get("dest")
     if v:
         return Path(v).expanduser()
-    od = find_onedrive()
-    return od / "BIBLICUM" / "Biblica" / "data" if od else None
+    hits = find_data_folders()
+    return hits[0] if len(hits) == 1 else None
 
 
 def prior_records(dest: Path) -> dict[str, dict]:
@@ -645,6 +688,14 @@ def build_and_upload(items: list[Item], dest: Path, key, *, notes_vi: str | None
            "total_raw_size": man["total_raw_size"], "total_size": man["total_size"],
            "scan_s": round(t_scan, 1), "write_s": round(t_write, 1), "dest": str(dest), "dry_run": dry_run,
            "changed": sorted({s.target for s in todo}), "notes_vi": man["notes_vi"]}
+    # Nothing changed (same files with their sizes, hashes and mtimes, same shards, same minimum
+    # app version, no new notes): keep the current manifest, so the PCs see no new data version.
+    if (prev is not None and version is None and not notes_vi
+            and prev.get("files") == man["files"] and prev.get("shards") == man["shards"]
+            and prev.get("min_app_version") == min_app_version):
+        rep.update({"data_version": prev["data_version"], "previous": prev.get("previous"),
+                    "unchanged": True, "notes_vi": prev.get("notes_vi")})
+        return rep
     if dry_run:
         return rep
     signed = sign_obj(man, key)
@@ -721,7 +772,8 @@ def cmd_publish(a) -> int:
         os.nice(10)
     dest = Path(a.dest).expanduser() if a.dest else default_dest()
     if dest is None:
-        raise SystemExit("no OneDrive folder found under ~/Library/CloudStorage (pass --dest)")
+        raise SystemExit("no single <OneDrive>/.../Biblica/data with a manifest found: pass --dest, or set "
+                         "BIBLICA_PUBLISH_DEST or \"dest\" in ~/.config/biblica/publish.json")
     src = Path(a.src).expanduser() if a.src else main_checkout()
     WORK = work_dir()
     WORK.mkdir(parents=True, exist_ok=True)
@@ -1189,7 +1241,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("publish", help="snapshot, shards, upload the changed ones, signed manifest last")
     p.add_argument("--src", help="data root to publish (default: the checkout holding build/index)")
-    p.add_argument("--dest", help="folder to publish into (default: <OneDrive>/BIBLICUM/Biblica/data)")
+    p.add_argument("--dest", help="folder to publish into (default: BIBLICA_PUBLISH_DEST, `dest` in "
+                   "~/.config/biblica/publish.json, else the one <OneDrive>/.../Biblica/data with a manifest)")
     p.add_argument("--notes-vi", help="release notes in Vietnamese (prepended to the generated summary)")
     p.add_argument("--min-app-version", default="0.0.0")
     p.add_argument("--threads", type=int, default=MAX_THREADS, help=f"hash/compress threads (max {MAX_THREADS})")

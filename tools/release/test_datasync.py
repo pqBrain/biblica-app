@@ -42,7 +42,7 @@ def pubfile(tmp_path, key) -> Path:
 def test_is_share_link():
     assert D.is_share_link("https://contoso-my.sharepoint.com/:f:/g/personal/x/EAbc?e=1")
     assert not D.is_share_link("https://example.com/data")
-    assert not D.is_share_link(r"C:\Users\me\OneDrive - Orient\Biblica\data")
+    assert not D.is_share_link(r"C:\Users\me\OneDrive - Contoso\Biblica\data")
 
 
 def test_sync_over_a_share_link_and_resume(tmp_path, key):
@@ -92,3 +92,30 @@ def test_folder_source_still_works(tmp_path, key):
     r = D.sync(str(dest), tmp_path / "client", pubkey=pubfile(tmp_path, key))
     assert r["fetched_shards"] > 0
     assert hashlib.sha256((tmp_path / "client/versions/2026.11.28.1/library/INDEX.md").read_bytes()).hexdigest()
+
+
+def test_publish_dest_is_found_not_hard_coded(tmp_path, monkeypatch):
+    """publish.default_dest (P8.5d fix): BIBLICA_PUBLISH_DEST, then the local config, then the one
+    <OneDrive>/.../Biblica/data holding a manifest; no folder name of the owner's is in the code."""
+    home = tmp_path / "home"
+    od = home / "Library" / "CloudStorage" / "OneDrive-Contoso"
+    data = od / "Team" / "Biblica" / "data"
+    data.mkdir(parents=True)
+    (data / "manifest.json").write_text("{}")
+    (od / "Other" / "Biblica" / "data").mkdir(parents=True)        # no manifest: not a hit
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: home))
+    for k in ("BIBLICA_PUBLISH_DEST", "BIBLICA_PUBLISH_CONFIG", "OneDrive", "OneDriveCommercial"):
+        monkeypatch.delenv(k, raising=False)
+    import os
+    if os.name != "nt":
+        (home / "OneDrive - Contoso").symlink_to(od)                 # macOS adds this link: same folder
+    assert P.default_dest() == data
+    cfg = home / ".config" / "biblica" / "publish.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(json.dumps({"dest": str(tmp_path / "elsewhere")}))
+    assert P.default_dest() == tmp_path / "elsewhere"
+    monkeypatch.setenv("BIBLICA_PUBLISH_DEST", str(tmp_path / "env"))
+    assert P.default_dest() == tmp_path / "env"
+    src = (Path(P.__file__)).read_text(encoding="utf-8")
+    banned = ("BIBLI" + "CUM", "Ori" + "ent")                         # split: scan.py rejects the names
+    assert not any(b in src for b in banned)

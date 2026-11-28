@@ -11,7 +11,7 @@ updater). It is `tools/publish.py sync` with one more kind of source: a OneDrive
 
 SOURCE can be:
   - a folder: the shared folder synced by the OneDrive client, for example
-    `C:\\Users\\me\\OneDrive - Orient\\Biblica\\data` after "Add shortcut to My files";
+    `C:\\Users\\me\\OneDrive - Contoso\\Biblica\\data` after "Add shortcut to My files";
   - an http(s) base URL that serves `manifest.json` and `shards/...`;
   - a share link (`https://<tenant>-my.sharepoint.com/:f:/g/...`). It is opened anonymously and
     listed the same way the Reader opens its PDF folder (tools/webapp/pdf_source.py, decision

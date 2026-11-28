@@ -173,6 +173,20 @@ def test_touched_file_keeps_its_shards_and_is_rebuilt_locally(tmp_path, key):
     assert (v1 / g).stat().st_mtime_ns != (v2 / g).stat().st_mtime_ns     # old version untouched
 
 
+def test_unchanged_publish_keeps_the_manifest(tmp_path, key):
+    """P8.5d fix: a publish with no change at all writes no new manifest (no new data version)."""
+    root, dest = make_root(tmp_path / "data"), tmp_path / "od"
+    publish(root, dest, key)
+    before = (dest / "manifest.json").read_bytes()
+    r = publish(root, dest, key)
+    assert r.get("unchanged") and r["new_shards"] == 0
+    assert (dest / "manifest.json").read_bytes() == before and not (dest / "manifest.prev.json").exists()
+    (root / "library" / "INDEX.md").write_text("index 2\n", encoding="utf-8")
+    r2 = publish(root, dest, key)
+    assert not r2.get("unchanged") and json.loads((dest / "manifest.json").read_text())["data_version"] != \
+        json.loads(before)["data_version"]
+
+
 def test_unchanged_publish_writes_nothing(tmp_path, key):
     root, dest = make_root(tmp_path / "data"), tmp_path / "od"
     publish(root, dest, key, version="2026.11.28.1")

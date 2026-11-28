@@ -41,7 +41,7 @@
 
 .PARAMETER DataSource
   The data: the shared folder synced by OneDrive (for example
-  "C:\Users\me\OneDrive - Orient\Biblica\data"), an https base URL, or the folder's share link.
+  "C:\Users\me\OneDrive - Contoso\Biblica\data"), an https base URL, or the folder's share link.
 .PARAMETER ConfigFrom
   The folder the owner prepared (tools/release/pc_handover.sh on the Mac): web.json,
   chat_about.md and tunnel\ (config.yml and the credentials file). Copy it from a USB stick or
