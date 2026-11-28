@@ -645,6 +645,8 @@ while ($true) {
     }
     $env:PYTHONUTF8 = '1'
     $server = Join-Path $root 'app\current\tools\webapp\server.py'
+    $verFile = Join-Path $root 'app\current\VERSION'
+    $ranVersion = (Get-Content -LiteralPath $verFile -ErrorAction SilentlyContinue | Select-Object -First 1)
     $stamp = Get-Date -Format 'yyyyMMdd'
     $p = Start-Process -FilePath $uv -ArgumentList @('run', '--quiet', '--script', "`"$server`"", '--port', $Port) -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $logDir "server-$stamp.out.log") -RedirectStandardError (Join-Path $logDir "server-$stamp.err.log")
@@ -658,7 +660,14 @@ while ($true) {
     }
     Add-Content -LiteralPath (Join-Path $logDir 'launcher.log') -Value "$(Get-Date -Format s) server exited with $($p.ExitCode) after $([int]((Get-Date) - $started).TotalSeconds) s"
     if (((Get-Date) - $started).TotalSeconds -gt 300) { $delay = 5 } else { $delay = [Math]::Min($delay * 2, 300) }
-    Start-Sleep -Seconds $delay
+    # back off after crashes, but start at once when app\current now points at another version
+    # (the updater swapped it, or swapped back): a new version gets a fresh start
+    $until = (Get-Date).AddSeconds($delay)
+    while ((Get-Date) -lt $until) {
+        Start-Sleep -Seconds 2
+        $nowVersion = (Get-Content -LiteralPath $verFile -ErrorAction SilentlyContinue | Select-Object -First 1)
+        if ($nowVersion -and $nowVersion -ne $ranVersion) { $delay = 5; break }
+    }
 }
 '@
 

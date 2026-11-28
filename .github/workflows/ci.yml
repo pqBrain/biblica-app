@@ -311,6 +311,10 @@ jobs:
           $fx = Join-Path $env:RUNNER_TEMP 'fx'
           uv run tools/release/ci_fixture.py --out $fx --tag v9.9.14 --app-release
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          $ij = "$env:LOCALAPPDATA\Biblica\install.json"            # back to the default swap timeout
+          $cfg = Get-Content -Raw $ij | ConvertFrom-Json
+          $cfg.PSObject.Properties.Remove('swap_timeout_s')
+          [System.IO.File]::WriteAllText($ij, ($cfg | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding $false))
           $h = @{ Origin = 'http://127.0.0.1:8790' }
           # start an answer that streams for 75 s; the turn keeps running after this request ends
           Write-Host "BIBLICA_CHAT_CLAUDE (user): $([Environment]::GetEnvironmentVariable('BIBLICA_CHAT_CLAUDE', 'User'))"
