@@ -321,6 +321,22 @@ function Sync-Data([string]$Uv, [string]$AppVer) {
     Add-Summary "Dữ liệu: phiên bản $($r.data_version) ($what)."
 }
 
+function Find-DataSource {
+    # The shared data folder added to OneDrive ("Add shortcut to My files"): a folder holding a
+    # Biblica data manifest, at most three levels below a OneDrive root.
+    $roots = @($env:OneDriveCommercial, $env:OneDrive) + @(Get-ChildItem -LiteralPath $env:USERPROFILE -Directory -Filter 'OneDrive*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    foreach ($r in ($roots | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)) {
+        $hits = @(Get-ChildItem -LiteralPath $r -Filter 'manifest.json' -Recurse -Depth 3 -ErrorAction SilentlyContinue)
+        foreach ($m in $hits) {
+            try {
+                $j = [System.IO.File]::ReadAllText($m.FullName, $Utf8) | ConvertFrom-Json
+                if ($j.kind -eq 'biblica-data') { return $m.DirectoryName }
+            } catch { continue }
+        }
+    }
+    return $null
+}
+
 function Format-Link([string]$s) {
     if ($s -match '^https?://') { return ($s -replace '^(https?://[^/]+/).*$', '$1…') }
     return $s
@@ -530,9 +546,12 @@ function Invoke-SelfCheck([string]$Uv) {
 # ------------------------------------------------------------------ main
 
 Write-Host "Biblica: cài đặt cho người dùng $env:USERNAME vào $InstallRoot$(if ($IsDryRun) { ' (chạy thử -WhatIf: không thay đổi gì)' })"
-if (-not $SkipData -and -not $DataSource -and -not $IsDryRun) {
-    $cur0 = Join-Path $InstallRoot 'data\current.json'
-    if (-not (Test-Path -LiteralPath $cur0)) { throw 'Missing -DataSource (the shared OneDrive data folder or its share link).' }
+if (-not $SkipData -and -not $DataSource) {
+    $DataSource = Find-DataSource
+    if ($DataSource) { Write-Host "    Thư mục dữ liệu OneDrive: $DataSource" }
+    elseif (-not $IsDryRun -and -not (Test-Path -LiteralPath (Join-Path $InstallRoot 'data\current.json'))) {
+        throw 'Không tìm thấy thư mục dữ liệu Biblica trong OneDrive. Thêm lối tắt (Add shortcut to My files) cho thư mục được chia sẻ, chờ đồng bộ, hoặc chỉ rõ -DataSource.'
+    }
 }
 
 $uv = $null; $cloudflared = $null

@@ -94,7 +94,7 @@ jobs:
         shell: pwsh
         run: |
           Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
-          $r = Invoke-ScriptAnalyzer -Path tools/release/install.ps1, tools/release/uninstall.ps1 -Severity Warning, Error
+          $r = @('tools/release/install.ps1', 'tools/release/uninstall.ps1') | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Severity Warning, Error }
           if ($r) { $r | Format-Table -AutoSize -Wrap | Out-String -Width 250 | Write-Host; exit 1 }
           Write-Host "PSScriptAnalyzer: clean"
       - name: fixtures (fake release, signed data, owner config)

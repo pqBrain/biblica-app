@@ -85,7 +85,8 @@ def test_sign_verify_and_tamper(key):
 def test_key_reused_and_private(tmp_path, monkeypatch):
     kp = tmp_path / "k" / "ed25519.pem"
     k1 = P.load_or_create_key(kp)
-    assert kp.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":                          # Windows ignores mode bits (the installer sets the ACL)
+        assert kp.stat().st_mode & 0o777 == 0o600
     k2 = P.load_or_create_key(kp)
     assert P.public_pem(k1) == P.public_pem(k2)
     os.chmod(kp, 0o644)
@@ -137,7 +138,8 @@ def test_publish_sync_roundtrip_and_delta(tmp_path, key):
     v2 = tgt / "versions" / "2026.11.28.2"
     assert tree_digest(v2) == {k: v for k, v in tree_digest(root).items() if not k.endswith(".DS_Store")}
     assert (v1 / "models/m/w.bin").stat().st_ino == (v2 / "models/m/w.bin").stat().st_ino   # hard link
-    assert os.readlink(tgt / "current") == "versions/2026.11.28.2"
+    if os.name != "nt":                          # the `current` symlink is POSIX only; current.json everywhere
+        assert os.readlink(tgt / "current") == "versions/2026.11.28.2"
     # mtimes come through (lemmas.py compares the FTS5 file's mtime_ns)
     for f in m2["files"]:
         assert (v2 / f["path"]).stat().st_mtime_ns == f["mtime_ns"] == (root / f["path"]).stat().st_mtime_ns
