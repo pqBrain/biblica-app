@@ -17,6 +17,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import semsearch as S  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _no_router(monkeypatch):
+    """The tests below pin the fusion of decision 0031 + P6.3c; the P6.3b router has its own
+    tests (`router=True`)."""
+    monkeypatch.setattr(S, "ROUTER_DEFAULT", False)
+
+
 class FakeEmb:
     """Bag-of-words hashing vectors: similar text gets similar vectors; counts calls."""
     tag, dtype, device = "fake@0", "fp32", "cpu"
@@ -539,3 +546,62 @@ def test_fts_missing_or_stale_falls_back_to_rg(tmp_path, capsys, monkeypatch, st
     assert "falling back" not in capsys.readouterr().err
     # rerank and bm25 modes fall back too; bm25 answers like rg mode
     assert S.run_search(con, None, "pescatori", 5, flt, "bm25") == S.run_search(con, None, "pescatori", 5, flt, "rg")
+
+
+# ---------------------------------------------------------------- P6.3b router
+
+
+def test_route_classes():
+    T = S.Term
+    assert S.route([T("Mk 1:16", "x", "ref"), T("disciple", "x", "word")], False) == "ref"
+    assert S.route([T("Mk 1:16", "x", "ref"), T("λόγος", "x", "greek")], False) == "greek"
+    assert S.route([T("fishers of men", "x", "phrase")], False) == "phrase"
+    assert S.route([T("disciple", "x", "word"), T("which", "x", "common")], False) == "words"
+    assert S.route([T("which", "x", "common")], False) == "none"
+    assert S.route([T("Mk 1:16", "x", "ref")], True) == "foreign"
+    assert S.ROUTER["words"] == {"weak": 0.0, "named": 0.5}
+
+
+def test_fuse_routed_matches_fuse_without_knobs():
+    lex = [(1, 3.0), (2, 2.0), (3, 1.0)]
+    sem = [(3, 0.9), (4, 0.8), (1, 0.7)]
+    named = [(4, 0.5), (5, 0.4)]
+    for st in ("strong", "weak"):
+        assert [c for c, _ in S.fuse_routed(lex, sem, 3, st, False, None, {}, [])] == \
+            [c for c, _ in S.fuse(lex, sem, 3, st)]
+        assert [c for c, _ in S.fuse_routed(lex, sem, 3, st, False, named, {}, [])] == \
+            [c for c, _ in S.fuse(lex, sem, 3, st, named=named)]
+    # words-only query with weak = 0: the semantic list alone
+    assert S.fuse_routed(lex, sem, 3, "weak", False, None, {"weak": 0.0}, [])[:3] == sem
+    # the named-books weight: 0 leaves it out, 0.5 halves it
+    assert S.fuse_routed(lex, sem, 3, "weak", False, named, {"weak": 0.0, "named": 0.0}, [])[:3] == sem
+    assert S.fuse_routed([], sem, 3, "none", False, named, {"named": 0.5}, []) == \
+        S.rrf([sem, named], 4, weights=[1.0, 0.5])[:3]
+    # strong lexical lists keep their weight whatever `weak` says
+    assert S.fuse_routed(lex, sem, 3, "strong", False, None, {"weak": 0.0}, []) == S.fuse(lex, sem, 3, "strong")
+    # an outer verse-index list lifts a chunk the others rank low
+    got = S.fuse_routed([], sem, 3, "none", True, None, {}, [([(1, 1.0), (9, 0.5)], 0.5)])
+    assert got[0][0] == 1 and 9 in [c for c, _ in S.fuse_routed([], sem, 4, "none", True, None, {},
+                                                                     [([(9, 1.0)], 2.0)])]
+
+
+def test_router_hybrid_words_query_skips_lexical_side(tmp_path):
+    """A words-only query runs no lexical side under the router: semantic order, no rg stage."""
+    con, emb = hybrid_index(tmp_path)
+    flt = S.Filters(lib_root=Path("/"))
+    tm: dict = {}
+    got = S.run_search(con, emb, "the call of zorblax", 4, flt, "hybrid", timing=tm, router=True)
+    assert got and "rg" not in tm and "bm25" not in tm
+    assert [c for c, _ in got] == [c for c, _ in S.run_search(con, emb, "the call of zorblax", 4, flt, "semantic")]
+    # a reference query keeps its lexical side; no verse index here, so the router adds nothing
+    a = S.run_search(con, emb, "zorblax Mk 1:18", 4, flt, "hybrid", router=True, lex="rg")
+    b = S.run_search(con, emb, "zorblax Mk 1:18", 4, flt, "hybrid", router=False, lex="rg")
+    assert a == b
+
+
+def test_eval_mode_options():
+    assert S.eval_mode("hybrid") == ("hybrid", {"router": None})
+    assert S.eval_mode("hybrid:norouter") == ("hybrid", {"router": False})
+    assert S.eval_mode("rerank:d50:router", False) == ("rerank", {"router": True, "rerank_depth": 50})
+    with pytest.raises(SystemExit):
+        S.eval_mode("rerank:x")

@@ -441,6 +441,26 @@ def test_passage_map_verse_index_matches_scan(refs, monkeypatch):
     assert by["bbbbbbbbbbbb"]["ref_hits"] == 1 and by["bbbbbbbbbbbb"]["pages"][0]["printed_page"] == "5"
 
 
+def test_router_verse_legs_from_the_verse_index(refs, monkeypatch, capsys):
+    """P6.3b: the router's verse and passage legs read `<index>.refs.sqlite`; without it they
+    are skipped with one stderr line."""
+    import semsearch as S
+    con = S.connect(B.index_db())
+    plan = S.lexical_plan(con, "Mk 1,16-20 fishers", S.Filters())
+    legs = S.verse_legs(con, plan, S.Filters(), 50, {"verse": 0.5, "passage": 0.25})
+    assert legs and legs[0][1] == 0.5 and legs[0][0]
+    cited = {con.execute("select book_id from chunks where id = ?", (c,)).fetchone()[0] for c, _ in legs[0][0]}
+    assert "aaaaaaaaaaaa" in cited
+    assert S.verse_legs(con, plan, S.Filters(), 50, {}) == []
+    assert S.verse_legs(con, S.lexical_plan(con, "fishers", S.Filters()), S.Filters(), 50, {"verse": 1}) == []
+    hits = S.run_search(con, B.embedder(), "Mk 1,16-20", 5, S.Filters(), "hybrid", router=True)
+    assert hits
+    refs.refs_path(B.index_db()).unlink()
+    S._VERSE.clear()
+    assert S.verse_legs(con, plan, S.Filters(), 50, {"verse": 0.5}) == []
+    assert "router verse legs off" in capsys.readouterr().err
+
+
 def test_passage_map_stale_verse_index_falls_back(refs, monkeypatch, tmp_path, capsys):
     monkeypatch.delenv("BIBLICA_REF_INDEX", raising=False)
     monkeypatch.setattr(B, "_WARNED", set())

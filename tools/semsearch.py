@@ -1076,6 +1076,121 @@ def fuse(lex: list[tuple[int, float]], sem: list[tuple[int, float]], k: int, str
     return base[:k]
 
 
+# ---------------------------------------------------------------- query router (P6.3b)
+#
+# The hybrid picks its fusion knobs from the query alone (no LLM, no labels), decision 0065:
+#   foreign  Vietnamese, or a language filter unlike the question: semantic, plus the verse-index
+#            list of its Bible references (weight 0.5); the words would not be in the books.
+#   greek    a Greek or Hebrew term: today's fusion (decision 0031, P6.3c, P7.3).
+#   ref      a Bible reference: today's fusion, plus the verse index's commented-passage list
+#            (pericope headings, P6.5 `passage_lookup`, weight 0.25).
+#   phrase   a quoted phrase: today's fusion.
+#   words    plain words only: semantic alone (the words-only lexical list, RRF weight 0.5 since
+#            P6.0f, lost nDCG@10 on qrels.v4: 0.775 against 0.808 for semantic alone), and the
+#            named-books list at weight 0.5 instead of 1.
+# Named books (an author or title in the query) are fused in for every class, as before.
+# Picked on the 140 eval questions by 5-fold cross-validation, 10 repeats (P6.3b, report.md).
+
+ROUTER_DEFAULT = True
+ROUTER = {"foreign": {"verse": 0.5}, "ref": {"passage": 0.25}, "words": {"weak": 0.0, "named": 0.5}}
+
+
+def route(plan: list[Term], foreign: bool) -> str:
+    """Router class of a query: foreign | greek | ref | phrase | words | none."""
+    if foreign:
+        return "foreign"
+    kinds = {t.kind for t in plan if t.kind != "common"}
+    for c in ("greek", "ref", "phrase"):
+        if c in kinds:
+            return c
+    return "words" if kinds else "none"
+
+
+_VERSE: dict[str, tuple] = {}
+
+
+def verse_con(db_file: str):
+    """Read-only verse-index connection for index file `db_file` (cached; None when the
+    `<index>.refs.sqlite` file is missing or stale: the router then skips its verse legs,
+    with one stderr line per process)."""
+    if not db_file:
+        return None
+    import verse_index as VI
+    f = VI.refs_path(db_file)
+    try:
+        st = f.stat()
+        stamp = (st.st_mtime_ns, st.st_size, Path(db_file).stat().st_mtime_ns)
+    except OSError:
+        stamp = None
+    got = _VERSE.get(db_file)
+    if got and got[0] == stamp:
+        return got[1]
+    con = None
+    if stamp is not None:
+        try:
+            con = VI.open_index(db_file)
+        except (VI.StaleIndex, sqlite3.Error) as e:
+            print(f"semsearch: router verse legs off ({e})", file=sys.stderr)
+    elif not got:
+        print(f"semsearch: router verse legs off (no {f.name})", file=sys.stderr)
+    _VERSE[db_file] = (stamp, con)
+    return con
+
+
+def verse_legs(con, plan: list[Term], flt: Filters, n: int, want: dict) -> list[tuple[list, float]]:
+    """(ranked list, weight) of the verse-index legs `want` asks for ("verse": chunks citing the
+    plan's references, "passage": chunks whose commented passage holds them), filtered like
+    the query, n deep."""
+    refs = [t for t in plan if t.kind == "ref"]
+    want = {k: w for k, w in want.items() if k in ("verse", "passage") and w}
+    if not refs or not want:
+        return []
+    vc = verse_con(_db_file(con))
+    if vc is None:
+        return []
+    import verse_index as VI
+    spans = [sp for sp in (VI.query_span(t.label) for t in refs) if sp]
+    if not spans:
+        return []
+    ok = flt.paths(con)
+    ok = None if ok is None else set(ok)
+    out = []
+    for leg, w in want.items():
+        fn = VI.lookup if leg == "verse" else VI.passage_lookup
+        lists = [fn(vc, a, z, limit=n) for a, z in spans]
+        lst = lists[0] if len(lists) == 1 else rrf(lists, n)
+        if ok is not None and lst:
+            ids = [c for c, _ in lst]
+            path = dict(con.execute(f"select id, path from chunks where id in ({','.join('?' * len(ids))})", ids))
+            lst = [(c, x) for c, x in lst if path.get(c) in ok]
+        if lst:
+            out.append((lst, w))
+    return out
+
+
+def fuse_routed(lex: list[tuple[int, float]], sem: list[tuple[int, float]], k: int, strength: str,
+                foreign: bool, named: list[tuple[int, float]] | None, knobs: dict,
+                extra: list[tuple[list, float]]) -> list[tuple[int, float]]:
+    """`fuse` with the router's knobs: `weak` replaces the words-only lexical weight (0 drops
+    the lexical list), `named` the named-books weight (default 1), then the verse-index legs
+    are RRF-fused with the result (weight 1)."""
+    if strength == "weak" and "weak" in knobs and not knobs["weak"]:
+        lex = []
+    w = dict(LEX_WEIGHT)
+    if "weak" in knobs and knobs["weak"]:
+        w["weak"] = knobs["weak"]
+    if foreign or strength == "none" or not lex:
+        base = sem
+    else:
+        base = rrf([lex, sem], max(len(lex), len(sem), k) * 2, weights=[w[strength], 1.0])
+    if named and knobs.get("named", 1.0):
+        base = rrf([base, named], max(k, 2 * len(named)), weights=[1.0, knobs.get("named", 1.0)])
+    if extra:
+        return rrf([base[:max(k, len(sem))]] + [l for l, _ in extra], k,
+                   weights=[1.0] + [x for _, x in extra])
+    return base[:k]
+
+
 # ---------------------------------------------------------------- FTS5 BM25 lexical leg (P6.3)
 #
 # The default lexical side since P6.3c (decision 0038, accepting 0036); `--lex rg` keeps rg.
@@ -1410,7 +1525,8 @@ def _add(timing: dict | None, stage: str, t0: float) -> float:
 
 def run_search(con, emb, query: str, k: int, flt: Filters, mode: str, pool: int = 100,
                reranker=None, timing: dict | None = None, parallel: bool | None = None,
-               lex: str | None = None, lemma: bool | None = None):
+               lex: str | None = None, lemma: bool | None = None, router: bool | None = None,
+               rerank_depth: int | None = None):
     """mode semantic | rg | bm25 | hybrid | rerank (hybrid, then the first RERANK_DEPTH chunks
     re-ordered by the cross-encoder; `reranker` defaults to a shared lazy `Reranker`).
 
@@ -1425,16 +1541,21 @@ def run_search(con, emb, query: str, k: int, flt: Filters, mode: str, pool: int 
     the rg side runs in a thread while the query is encoded and the KNN runs (`parallel`,
     default PARALLEL; an in-memory index stays serial); the ranking is the same either way.
     The fts5 side adds the stage bm25 (and lemma, P7.3: Greek and Hebrew words expanded to
-    every corpus form of their lemma; `lemma=False` turns it off, None = LEMMA_DEFAULT)."""
+    every corpus form of their lemma; `lemma=False` turns it off, None = LEMMA_DEFAULT).
+
+    `router` (P6.3b, decision 0065; None = ROUTER_DEFAULT): the hybrid picks its fusion knobs
+    from the query's class (`route`, ROUTER); False gives the fusion of decision 0031 + P6.3c.
+    Stage verse: the router's verse-index lookups."""
     t_start = time.perf_counter()
     lex = lex or LEX_DEFAULT
     if lex not in LEX_CHOICES:
         raise ValueError(f"lex must be one of {LEX_CHOICES}")
     if mode == "rerank":
-        ranked = run_search(con, emb, query, max(k, RERANK_DEPTH), flt, "hybrid", pool,
-                            timing=timing, parallel=parallel, lex=lex, lemma=lemma)
+        depth = rerank_depth or RERANK_DEPTH
+        ranked = run_search(con, emb, query, max(k, depth), flt, "hybrid", pool,
+                            timing=timing, parallel=parallel, lex=lex, lemma=lemma, router=router)
         t0 = time.perf_counter()
-        out = rerank(con, reranker or default_reranker(), query, ranked)[:k]
+        out = rerank(con, reranker or default_reranker(), query, ranked, depth)[:k]
         _add(timing, "rerank", t0)
         if timing is not None:
             timing["total"] = time.perf_counter() - t_start
@@ -1461,7 +1582,8 @@ def run_search(con, emb, query: str, k: int, flt: Filters, mode: str, pool: int 
             out = lexical(con, query, k, flt, plan=plan, timing=timing)
     else:
         out = _hybrid(con, emb, query, max(pool, k), k, flt, timing,
-                      PARALLEL if parallel is None else parallel, lex, lemma)
+                      PARALLEL if parallel is None else parallel, lex, lemma,
+                      ROUTER_DEFAULT if router is None else router)
     if timing is not None:
         timing["total"] = time.perf_counter() - t_start
     return out
@@ -1472,11 +1594,14 @@ def _db_file(con) -> str:
 
 
 def _hybrid(con, emb, query: str, n: int, k: int, flt: Filters, timing: dict | None,
-            parallel: bool, lex_kind: str = "rg", lemma: bool | None = None) -> list[tuple[int, float]]:
+            parallel: bool, lex_kind: str = "rg", lemma: bool | None = None,
+            router: bool = False) -> list[tuple[int, float]]:
     t0 = time.perf_counter()
     plan = lexical_plan(con, query, flt)
     foreign = foreign_query(query, flt)
-    files = lexical_files(con, plan, flt) if plan and not foreign else []
+    knobs = ROUTER.get(route(plan, foreign), {}) if router else {}
+    skip_lex = knobs.get("weak", 0.5) == 0 and lexical_strength(plan) == "weak"
+    files = lexical_files(con, plan, flt) if plan and not foreign and not skip_lex else []
     paths = named_paths(con, query, flt)
     fpaths = flt.paths(con) if files and lex_kind == "fts5" else None
     db = _db_file(con) if files and parallel else ""
@@ -1504,7 +1629,20 @@ def _hybrid(con, emb, query: str, n: int, k: int, flt: Filters, timing: dict | N
         finally:
             c.close()
 
-    fut = ex = None
+    fut = ex = vfut = vex = None
+    want_verse = router and any(knobs.get(x) for x in ("verse", "passage")) and any(t.kind == "ref" for t in plan)
+    if want_verse and parallel and _db_file(con):
+        from concurrent.futures import ThreadPoolExecutor
+        vdb = _db_file(con)
+
+        def verse_thread():
+            c = sqlite3.connect(ro_uri(vdb), uri=True)
+            try:
+                return verse_legs(c, plan, flt, n, knobs)
+            finally:
+                c.close()
+        vex = ThreadPoolExecutor(1)
+        vfut = vex.submit(verse_thread)                  # verse-index lookups while the KNN runs
     lex: list[tuple[int, float]] = []
     if db:
         from concurrent.futures import ThreadPoolExecutor
@@ -1528,7 +1666,18 @@ def _hybrid(con, emb, query: str, n: int, k: int, flt: Filters, timing: dict | N
     if timing is not None:
         for st_, v in lt.items():
             timing[st_] = timing.get(st_, 0.0) + v
-    out = fuse(lex, sem, k, lexical_strength(plan), foreign, named)
+    if not router:
+        out = fuse(lex, sem, k, lexical_strength(plan), foreign, named)
+    else:
+        if vfut is not None:
+            try:
+                extra = vfut.result()
+            finally:
+                vex.shutdown()
+        else:
+            extra = verse_legs(con, plan, flt, n, knobs) if want_verse else []
+        t0 = _add(timing, "verse", t0)
+        out = fuse_routed(lex, sem, k, lexical_strength(plan), foreign, named, knobs, extra)
     _add(timing, "fuse", t0)
     return out
 
@@ -1641,7 +1790,8 @@ def cmd_search(a) -> int:
     exp = lemma_expansions(str(a.db), lexical_plan(con, a.query, flt), a.lemma)
     for w, e in exp.items():
         print(f"# {w}: lemma {', '.join(e['lemmas'])}, {len(e['forms'])} corpus forms")
-    for cid, s in run_search(con, emb, a.query, a.k, flt, a.mode, lex=a.lex, lemma=a.lemma):
+    for cid, s in run_search(con, emb, a.query, a.k, flt, a.mode, lex=a.lex, lemma=a.lemma,
+                             router=a.router):
         print(fmt_hit(con, cid, s))
         if exp:
             (text,) = con.execute("select text from chunks where id = ?", (cid,)).fetchone()
@@ -1650,7 +1800,29 @@ def cmd_search(a) -> int:
     return 0
 
 
+def eval_mode(m: str, router: bool | None = None) -> tuple[str, dict]:
+    """An eval arm: a mode with options after colons, so arms can be compared in one run
+    (timings interleaved per question): `hybrid:norouter`, `rerank:d50`, `rerank:d50:norouter`."""
+    base, *opt = m.split(":")
+    out: dict = {"router": router}
+    for o in opt:
+        if o == "norouter":
+            out["router"] = False
+        elif o == "router":
+            out["router"] = True
+        elif re.fullmatch(r"d\d+", o):
+            out["rerank_depth"] = int(o[1:])
+        else:
+            raise SystemExit(f"unknown eval option {o!r} in {m!r}")
+    return base, out
+
+
 def cmd_eval(a) -> int:
+    if not (data_root() / "library").is_dir():
+        # P6.3b: in a worktree without library/ the rg side and the named-book titles are empty
+        # and the hybrid scores 0.796 instead of 0.816 with no error (case eval-without-library)
+        print(f"warning: no library/ under {data_root()}: rg side and named books will be empty; "
+              f"set BIBLICA_DATA", file=sys.stderr)
     con = connect(a.db)
     books = {b for (b,) in con.execute("select distinct book_id from files")}
     qs = [json.loads(l) for l in Path(a.questions).read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -1659,7 +1831,7 @@ def cmd_eval(a) -> int:
     parallel = not a.serial
     if a.warm:                                   # load the models before the clock starts
         emb.encode(["warm up"])
-        if "rerank" in a.modes:
+        if any(m.split(":")[0] == "rerank" for m in a.modes):
             default_reranker().score("warm up", ["warm up"])
     res = {m: [] for m in a.modes}
     rows = []
@@ -1668,15 +1840,19 @@ def cmd_eval(a) -> int:
     for q in qs:
         flt = q_filters(q)
         row = {"id": q["id"], "lang": q["question_lang"], "kind": q["kind"]}
-        for m in a.modes:
+        order = list(a.modes)
+        if a.alternate and len(rows) % 2:            # P6.3b: the first arm of a question runs colder
+            order.reverse()
+        for m in order:
+            base_m, opts = eval_mode(m, a.router)
             runs = []
             for _ in range(max(1, a.repeat)):
                 clear_query_cache(emb)           # every run encodes its query (honest timing)
                 tm: dict = {}
                 t0 = time.perf_counter()
-                ranked = [c for c, _ in run_search(con, emb, q["question"], a.k, flt, m,
+                ranked = [c for c, _ in run_search(con, emb, q["question"], a.k, flt, base_m,
                                                    timing=tm, parallel=parallel, lex=a.lex,
-                                                   lemma=a.lemma)]
+                                                   lemma=a.lemma, **opts)]
                 dt = time.perf_counter() - t0
                 t[m] += dt
                 for st_, v in tm.items():
@@ -1817,6 +1993,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="hybrid lexical side: fts5 (default, P6.3c; falls back to rg without a fresh fts-index) or rg")
     s.add_argument("--lemma", action=argparse.BooleanOptionalAction, default=None,
                    help="expand Greek/Hebrew words to every corpus form of their lemma (P7.3; default on)")
+    s.add_argument("--router", action=argparse.BooleanOptionalAction, default=None,
+                   help="hybrid: fusion knobs per query class (P6.3b; default on)")
     model_args(s)
     e = sub.add_parser("eval", aliases=["score"])
     e.add_argument("--questions", default=str(QUESTIONS))
@@ -1832,6 +2010,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="hybrid lexical side: fts5 (default, P6.3c) or rg")
     e.add_argument("--lemma", action=argparse.BooleanOptionalAction, default=None,
                    help="expand Greek/Hebrew words to every corpus form of their lemma (P7.3; default on)")
+    e.add_argument("--router", action=argparse.BooleanOptionalAction, default=None,
+                   help="hybrid: fusion knobs per query class (P6.3b; default on)")
+    e.add_argument("--alternate", action="store_true",
+                   help="reverse the order of the modes on every other question (fair timing)")
     model_args(e)
     fi = sub.add_parser("fts-index", help="build the FTS5 table <index>.fts5.sqlite (P6.3)")
     fi.add_argument("--db", type=Path, default=DEFAULT_DB)
