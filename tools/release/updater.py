@@ -179,6 +179,12 @@ def status_of(port: int) -> dict | None:
     return j if code == 200 else None
 
 
+def healthy(st: dict | None) -> bool:
+    """Models loaded without error. `models_ready` alone is not enough: the server also sets it
+    when the preload failed (then `preload_error` says why), so that searches do not hang."""
+    return bool(st and st.get("models_ready") and not st.get("preload_error"))
+
+
 def chat_active(port: int) -> int:
     code, j = http_json(f"http://127.0.0.1:{port}/api/chat/info", timeout=5)
     return int((j or {}).get("active") or 0) if code == 200 else 0
@@ -258,9 +264,9 @@ def run_test_server(app_dir: Path, data_dir: Path | None, port: int, want_app: s
             if want_data and st.get("data_version") != want_data:
                 return False, f"the test server reports data {st.get('data_version')}, expected {want_data}"
             if st.get("index") and need_models:
-                ok = wait_for(lambda: (status_of(port) or {}).get("models_ready"), timeout)
-                if not ok:
-                    return False, "the test server did not load its models"
+                ok = wait_for(lambda: (s := status_of(port) or {}).get("models_ready") and s, timeout)
+                if not healthy(ok):
+                    return False, f"the test server did not load its models: {(ok or {}).get('preload_error') or 'timeout'}"
                 code, j = http_json(f"http://127.0.0.1:{port}/api/search?q=regno&k=3", timeout=120)
                 if code != 200 or (j or {}).get("error"):
                     return False, f"search on the test server: HTTP {code} {(j or {}).get('error', '')}"
@@ -386,7 +392,7 @@ def try_app(ins: Install, st: Status, cur: str, v: str, assets: dict) -> str:
     _, ddir = ins.current_data()
     live = status_of(ins.port) or {}
     ok, why = run_test_server(dest, ddir, ins.test_port, v, None, timeout=900,
-                              need_models=bool(live.get("models_ready")) or not live)
+                              need_models=healthy(live) or not live)
     if not ok:
         ins.refuse("app", v, f"self-test: {why}")
         shutil.rmtree(dest, ignore_errors=True)
@@ -472,7 +478,7 @@ def data_channel(ins: Install, st: Status) -> str:
     st.set(state="testing", channel="data", target=new_v)
     app_dir = ins.app_root / "current"
     live = status_of(ins.port) or {}
-    warm = bool(live.get("models_ready"))
+    warm = healthy(live)
     ok, why = run_test_server(app_dir, new_dir, ins.test_port, None, new_v, timeout=900,
                               need_models=warm or not live)
     if ok:
