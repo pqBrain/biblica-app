@@ -63,6 +63,10 @@ API (all GET, JSON unless noted)
     /api/passage_map?ref=               books that discuss a verse range
     /api/bible_text?ref=&versions=      the open Bible texts side by side
     /api/book?book=                     front matter of one book
+    /api/citations?author=|book=&direction=cited_by|cites|work=|ref=&limit=
+                                        citation graph (P7.1, MCP citations): who cites a
+                                        scholar, a work or a book; what a book cites; the works
+                                        cited most on a verse range
     /api/compare?ref=&books=a,b[,c,d]&pin=book:chunk
                                         the passages of 2-4 books on a range, side by side
     /api/positions?claim=&ref=&k_authors=
@@ -1093,6 +1097,24 @@ class App:
         return {"ok": True, "saved_to": str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path),
                 "report": rec}
 
+    def citations(self, q: dict) -> dict:
+        """Citation graph (P7.1, tools/citations.py): the MCP's citations tool, read only, no
+        model. Book results get the titles the web app shows."""
+        lim = int(q["limit"]) if (q.get("limit") or "").isdigit() else 20
+        res = M.tool_citations(author=(q.get("author") or "").strip() or None,
+                               book=(q.get("book") or "").strip() or None,
+                               ref=(q.get("ref") or "").strip() or None,
+                               work_id=(q.get("work") or "").strip() or None,
+                               direction="cites" if q.get("direction") == "cites" else "cited_by",
+                               limit=lim)
+        bs = M.books()
+        for r in res.get("citing_books") or []:
+            b = bs.get(r.get("book_id"))
+            r["in_library"] = b is not None
+        for w in res.get("works") or []:
+            w["in_library"] = w.get("in_library") if w.get("in_library") in bs else None
+        return res
+
     def book(self, q: dict) -> dict:
         try:
             return book_meta(M.resolve(q.get("book") or ""))
@@ -1250,6 +1272,7 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
     routes = {"/api/status": app.status, "/api/search": app.search, "/api/read": app.read,
               "/api/cite": app.cite, "/api/passage_map": app.passage_map,
               "/api/bible_text": app.bible_text, "/api/book": app.book, "/api/compare": app.compare,
+              "/api/citations": app.citations,
               "/api/positions": app.positions, "/api/pdf_state": app.pdf_state,
               "/api/settings": app.settings, "/api/word": app.word, "/api/pages": app.pages,
               "/api/version": app.version, "/api/update": lambda q: app.update_state()}

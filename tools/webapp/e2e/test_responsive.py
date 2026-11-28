@@ -22,7 +22,7 @@ from views import STABLE, VIEWS
 
 SHOTS = ROOT / "build" / "e2e" / "responsive" / os.environ.get("E2E_LABEL", "run")
 NO_LIBRARY = {"search_empty", "ask_empty", "ask_long", "ask_focus", "settings"}
-MAIN = ["results", "filters", "book", "page_tools", "ask_long", "settings", "menu"]
+MAIN = ["results", "filters", "book", "page_tools", "citations", "ask_long", "settings", "menu"]
 FULL = os.environ.get("E2E_RESPONSIVE") == "full"
 CASES = [(d, v) for d in DEVICES for v in VIEWS
          if FULL or d in ("iphone-se", "iphone-15") or v in MAIN]

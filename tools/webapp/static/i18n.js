@@ -165,6 +165,13 @@ export const VI = {
   'Show the menu': 'Hiện menu', 'Hide the menu': 'Ẩn menu', 'Leave focus mode (Esc)': 'Thoát chế độ tập trung (Esc)',
   'Focus: only the book (F)': 'Tập trung: chỉ hiện sách (F)', 'Ask Biblica': 'Hỏi Biblica', 'Show Ask Biblica': 'Hiện Hỏi Biblica',
   'Panes': 'Các khung', 'Book': 'Sách', 'Drag to resize the results': 'Kéo để đổi độ rộng khung kết quả',
+  // citation graph in the book drawer (P7.1, citations.js)
+  'Cited by': 'Được trích dẫn bởi', 'This book cites': 'Sách này trích dẫn', 'Citations': 'Trích dẫn',
+  'No library book cites this one yet.': 'Chưa có sách nào trong thư viện trích dẫn sách này.',
+  'No citations found in this book.': 'Không tìm thấy trích dẫn trong sách này.',
+  'Citation graph not available.': 'Chưa có đồ thị trích dẫn.', 'in the library': 'có trong thư viện',
+  'citations': 'lần trích', 'books': 'sách', 'Scholars cited most': 'Học giả được trích nhiều nhất', 'Show more': 'Xem thêm',
+  'Found by rules in footnotes and bibliographies; check the page.': 'Tìm bằng luật trong chú thích và thư mục; hãy kiểm tra trang.',
   'Drag to resize (double-click: default width)': 'Kéo để đổi độ rộng (bấm đúp: độ rộng mặc định)', 'nothing': 'không có gì',
   '{n} results': '{n} kết quả', 'Hide the results (the book takes the space)': 'Ẩn kết quả (sách chiếm chỗ)', 'Hide the results': 'Ẩn kết quả',
   'Search mode, where to search, Gospel, language, genre, author, year': 'Cách tìm, tìm ở đâu, Tin Mừng, ngôn ngữ, thể loại, tác giả, năm',

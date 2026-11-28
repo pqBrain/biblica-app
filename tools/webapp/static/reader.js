@@ -1,6 +1,7 @@
 /* The middle pane's frame: title line, toolbar buttons, the page-tools drawer (cite, text, report,
    book), its keys, the text readers (books without a PDF here, DOCX/TXT by line), citation box. */
 import { api } from './api.js';
+import { citeBox, loadCitations } from './citations.js';
 import { $, $$, esc } from './dom.js';
 import { tr } from './i18n.js';
 import { UI, applyLayout, toggleFocus } from './layout.js';
@@ -46,7 +47,7 @@ export function rdDrawer(m, pg, withText, withTools) {
     <div data-sec="info" class="rs-info">
       ${withTools ? `<a class="btn sm openpdf" id="openpdf" target="_blank" rel="noopener" title="${tr('The whole PDF in a new tab')}">${tr('Open the whole PDF')} ↗</a>` : ''}
       ${withTools ? `<div class="card pdftools2"><label class="ck small"><input type="checkbox" id="showblocks"> ${tr('Show the blocks the pipeline found (click one to report it)')}</label><div class="small mute" id="bbnote"></div><div class="small mute" id="pdfsrc"></div></div>` : ''}
-      <dl class="card meta-list" id="metal">${metaRows(m, pg)}</dl></div>
+      <dl class="card meta-list" id="metal">${metaRows(m, pg)}</dl>${citeBox(m && m.book_id)}</div>
   </aside>`;
 }
 /* open one section of the drawer; the same button again closes it */
@@ -59,6 +60,7 @@ export function showDrawer(sec, force) {
   $$('[data-drw]').forEach(b => b.setAttribute('aria-pressed', 'true'));
   READER.lastSec = sec;
   if (sec === 'text' && READER.cur) fillText(READER.cur);
+  if (sec === 'info') loadCitations();
   a.scrollTop = 0;
 }
 export function closeDrawer() {

@@ -77,6 +77,17 @@ def v_page_tools(page, base):
     page.wait_for_timeout(300)
 
 
+def v_citations(page, base):
+    """P7.1: the Book section of the page tools, with the citation lists loaded."""
+    _book(page, base)
+    page.click("[data-drw]")
+    page.wait_for_selector("#raside.open")
+    page.click("[data-sec-b=info]")
+    page.wait_for_selector("#citebox[data-done] .label", timeout=30000)
+    page.wait_for_selector("#citebox .spinner", state="detached", timeout=30000)
+    page.wait_for_timeout(300)
+
+
 def v_ask_empty(page, base):
     page.goto(base + "/#/ask")
     _ready(page)

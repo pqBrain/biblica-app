@@ -372,7 +372,7 @@ def test_server_lists_tools_and_prompt(lib):
         return tools, prompts, res
     tools, prompts, res = anyio.run(go)
     assert tools == {"search", "passage_map", "read", "bible_text", "cite", "positions",
-                     "word_study"}
+                     "word_study", "citations"}
     assert "cite_or_not_found" in prompts
     assert "not found in the library" in B.INSTRUCTIONS
     assert "user's language" in B.INSTRUCTIONS
@@ -893,3 +893,23 @@ def test_rg_mode_real_library_frequent_words(monkeypatch):
     for q in ("parable", "regno di Dio", "kingdom of God", "seminatore"):
         assert B.tool_search(q, mode="rg", k=3)["hits"], q
     B.reset()
+
+
+def test_citations_tool(tmp_path, monkeypatch):
+    """P7.1: the citations tool reads the graph next to the index (or BIBLICA_CITATIONS);
+    not_available without it. Invented books from tools/test_citations.py."""
+    from types import SimpleNamespace
+    import citations as CI
+    import test_citations as TC
+    monkeypatch.setenv("BIBLICA_CITATIONS", str(tmp_path / "none.sqlite"))
+    assert "not_available" in B.tool_citations(author="Quillard")
+    books, cat = TC.make_corpus(tmp_path)
+    CI.cmd_extract(SimpleNamespace(books=str(books), limit=None, jobs=1, out=str(tmp_path / "L")))
+    CI.cmd_build(SimpleNamespace(layers=str(tmp_path / "L"), out=str(tmp_path / "g.sqlite"), catalog=str(cat),
+                                 index=str(tmp_path / "x"), refs=str(tmp_path / "y")))
+    monkeypatch.setenv("BIBLICA_CITATIONS", str(tmp_path / "g.sqlite"))
+    r = B.tool_citations(author="Ostrander")
+    assert r["n_books"] == 2 and "note" in r
+    r = B.tool_citations(book="aaaaaaaaaaaa", direction="cites")
+    assert r["works"] and r["authors"]
+    assert "error" in B.tool_citations()

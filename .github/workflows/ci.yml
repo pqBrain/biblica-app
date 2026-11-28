@@ -54,6 +54,7 @@ jobs:
           tools/test_biblica_mcp.py tools/test_semsearch.py tools/test_bibleref.py
           tools/test_cite.py tools/test_lemmas.py
           tools/test_publish.py tools/release/test_datasync.py tools/release/test_handover.py
+          tools/test_citations.py
       - name: serve-only install and self-check (locked dependencies, CPU torch)
         shell: bash
         run: uv run --script tools/webapp/server.py --self-check

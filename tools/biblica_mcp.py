@@ -46,7 +46,7 @@ Tools
 
 Importable helpers (stable for tools/webapp/, P8.3a): tool_search, tool_read, tool_positions,
 tool_word_study,
-tool_passage_map, tool_bible_text, tool_cite, norm_queries, rank_index, format_hits,
+tool_passage_map, tool_bible_text, tool_cite, tool_citations, norm_queries, rank_index, format_hits,
 compact_hit, chunk_refs, read_chunks, books, resolve, short_cite. tool_search keeps its old
 positional arguments; the P8.1b ones are keyword-only (queries, exclude_ids, compact).
 
@@ -431,6 +431,16 @@ def check_state(st: DataState) -> dict:
             warns.append("no catalog: citations from the front matter only")
         if not verses_db().exists():
             warns.append("no Bible texts (verses.sqlite)")
+        cg = citations_db()
+        if cg.exists():
+            try:
+                c = sqlite3.connect(ro_uri(cg), uri=True)
+                c.execute("select count(*) from cites").fetchone()
+                c.close()
+            except sqlite3.Error as e:
+                raise ReloadError(f"citation graph {cg} unreadable: {e}") from None
+        else:
+            warns.append("no citation graph (citations.sqlite): citations tool off")
         st.info = {"chunks": n, "max_id": mx, "files": nf, "books": len(bs), "warnings": warns,
                    "paths": data_paths(st), "check_s": round(time.perf_counter() - t0, 2)}
         st.info["data_version"] = data_version(st)
@@ -1982,6 +1992,85 @@ def tool_cite(book: str, page: str | None = None, pdf_page: int | None = None) -
     return out
 
 
+# ---------------------------------------------------------------- citation graph (P7.1)
+
+_cit_lock = threading.Lock()
+_cit: dict = {}                                 # path -> (mtime_ns, connection)
+
+
+def citations_db() -> Path:
+    """The citation graph (P7.1, tools/citations.py): `citations.sqlite` next to the index, so
+    a data reload brings its own; BIBLICA_CITATIONS moves it."""
+    v = os.environ.get("BIBLICA_CITATIONS") if state().use_env else None
+    return Path(v).expanduser() if v else index_db().parent / "citations.sqlite"
+
+
+def _cit_con():
+    import citations as CI
+    p = citations_db()
+    try:
+        m = p.stat().st_mtime_ns
+    except OSError:
+        return None
+    with _cit_lock:
+        cur = _cit.get(str(p))
+        if cur and cur[0] == m:
+            return cur[1]
+        try:
+            con = CI.open_graph(p)
+            con.execute("select count(*) from meta").fetchone()
+        except (OSError, sqlite3.Error) as e:
+            warn(f"citation graph {p} unreadable: {e}")
+            return None
+        _cit[str(p)] = (m, con)              # the old connection is left to the GC
+        return con
+
+
+def tool_citations(author: str | None = None, book: str | None = None, ref: str | None = None,
+                   work_id: str | None = None, direction: str = "cited_by", limit: int = 20) -> dict:
+    """The citation graph: who cites an author, a cited work or a library book; what a book
+    cites; the most-cited works and scholars in passages on a verse range."""
+    import citations as CI
+    con = _cit_con()
+    if con is None:
+        return {"not_available": "the citation graph is not built (tools/citations.py all)"}
+    limit = max(1, min(int(limit or 20), 50))
+    with _cit_lock:
+        if ref:
+            try:
+                b, (c1, v1), (c2, v2), osis = parse_range(ref)
+            except ValueError as e:
+                return {"error": str(e)}
+            import verse_index as VI
+            out = CI.pericope_cites(con, VI.key(b, c1, v1), VI.key(b, c2, v2), limit)
+            out["ref"] = osis
+        elif book and direction == "cites":
+            bid = book
+            if not re.fullmatch(r"[0-9a-f]{12}|w_\w+", book):
+                try:
+                    bid = resolve(book).book_id
+                except ValueError as e:
+                    return {"error": str(e)}
+            out = CI.book_cites(con, bid, limit)
+        elif book:
+            bid = book
+            if not re.fullmatch(r"[0-9a-f]{12}|w_\w+", book):
+                try:
+                    bid = resolve(book).book_id
+                except ValueError as e:
+                    return {"error": str(e)}
+            out = CI.who_cites(con, book=bid, limit=limit)
+        elif work_id:
+            out = CI.who_cites(con, work_id=work_id, limit=limit)
+        elif author:
+            out = CI.who_cites(con, author=author, limit=limit)
+        else:
+            return {"error": "give author, book (with direction cited_by or cites), work_id or ref"}
+    out["note"] = ("found by rules in footnotes and bibliographies: about 0.9 precision and 0.75 "
+                   "recall per cited scholar (P7.1); read the page before relying on a citation")
+    return out
+
+
 # ---------------------------------------------------------------- MCP wiring
 
 def build_server(host: str = "127.0.0.1", port: int = 8765):
@@ -2075,6 +2164,18 @@ def build_server(host: str = "127.0.0.1", port: int = 8765):
         bibliography). Give the printed page; with only pdf_page the printed page is looked up
         from the page markers."""
         return tool_cite(book, page, pdf_page)
+
+    @mcp.tool()
+    def citations(author: str | None = None, book: str | None = None, ref: str | None = None,
+                  work_id: str | None = None, direction: str = "cited_by", limit: int = 20) -> dict:
+        """The citation graph of the library (scholars and works cited in footnotes and
+        bibliographies). author (a family name, "E. Family" or "Family, Given"): the library
+        books that cite that scholar, with pages and the works cited. book (book_id or path) with
+        direction "cited_by" (default): the books citing that book's work; direction "cites":
+        what that book cites most. work_id (from an earlier result): who cites that work.
+        ref ("Mk 4,35-41"): the works and scholars cited most in passages on that range.
+        Found by rules, so check a citation on its page (read) before relying on it."""
+        return tool_citations(author, book, ref, work_id, direction, limit)
 
     @mcp.prompt()
     def cite_or_not_found(question: str) -> str:

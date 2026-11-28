@@ -489,6 +489,74 @@
     "type": "object"
    },
    "name": "cite"
+  },
+  {
+   "description": "The citation graph of the library (scholars and works cited in footnotes and\nbibliographies). author (a family name, \"E. Family\" or \"Family, Given\"): the library\nbooks that cite that scholar, with pages and the works cited. book (book_id or path) with\ndirection \"cited_by\" (default): the books citing that book's work; direction \"cites\":\nwhat that book cites most. work_id (from an earlier result): who cites that work.\nref (\"Mk 4,35-41\"): the works and scholars cited most in passages on that range.\nFound by rules, so check a citation on its page (read) before relying on it.",
+   "input_schema": {
+    "properties": {
+     "author": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Author"
+     },
+     "book": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Book"
+     },
+     "direction": {
+      "default": "cited_by",
+      "title": "Direction",
+      "type": "string"
+     },
+     "limit": {
+      "default": 20,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Ref"
+     },
+     "work_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Work Id"
+     }
+    },
+    "title": "citationsArguments",
+    "type": "object"
+   },
+   "name": "citations"
   }
  ]
 }

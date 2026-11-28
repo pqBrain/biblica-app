@@ -174,6 +174,7 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   /* the closed page tools drawer waits off to the right: keep it out of the page's width */
   .rd-body { overflow: clip }
   .hit-f [data-cite] { font-size: 14px !important; padding: 0 12px !important }  /* sized inline in search.js */
+  #openpdf { font-size: 14px }   /* the Book section's PDF link (P7.1 audit view `citations`) */
 
   .chip, .small, .label, .seg, .badge, .hit-f, .hit-f .btn, .examples, .examples button, .filters, .filters legend,
   .pgbox, .rbar2 .zlab, .rd-title .small, #chat-model, #chat-toggle, #chat-new .cl, #chat-back, #chat-full, .msg-tools, .msg-tools .btn,

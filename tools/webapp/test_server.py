@@ -503,3 +503,32 @@ def test_load_more_passes_the_shown_ids_and_says_when_the_list_ends(fakes, monke
         assert body["end"] is True and body["hits"] == [] and "at most" in body["error"]
     finally:
         srv.shutdown()
+
+
+# ---------------------------------------------------------------- citation graph (P7.1)
+
+def test_citations_api(lib, monkeypatch):
+    """GET /api/citations: who cites a scholar, what a book cites; 'not_available' without the
+    graph. The graph is built from two invented book JSON files (tools/test_citations.py)."""
+    from types import SimpleNamespace
+    import citations as CI
+    import test_citations as TC
+    app = W.App(preload=False)
+    monkeypatch.setenv("BIBLICA_CITATIONS", str(lib / "none.sqlite"))
+    assert "not_available" in app.citations({"author": "Quillard"})
+    books, cat = TC.make_corpus(lib)
+    CI.cmd_extract(SimpleNamespace(books=str(books), limit=None, jobs=1, out=str(lib / "layers")))
+    CI.cmd_build(SimpleNamespace(layers=str(lib / "layers"), out=str(lib / "cit.sqlite"), catalog=str(cat),
+                                 index=str(lib / "x.sqlite"), refs=str(lib / "y.sqlite")))
+    monkeypatch.setenv("BIBLICA_CITATIONS", str(lib / "cit.sqlite"))
+    srv, base = serve(app)
+    try:
+        code, _, body = get(base + "/api/citations?author=E.%20Quillard")
+        assert code == 200 and body["n_books"] == 2, body
+        assert body["citing_books"][0]["in_library"] is False      # not in the markdown library
+        code, _, body = get(base + "/api/citations?book=aaaaaaaaaaaa&direction=cites")
+        assert code == 200 and any("Hidden Garden" in w["label"] for w in body["works"])
+        code, _, body = get(base + "/api/citations")
+        assert code == 400 and "error" in body
+    finally:
+        srv.shutdown()
