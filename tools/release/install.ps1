@@ -324,8 +324,8 @@ function Sync-Data {
     $c = Invoke-Capture $Uv $args2
     if ($c.Code -ne 0) { throw "data sync failed (the current data, if any, is unchanged)" }
     $r = ($c.Out | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) | ConvertFrom-Json
-    $what = if ($r.up_to_date) { 'đã mới nhất' } else { "$($r.fetched_shards) phần tải về" }
-    Add-Summary "Dữ liệu: phiên bản $($r.data_version) ($what)."
+    $what = if (Get-Prop $r 'up_to_date') { 'đã mới nhất' } else { "$(Get-Prop $r 'fetched_shards') phần tải về" }
+    Add-Summary "Dữ liệu: phiên bản $(Get-Prop $r 'data_version') ($what)."
 }
 
 function Find-DataSource {
@@ -341,6 +341,14 @@ function Find-DataSource {
             } catch { continue }
         }
     }
+    return $null
+}
+
+function Get-Prop($Obj, [string]$Name) {
+    # A JSON property or $null (Set-StrictMode refuses a missing one)
+    if ($null -eq $Obj) { return $null }
+    $p = $Obj.PSObject.Properties[$Name]
+    if ($p) { return $p.Value }
     return $null
 }
 
@@ -380,7 +388,7 @@ function Install-Config {
     } elseif (-not (Test-Path -LiteralPath $aboutDst)) {
         Add-Warning 'chat_about.md chưa có: trợ lý dùng đoạn giới thiệu trung tính.'
     }
-    $hasLink = $cfg.ContainsKey('pdf_source_link') -and $cfg['pdf_source_link']
+    $hasLink = [bool]($cfg.ContainsKey('pdf_source_link') -and $cfg['pdf_source_link'])
     Add-Summary ("Cấu hình: $webPath" + $(if ($hasLink) { ' (có đường dẫn thư mục PDF)' } else { ' (CHƯA có đường dẫn thư mục PDF)' }))
 }
 
@@ -515,7 +523,7 @@ function Start-AndCheck {
     $runner = Join-Path $InstallRoot 'run-server.ps1'
     $st = Get-Status
     if ($st) {
-        Add-Summary "Máy chủ đã chạy trên cổng $Port (phiên bản $($st.app_version)); bản mới chạy sau lần khởi động lại."
+        Add-Summary "Máy chủ đã chạy trên cổng $Port (phiên bản $(Get-Prop $st 'app_version')); bản mới chạy sau lần khởi động lại."
     } else {
         $startedByTask = $false
         if (-not $NoTasks) {
@@ -532,11 +540,11 @@ function Start-AndCheck {
     $deadline = (Get-Date).AddSeconds($StartTimeoutSec)
     while ((Get-Date) -lt $deadline) {
         $st = Get-Status
-        if ($st -and ($st.models_ready -or -not $st.index)) { break }
+        if ($st -and ((Get-Prop $st 'models_ready') -or -not (Get-Prop $st 'index'))) { break }
         Start-Sleep -Seconds 5
     }
     if (-not $st) { throw "the server did not answer on port $Port within $StartTimeoutSec s (logs: $InstallRoot\logs)" }
-    Add-Summary "Máy chủ: http://127.0.0.1:$Port, ứng dụng $($st.app_version), dữ liệu $($st.data_version), $($st.books) sách, mô hình $(if ($st.models_ready) { 'sẵn sàng' } else { 'CHƯA sẵn sàng' })."
+    Add-Summary "Máy chủ: http://127.0.0.1:$Port, ứng dụng $(Get-Prop $st 'app_version'), dữ liệu $(Get-Prop $st 'data_version'), $(Get-Prop $st 'books') sách, mô hình $(if (Get-Prop $st 'models_ready') { 'sẵn sàng' } else { 'CHƯA sẵn sàng' })."
 }
 
 function Invoke-SelfCheck {
@@ -557,7 +565,7 @@ function Invoke-SelfCheck {
     try { $j = ($c.Out -join "`n") | ConvertFrom-Json } catch { $j = $null }
     if ($ok) { Add-Summary 'Tự kiểm tra (--self-check): đạt.' }
     else {
-        $miss = if ($j -and $j.missing) { ($j.missing -join ', ') } else { 'xem kết quả ở trên' }
+        $miss = if (Get-Prop $j 'missing') { ((Get-Prop $j 'missing') -join ', ') } else { 'xem kết quả ở trên' }
         Add-Warning "Tự kiểm tra (--self-check) chưa đạt: thiếu $miss."
     }
 }
