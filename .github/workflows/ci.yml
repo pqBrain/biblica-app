@@ -331,7 +331,8 @@ jobs:
           $pp = Join-Path $env:TEMP 'ci-handover-pass.txt'
           Copy-Item "$fx\handover-pass.txt" $pp
           $ia = "-ReleaseDir $fx\release -TrustedKeyFile $fx\pub.pem -DataSource $fx\data -Port 8790 -HandoverPassphraseFile $pp"
-          $p = Start-Process "$env:RUNNER_TEMP\out\BiblicaSetup-9.9.9.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:RUNNER_TEMP\setup.log", "/INSTALLARGS=""$ia""") -Wait -PassThru
+          $p = Start-Process "$env:RUNNER_TEMP\out\BiblicaSetup-9.9.9.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:RUNNER_TEMP\setup.log", "/INSTALLARGS=""$ia""") -PassThru
+          if (-not $p.WaitForExit(25 * 60 * 1000)) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 40 | Write-Host; Stop-Process -Id $p.Id -Force; throw 'setup did not finish in 25 min' }
           Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 30 | Write-Host
           if ($p.ExitCode -ne 0) { throw "setup exit $($p.ExitCode)" }
           if (-not (Select-String -Path "$env:RUNNER_TEMP\setup.log" -Pattern 'install.ps1 exit code 0' -Quiet)) { throw 'install.ps1 did not finish with 0' }
@@ -368,7 +369,10 @@ jobs:
       - name: logs
         if: always()
         shell: powershell
-        run: Get-ChildItem "$env:LOCALAPPDATA\Biblica\logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName -Tail 40 }
+        run: |
+          Get-ChildItem "$env:LOCALAPPDATA\Biblica\logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName -Tail 40 }
+          Write-Host '--- setup.log'; Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 60 -ErrorAction SilentlyContinue
+          Get-ChildItem $env:TEMP -Recurse -Filter 'progress.txt*' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "--- $($_.FullName)"; Get-Content $_.FullName -Tail 20 }
 
   release:
     # A tag vX.Y.Z: the reproducible zip, BiblicaSetup-X.Y.Z.exe, and SHA256SUMS listing both,

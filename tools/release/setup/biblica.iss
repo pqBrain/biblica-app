@@ -119,9 +119,9 @@ end;
 procedure RunInstall;
 var
   Prog: TOutputProgressWizardPage;
-  ProgFile, PassFile, Params, Line, Detail, LogPath: String;
+  ProgFile, PassFile, Params, CmdParams, Line, Detail, LogPath: String;
   Lines, Summary: TArrayOfString;
-  Code, Waited, Pct, Mb: Integer;
+  Code, Waited, Stalled, LastCount, Pct, Mb: Integer;
   Done: Boolean;
 begin
   ProgFile := ExpandConstant('{tmp}\progress.txt');
@@ -136,18 +136,25 @@ begin
   Params := Params + ' ' + ExpandConstant('{param:INSTALLARGS|}');
   Prog := CreateOutputProgressPage(CustomMessage('ProgCaption'), CustomMessage('ProgDescription'));
   Prog.Show;
-  Done := False; Code := -1; Waited := 0;
+  Done := False; Code := -1; Waited := 0; Stalled := 0; LastCount := 0;
   try
     Prog.SetText(StepLabel('tools'), '');
-    if not Exec(PowerShellExe, Params, ExpandConstant('{app}'), SW_HIDE, ewNoWait, Code) then
-      RaiseException('powershell could not be started');
+    { cmd appends "D|<exit code>" after powershell ends, whatever happened inside it, so the
+      page never waits on a run that died before install.ps1 could write its own D line }
+    CmdParams := '/v:on /s /c ""' + PowerShellExe + '" ' + Params + ' & echo D^|!ERRORLEVEL!>>"' + ProgFile + '""';
+    Log('running: cmd.exe ' + CmdParams);
+    if not Exec(ExpandConstant('{cmd}'), CmdParams, ExpandConstant('{app}'), SW_HIDE, ewNoWait, Code) then
+      RaiseException('cmd could not be started');
     Code := -1;
-    while (not Done) and (Waited < 3 * 3600 * 1000) do
+    while (not Done) and (Stalled < 30 * 60 * 1000) do
     begin
-      Sleep(500); Waited := Waited + 500;
+      Sleep(500); Waited := Waited + 500; Stalled := Stalled + 500;
       if LoadStringsFromFile(ProgFile, Lines) and (GetArrayLength(Lines) > 0) then
       begin
+        if GetArrayLength(Lines) <> LastCount then begin Stalled := 0; LastCount := GetArrayLength(Lines); end;
         Line := Lines[GetArrayLength(Lines) - 1];
+        for Pct := 0 to GetArrayLength(Lines) - 1 do
+          if (not Done) and (Copy(Lines[Pct], 1, 2) = 'D|') then begin Line := Lines[Pct]; end;
         if Copy(Line, 1, 2) = 'D|' then
         begin
           Done := True;
@@ -169,6 +176,7 @@ begin
     DeleteFile(PassFile);
     Prog.Hide;
   end;
+  if not Done then Log('install.ps1: no progress for 30 min, giving up');
   Detail := '';
   if LoadStringsFromFile(ProgFile + '.summary.txt', Summary) then
     for Pct := 0 to GetArrayLength(Summary) - 1 do Detail := Detail + Summary[Pct] + #13#10;
