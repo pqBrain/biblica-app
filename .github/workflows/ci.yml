@@ -155,7 +155,9 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 `
             -ReleaseDir "$fx\release" -DataSource "$fx\data" -Port 8790 -SkipTools -NoStart -NoTasks
           if ($LASTEXITCODE -eq 0) { Write-Error 'a release not signed by the release key was installed'; exit 1 }
-          Write-Host 'refused, as it should be'
+          if (Get-ChildItem "$env:LOCALAPPDATA\Biblica\downloads" -ErrorAction SilentlyContinue) { Write-Error 'the refused download was left behind'; exit 1 }
+          if ((Get-Content "$env:LOCALAPPDATA\Biblica\app\current\VERSION").Trim() -ne '9.9.9') { Write-Error 'the installed app changed'; exit 1 }
+          Write-Host 'refused, as it should be; the installed app is unchanged'
           exit 0
       - name: uninstall keeps the data
         shell: powershell

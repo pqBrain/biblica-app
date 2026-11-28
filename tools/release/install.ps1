@@ -289,33 +289,36 @@ function Install-App {
     if (-not $PSCmdlet.ShouldProcess("$appRoot\<version>", "download the $Version release of $Repo, verify its signature, unpack")) {
         return $null
     }
-    $ver = Get-ReleaseFileSet $dl
-    $pem = Join-Path $dl 'trusted.pub.pem'
-    if ($TrustedKeyFile) { Copy-Item -LiteralPath $TrustedKeyFile -Destination $pem -Force }
-    else { Write-TextFile $pem $ReleasePublicKey }
-    $vpy = Join-Path $dl 'verify_release.py'
-    Write-TextFile $vpy $VerifyPy
-    $r = Invoke-Capture $Uv @('run', '--quiet', '--script', $vpy, $dl, $pem) -WithStderr
-    if ($r.Code -ne 0) { throw "release $ver REFUSED: $($r.Out -join ' ')" }
-    Write-Host "    $($r.Out -join ' ')"
-    $dest = Join-Path $appRoot $ver
-    if (-not (Test-Path -LiteralPath (Join-Path $dest 'VERSION'))) {
-        $tmp = "$dest.tmp"
-        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
-        Expand-Archive -LiteralPath (Join-Path $dl "biblica-app-$ver.zip") -DestinationPath $tmp -Force
-        $inner = Join-Path $tmp "biblica-app-$ver"
-        if (-not (Test-Path -LiteralPath (Join-Path $inner 'VERSION'))) { throw "the zip has no biblica-app-$ver/VERSION" }
-        if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
-        Move-Item -LiteralPath $inner -Destination $dest
-        Remove-Item -LiteralPath $tmp -Recurse -Force
+    try {
+        $ver = Get-ReleaseFileSet $dl
+        $pem = Join-Path $dl 'trusted.pub.pem'
+        if ($TrustedKeyFile) { Copy-Item -LiteralPath $TrustedKeyFile -Destination $pem -Force }
+        else { Write-TextFile $pem $ReleasePublicKey }
+        $vpy = Join-Path $dl 'verify_release.py'
+        Write-TextFile $vpy $VerifyPy
+        $r = Invoke-Capture $Uv @('run', '--quiet', '--script', $vpy, $dl, $pem) -WithStderr
+        if ($r.Code -ne 0) { throw "release $ver REFUSED: $($r.Out -join ' ')" }
+        Write-Host "    $($r.Out -join ' ')"
+        $dest = Join-Path $appRoot $ver
+        if (-not (Test-Path -LiteralPath (Join-Path $dest 'VERSION'))) {
+            $tmp = "$dest.tmp"
+            if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+            Expand-Archive -LiteralPath (Join-Path $dl "biblica-app-$ver.zip") -DestinationPath $tmp -Force
+            $inner = Join-Path $tmp "biblica-app-$ver"
+            if (-not (Test-Path -LiteralPath (Join-Path $inner 'VERSION'))) { throw "the zip has no biblica-app-$ver/VERSION" }
+            if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+            Move-Item -LiteralPath $inner -Destination $dest
+            Remove-Item -LiteralPath $tmp -Recurse -Force
+        }
+        Set-Junction (Join-Path $appRoot 'current') $dest
+        Write-TextFile (Join-Path $appRoot 'current.txt') "$ver`n"
+        # keep the two newest versions
+        Get-ChildItem -LiteralPath $appRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending | Select-Object -Skip 2 |
+            ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
+    } finally {
+        if (Test-Path -LiteralPath $dl) { Remove-Item -LiteralPath $dl -Recurse -Force }   # also after a refused release
     }
-    Set-Junction (Join-Path $appRoot 'current') $dest
-    Write-TextFile (Join-Path $appRoot 'current.txt') "$ver`n"
-    # keep the two newest versions
-    Get-ChildItem -LiteralPath $appRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
-        Sort-Object { [version]$_.Name } -Descending | Select-Object -Skip 2 |
-        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
-    Remove-Item -LiteralPath $dl -Recurse -Force
     return $ver
 }
 
