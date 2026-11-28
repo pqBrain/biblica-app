@@ -63,7 +63,10 @@ def server(tmp_path_factory):
     fake = HERE / "fake_claude.py"
     fake.chmod(0o755)
     env = {**os.environ, "BIBLICA_CHAT_CLAUDE": str(fake), "BIBLICA_CHAT_LOG": str(tmp / "chat.jsonl"),
-           "BIBLICA_WEB_CONFIG": str(tmp / "web.json")}
+           "BIBLICA_WEB_CONFIG": str(tmp / "web.json"),
+           # P8.3l: logs, history, admin config and keys of this run only (never the owner's)
+           "BIBLICA_LOG_DIR": str(tmp / "logs"), "BIBLICA_ADMIN_CONFIG": str(tmp / "admin.json"),
+           "BIBLICA_KEYSTORE": "file:" + str(tmp / "keys"), "BIBLICA_CHAT_STATE": str(tmp / "chat-state")}
     log = open(tmp / "server.log", "w")
     uv = os.environ.get("UV", "uv")
     library = (ROOT / "build").exists() and os.environ.get("E2E_NO_LIBRARY") != "1"
@@ -82,7 +85,7 @@ def server(tmp_path_factory):
             time.sleep(1)
         else:
             raise RuntimeError("server not ready in 240 s")
-        yield {"base": base, "fake_chat": True, "library": bool(s.get("index"))}
+        yield {"base": base, "fake_chat": True, "library": bool(s.get("index")), "tmp": tmp}
     finally:
         proc.terminate()
         try:

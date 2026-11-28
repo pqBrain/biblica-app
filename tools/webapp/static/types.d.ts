@@ -146,6 +146,12 @@ export interface ChatMessage {
   t0?: number;
   turn?: string;
   model?: string;
+  /** P8.3l: the answer is in the server's history (feedback possible) */
+  saved?: boolean;
+  /** P8.3l: this browser's thumbs (1 or -1) and whether the comment was sent */
+  fb?: number;
+  fbSent?: boolean;
+  provider?: string;
   seconds?: number;
   ttft?: number;
   done?: boolean;
@@ -171,6 +177,8 @@ export interface ChatState {
   previewOn: boolean;
   preview: ChatPreview | null;
   info: { model: string; [k: string]: unknown } | null;
+  /** P8.3l: this browser asked the server not to save its conversations */
+  nosave: boolean;
 }
 
 declare global {

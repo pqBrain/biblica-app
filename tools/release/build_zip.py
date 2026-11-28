@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import subprocess
 import sys
@@ -27,8 +28,17 @@ from pathlib import Path
 DATE = (1980, 1, 1, 0, 0, 0)
 
 
+def git_env(extra: dict | None = None) -> dict:
+    """The environment for a git subprocess, without GIT_* (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE…):
+    a pre-push hook in a linked worktree exports GIT_DIR, and `git -C <dir> init` would then
+    re-initialise the real repository (core.bare=true in the shared .git/config, 2026-11-28)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(extra or {})
+    return env
+
+
 def git(*args: str, cwd: Path) -> bytes:
-    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, check=True).stdout
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, check=True, env=git_env()).stdout
 
 
 def build(tag: str, repo: Path, out: Path) -> Path:

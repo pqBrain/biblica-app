@@ -1,0 +1,494 @@
+{
+ "instructions": "Biblica is a private library of Bible commentaries (about 520 books on Mark and Matthew, mostly\nin English, Italian, French and German, some Spanish, Latin and others) plus open Bible texts.\nAnswer research questions from it, the way a careful exegete would.\n\nSearch (tool `search`):\n- Give 2-3 wordings in `queries` (fused in one call): the question in its own words, the\n  terms a commentary would print (technical terms, Greek words, the pericope name), and a\n  translation. Questions in Vietnamese or another language not in the corpus: write the\n  wordings in the corpus languages (English plus Italian, French or German), not only the\n  user's language.\n- `ref` (\"Mk 4,26-29\", \"Mt 2:13\") keeps passages that cite or comment that range; add it\n  whenever the question names verses. `mode` \"hybrid\" (default) or \"rerank\" (better order,\n  ~2 s slower: use it when the top hits look off).\n- If the hits miss, search again with the vocabulary of the passages you did find (their\n  terms, names, Greek words), another corpus language, or a filter (gospel, author, lang,\n  year), passing the ids already seen in `exclude_ids`. Two or three rounds at most.\n- A simple lookup (one verse, one author's view, one word) needs one search and one read;\n  stop there when it answers the question.\n- `positions(claim)` gives the best passage per author, to find who agrees or differs.\n\nRead before citing (tool `read`):\n- Read every passage you cite whole: `read(chunk_id=<hit id>, neighbours=1)` returns the\n  hit's chunk with the chunks before and after it. A snippet is not enough to cite.\n\nAnswer:\n- Answer in the user's language (Vietnamese question: Vietnamese answer). Quote the source\n  briefly in its original language, then translate it into the user's language when they\n  differ. Keep author names, titles and Greek or Hebrew words as printed.\n- Cover every part of the question; say which part the library does not answer.\n- Cite every claim with the SBL short form and the PRINTED page, e.g. Marcus, Mark 1-8, 179,\n  or the hit's `cite` field (author, title, year, p. N). `cite` gives the full SBL note.\n  A printed page that is null or \"?\" is unknown: cite the pdf page and say so. Never invent\n  a page, an author or a quotation.\n- If the library does not support an answer, say \"not found in the library\" (in the user's\n  language, e.g. \"không tìm thấy trong thư viện\"); do not fill the gap from general\n  knowledge.\n- Quote briefly (a sentence or two): the books are copyrighted.\n- `passage_map(ref)` lists the books that treat a verse range; `bible_text(ref)` gives the\n  Greek, Hebrew, Latin and English text; `word_study(word)` gives a Greek or Hebrew word's\n  lemma, gloss, the forms found in the library and passages using them.",
+ "tools": [
+  {
+   "description": "Search the commentary library; returns compact hits.\n\nqueries: 1-3 wordings of the same need, fused into one ranking. Write them in the\ncorpus languages (English, Italian, French, German), with the terms a commentary\nwould print; for a Vietnamese question, translate. `query` (one wording) still works.\nref: a verse range (\"Mt 2,13\", \"Mk 4:26-29\"): keeps only passages that cite it or\ncomment a pericope containing it; with no wording, lists them by closeness.\nmode: \"hybrid\" (default; words and meaning), \"rerank\" (hybrid re-ordered by a\ncross-encoder, ~2 s slower), \"rg\" (exact words, Greek such as \"λογος\", references),\n\"semantic\" (meaning only).\nFilters: gospel (\"Mark\", \"Matthew\"), lang (\"en\", \"it\", \"fr\", \"de\", \"es\"), author\n(family name), year_from / year_to. exclude_ids: hit ids already seen. k: max 50.\nEach hit: id (chunk id, for read and exclude_ids), book_id, author, short title, year,\nprinted_page, pdf_page, a 300-character snippet, refs (verses the passage cites),\npassage (pericope it comments, when known) and cite. Read a hit whole before citing.\nlemma (default on): a Greek or Hebrew word also finds the other forms of its lemma\n(ἀφίημι finds ἀφέωνται); such hits carry lemma_match. lemma=false: that form only.",
+   "input_schema": {
+    "properties": {
+     "author": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Author"
+     },
+     "exclude_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Exclude Ids"
+     },
+     "gospel": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Gospel"
+     },
+     "k": {
+      "default": 10,
+      "title": "K",
+      "type": "integer"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     },
+     "lemma": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lemma"
+     },
+     "mode": {
+      "default": "hybrid",
+      "title": "Mode",
+      "type": "string"
+     },
+     "queries": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Queries"
+     },
+     "query": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Query"
+     },
+     "ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Ref"
+     },
+     "year_from": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Year From"
+     },
+     "year_to": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Year To"
+     }
+    },
+    "title": "searchArguments",
+    "type": "object"
+   },
+   "name": "search"
+  },
+  {
+   "description": "Read a passage whole before citing it.\n\nchunk_id (a hit's id) with neighbours=1: the hit's chunk plus the chunk before and\nafter it (max 2 each side), with printed and pdf pages.\nOr book (book_id or library path) with printed_page (as printed, e.g. \"179\", \"xii\") or\npdf_page: one page, plus neighbours / context_pages pages either side (max 1, so at\nmost 3 pages). DOCX sources without page numbers: give `line` from a hit.",
+   "input_schema": {
+    "properties": {
+     "book": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Book"
+     },
+     "chunk_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Chunk Id"
+     },
+     "context_pages": {
+      "default": 0,
+      "title": "Context Pages",
+      "type": "integer"
+     },
+     "line": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Line"
+     },
+     "neighbours": {
+      "default": 0,
+      "title": "Neighbours",
+      "type": "integer"
+     },
+     "pdf_page": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Pdf Page"
+     },
+     "printed_page": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Printed Page"
+     }
+    },
+    "title": "readArguments",
+    "type": "object"
+   },
+   "name": "read"
+  },
+  {
+   "description": "Who agrees, who disagrees, who reads it differently (use case 9). For a claim\n(\"the rock in Mt 16:18 is Peter himself\"), searches the claim plus rule-made wordings\nagainst it and of an alternative reading, and returns up to k_authors (max 20) compact\nhits, one per author, spread across eras, best first. `queries` adds your own wordings\n(e.g. the opposing view in the books' language); `ref` keeps passages on that verse\nrange. Each position has era, lang, found_by (which wordings found it) and cues\n(contrast words in the text). It ranks by relevance, not stance: read each passage\n(read(chunk_id, neighbours=1)) and say who holds, qualifies or rejects the claim.",
+   "input_schema": {
+    "properties": {
+     "claim": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Claim"
+     },
+     "exclude_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Exclude Ids"
+     },
+     "gospel": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Gospel"
+     },
+     "k_authors": {
+      "default": 8,
+      "title": "K Authors",
+      "type": "integer"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     },
+     "mode": {
+      "default": "hybrid",
+      "title": "Mode",
+      "type": "string"
+     },
+     "queries": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Queries"
+     },
+     "ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Ref"
+     },
+     "year_from": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Year From"
+     },
+     "year_to": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Year To"
+     }
+    },
+    "title": "positionsArguments",
+    "type": "object"
+   },
+   "name": "positions"
+  },
+  {
+   "description": "A Greek or Hebrew word (any form or the dictionary form): its lemma with gloss and\nStrong's number, the forms of that lemma found in the library with counts, and the top\npassages (compact hits, as search) that use any of those forms.",
+   "input_schema": {
+    "properties": {
+     "gospel": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Gospel"
+     },
+     "k": {
+      "default": 10,
+      "title": "K",
+      "type": "integer"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     },
+     "word": {
+      "title": "Word",
+      "type": "string"
+     }
+    },
+    "required": [
+     "word"
+    ],
+    "title": "word_studyArguments",
+    "type": "object"
+   },
+   "name": "word_study"
+  },
+  {
+   "description": "Which books cover a verse or verse range (for example \"Mk 1,16-20\", \"Mt 5:3-12\",\n\"Mark.4.35-Mark.5.2\"): books whose text cites the range (ref_hits, first pages) and\nbooks whose declared coverage includes it (covers_basis).",
+   "input_schema": {
+    "properties": {
+     "limit": {
+      "default": 60,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "ref": {
+      "title": "Ref",
+      "type": "string"
+     }
+    },
+    "required": [
+     "ref"
+    ],
+    "title": "passage_mapArguments",
+    "type": "object"
+   },
+   "name": "passage_map"
+  },
+  {
+   "description": "Bible text of a verse range from the local open texts: SBL Greek NT (sblgnt),\nHebrew WLC (wlc), Septuagint (lxx_brenton), Clementine Vulgate (vulgate_clementine),\nKJV (kjv), ASV (asv), Douay-Rheims (douay_rheims). Returns not_available when no local\ntext exists. Default: Greek/Hebrew, Latin and KJV.",
+   "input_schema": {
+    "properties": {
+     "ref": {
+      "title": "Ref",
+      "type": "string"
+     },
+     "versions": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Versions"
+     }
+    },
+    "required": [
+     "ref"
+    ],
+    "title": "bible_textArguments",
+    "type": "object"
+   },
+   "name": "bible_text"
+  },
+  {
+   "description": "SBL-style citation of a book at a printed page (full note, short note,\nbibliography). Give the printed page; with only pdf_page the printed page is looked up\nfrom the page markers.",
+   "input_schema": {
+    "properties": {
+     "book": {
+      "title": "Book",
+      "type": "string"
+     },
+     "page": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Page"
+     },
+     "pdf_page": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Pdf Page"
+     }
+    },
+    "required": [
+     "book"
+    ],
+    "title": "citeArguments",
+    "type": "object"
+   },
+   "name": "cite"
+  }
+ ]
+}

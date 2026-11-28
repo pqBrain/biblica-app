@@ -2,10 +2,10 @@
    panel full width. A chip opens the cited page in the middle PDF pane of the Search workspace when
    it is on screen; elsewhere the preview in the panel (preview.js). */
 /* ---------- panel ---------- */
-import { api } from '../api.js';
+import { api, apiPost } from '../api.js';
 import { copyAnswer, md } from './markdown.js';
 import { fixPdf, openPreview, renderPreview } from './preview.js';
-import { LS_PREV, S, mounted, persist, save } from './store.js';
+import { LS_NOSAVE, LS_PREV, S, mounted, persist, save } from './store.js';
 import { send, stop, toolLabel } from './stream.js';
 import { t } from './strings.js';
 import { $, $$, closest, esc, toast, view } from '../dom.js';
@@ -39,6 +39,8 @@ export function mountDock() {
         <button type="submit" class="btn primary" id="chat-send">${esc(t('send'))}</button>
         <button type="button" class="btn danger" id="chat-stop" hidden>${esc(t('stop'))}</button>
       </form>
+      <div class="chat-save small mute" id="chat-save"><span id="chat-save-note">${esc(S.nosave ? t('noSaveOn') : t('saveNote'))}</span>
+        <label class="chat-nosave"><input type="checkbox" id="chat-nosave"${S.nosave ? ' checked' : ''}> ${esc(t('noSave'))}</label></div>
     </section>
   </div>`);
   $('#chat-toggle').onclick = () => setPreview(!S.previewOn);
@@ -46,6 +48,10 @@ export function mountDock() {
   $('#chat-hide').onclick = () => toggleChat(false);
   $('#chat-form').onsubmit = e => { e.preventDefault(); send($('#chat-input').value); };
   $('#chat-stop').onclick = stop;
+  /** @type {HTMLInputElement} */ ($('#chat-nosave')).onchange = e => {
+    S.nosave = /** @type {HTMLInputElement} */ (e.target).checked; save(LS_NOSAVE, S.nosave);
+    $('#chat-save-note').textContent = S.nosave ? t('noSaveOn') : t('saveNote');
+  };
   const ta = $('#chat-input');
   ta.value = draft;
   ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(ta.value); } };
@@ -103,7 +109,17 @@ export function msgHtml(m, i) {
   const err = m.error ? `<div class="msg-err">${esc(m.error)}</div>` : '';
   const meta = !m.live && (m.model || m.seconds) ? `<span class="small mute">${esc([m.model, m.seconds != null ? m.seconds + ' ' + t('secs') : '', m.ttft != null ? t('first') + ' ' + m.ttft + ' ' + t('secs') : ''].filter(Boolean).join(' · '))}</span>` : '';
   const tools = !m.live && m.text ? `<div class="msg-tools"><button type="button" class="btn sm" data-copy="${i}">${esc(t('copy'))}</button>${meta}</div>` : (meta ? `<div class="msg-tools">${meta}</div>` : '');
-  return `<div class="msg asst" data-i="${i}"><div class="who">${esc(t('asst'))}</div><div class="bubble">${steps}<div class="md">${md(m.text)}</div>${st}${err}</div>${tools}</div>`;
+  return `<div class="msg asst" data-i="${i}"><div class="who">${esc(t('asst'))}</div><div class="bubble">${steps}<div class="md">${md(m.text)}</div>${st}${err}</div>${tools}${fbHtml(m, i)}</div>`;
+}
+
+/* P8.3l: thumbs up / down per answer the server saved, then an optional short comment */
+export function fbHtml(m, i) {
+  if (m.live || !m.done || !m.saved || !m.turn) return '';
+  const on = v => m.fb === v ? ' on' : '';
+  const thumbs = `<button type="button" class="btn sm fb${on(1)}" data-fb="${i}" data-r="1" aria-pressed="${m.fb === 1}" title="${esc(t('fbUp'))}" aria-label="${esc(t('fbUp'))}">👍</button><button type="button" class="btn sm fb${on(-1)}" data-fb="${i}" data-r="-1" aria-pressed="${m.fb === -1}" title="${esc(t('fbDown'))}" aria-label="${esc(t('fbDown'))}">👎</button>`;
+  const more = m.fb && !m.fbSent ? `<div class="fb-more"><span class="small">${esc(t('fbThanks'))}</span><textarea rows="2" maxlength="1000" class="fb-text" data-fbtext="${i}" placeholder="${esc(t('fbPh'))}" aria-label="${esc(t('fbPh'))}"></textarea><button type="button" class="btn sm" data-fbsend="${i}">${esc(t('fbSend'))}</button></div>`
+    : m.fbSent ? `<span class="small mute">${esc(t('fbSent'))}</span>` : '';
+  return `<div class="msg-fb"><span class="small mute">${esc(t('fbAsk'))}</span>${thumbs}${more}</div>`;
 }
 
 export function renderList() {
@@ -151,6 +167,25 @@ export function onListClick(e) {
       return;
     }
     openPreview(p);
+    return;
+  }
+  const fb = closest(e, '[data-fb]');
+  if (fb) {
+    const m = S.messages[+fb.dataset.fb], r = +fb.dataset.r;
+    apiPost('/api/chat/feedback', { turn: m.turn, rating: r })
+      .then(() => { m.fb = r; m.fbSent = false; persist(); renderMsg(m); })
+      .catch(() => toast(t('fbFail')));
+    return;
+  }
+  const fs = closest(e, '[data-fbsend]');
+  if (fs) {
+    const i = +fs.dataset.fbsend, m = S.messages[i];
+    const ta = $(`[data-fbtext="${i}"]`);
+    const comment = ta ? ta.value.trim() : '';
+    if (!comment) return;
+    apiPost('/api/chat/feedback', { turn: m.turn, rating: m.fb, comment })
+      .then(() => { m.fbSent = true; persist(); renderMsg(m); })
+      .catch(() => toast(t('fbFail')));
     return;
   }
   const cp = closest(e, '[data-copy]');

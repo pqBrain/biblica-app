@@ -86,6 +86,7 @@
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'An interactive installer prints to the console')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'ShouldProcess is called inside each step, on the script''s own -WhatIf')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Script parameters are read inside the step functions')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', 'HandoverPassphraseFile', Justification = 'A path to a file read once and deleted, not the secret itself')]
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [string]$DataSource,
@@ -399,10 +400,15 @@ function Sync-Data {
     $staging = Join-Path $data 'staging'
     while (-not $p.HasExited) {
         Start-Sleep -Seconds 2
-        $mb = 0
+        $bytes = [double]0
         if (Test-Path -LiteralPath $staging) {
-            $mb = ((Get-ChildItem -LiteralPath $staging -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum) / 1MB
+            try {
+                foreach ($f in [System.IO.Directory]::EnumerateFiles($staging, '*', 'AllDirectories')) {
+                    try { $bytes += (New-Object System.IO.FileInfo $f).Length } catch { continue }
+                }
+            } catch { $bytes = 0 }                     # files come and go while the sync runs
         }
+        $mb = $bytes / 1MB
         $pct = if ($total -gt 0) { 25 + 60 * [math]::Min(1, $mb / $total) } else { 25 }
         Write-InstallProgress 'data' $(if ($total -gt 0) { "Đang tải dữ liệu: $([math]::Round($mb)) / $([math]::Round($total)) MB" } else { "Đang tải dữ liệu: $([math]::Round($mb)) MB" }) $pct $mb
     }

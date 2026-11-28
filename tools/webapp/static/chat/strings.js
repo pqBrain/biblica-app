@@ -21,6 +21,10 @@ export const T = {
     gone: 'This answer is no longer on the server (it was restarted, or the answer is older than 30 minutes). Please ask again.',
     behind: 'Waiting for the previous answer in this conversation…', queuedMsg: 'Will be sent when the current answer ends', queuedToast: 'Your question will be sent when the current answer ends',
     writing: 'Writing the answer…', step: 'Step', thinkingShort: 'thinking…',
+    fbAsk: 'Was this answer helpful?', fbUp: 'Helpful', fbDown: 'Not helpful', fbThanks: 'Thank you for your feedback.',
+    fbPh: 'Optional: what was wrong or missing? (short)', fbSend: 'Send comment', fbSent: 'Comment sent. Thank you.', fbFail: 'Feedback could not be saved',
+    saveNote: 'Conversations are saved on the Biblica server to improve the app.', noSave: 'Do not save my history', noSaveOn: 'History is off in this browser: new questions are not saved and cannot get feedback.',
+    quota: 'Today\'s chat limit is reached. Please try again tomorrow.', rate: 'You asked many questions this hour. Please try again later.',
   },
   vi: {
     title: 'Hỏi Biblica', hideChat: 'Ẩn Hỏi Biblica', full: 'Mở rộng toàn trang', dock: 'Thu về bảng bên cạnh', newc: 'Cuộc trò chuyện mới', send: 'Gửi', stop: 'Dừng', copy: 'Sao chép', copied: 'Đã sao chép câu trả lời',
@@ -41,6 +45,10 @@ export const T = {
     gone: 'Câu trả lời này không còn trên máy chủ (máy chủ đã khởi động lại, hoặc đã quá 30 phút). Xin hỏi lại.',
     behind: 'Đang chờ câu trả lời trước trong cuộc trò chuyện này…', queuedMsg: 'Sẽ gửi khi câu trả lời hiện tại xong', queuedToast: 'Câu hỏi của bạn sẽ được gửi khi câu trả lời hiện tại xong',
     writing: 'Đang soạn câu trả lời…', step: 'Bước', thinkingShort: 'đang suy nghĩ…',
+    fbAsk: 'Câu trả lời này có hữu ích không?', fbUp: 'Hữu ích', fbDown: 'Không hữu ích', fbThanks: 'Cảm ơn bạn đã góp ý.',
+    fbPh: 'Không bắt buộc: câu trả lời sai hay thiếu gì? (ngắn gọn)', fbSend: 'Gửi góp ý', fbSent: 'Đã gửi góp ý. Cảm ơn bạn.', fbFail: 'Không lưu được góp ý',
+    saveNote: 'Các cuộc trò chuyện được lưu trên máy chủ Biblica để cải thiện ứng dụng.', noSave: 'Không lưu lịch sử của tôi', noSaveOn: 'Đã tắt lưu lịch sử trên trình duyệt này: câu hỏi mới không được lưu và không thể góp ý.',
+    quota: 'Đã tạm hết hạn mức hôm nay. Xin thử lại vào ngày mai.', rate: 'Bạn đã hỏi nhiều câu trong giờ này. Xin thử lại sau.',
   },
 };
 /** a label of the chat panel in the interface language */

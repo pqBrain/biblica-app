@@ -101,8 +101,9 @@ def make_data_root(root: Path) -> None:
 
 def git(repo: Path, *args: str) -> str:
     import subprocess
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}   # see sync_app.git_env
     return subprocess.run(["git", "-C", str(repo), "-c", "user.name=ci", "-c", "user.email=ci@example.test", *args],
-                          capture_output=True, text=True, check=True).stdout
+                          capture_output=True, text=True, check=True, env=env).stdout
 
 
 def sign_release(rel: Path, key) -> None:

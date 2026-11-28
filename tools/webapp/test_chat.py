@@ -68,7 +68,10 @@ def fake_cli(tmp_path, monkeypatch):
     exe.chmod(0o755)
     rec = tmp_path / "rec.jsonl"
     monkeypatch.setenv("FAKE_REC", str(rec))
-    monkeypatch.setenv("BIBLICA_CHAT_LOG", str(tmp_path / "log.jsonl"))
+    monkeypatch.setenv("BIBLICA_LOG_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("BIBLICA_ADMIN_CONFIG", str(tmp_path / "admin.json"))
+    monkeypatch.setenv("BIBLICA_KEYSTORE", "file:" + str(tmp_path / "keys"))
+    monkeypatch.setenv("BIBLICA_CHAT_HISTORY", "0")
     return exe, rec
 
 
@@ -145,7 +148,7 @@ def test_mcp_config_is_private_and_points_at_the_proxy(tmp_path):
     srv = cfg["biblica"]
     assert srv["args"][-1].endswith("chat_mcp.py")
     assert srv["env"]["BIBLICA_CHAT_URL"] == "http://127.0.0.1:9999/api/_chat_tool"
-    assert srv["env"]["UV_OFFLINE"] == "1"
+    assert srv["command"] == sys.executable      # P8.3l: stdlib proxy, the app's Python (no uv)
 
 
 def test_cli_env_drops_secrets(monkeypatch):
@@ -243,10 +246,14 @@ def test_turn_streams_logs_and_resumes(tmp_path, fake_cli):
     assert not any("Messia" in a or a == "--dangerously-skip-permissions" for a in c["argv"])
     assert Path(c["cwd"]).resolve() == (tmp_path / "cwd").resolve()
     assert "--resume" not in c["argv"]
-    log = [json.loads(x) for x in (tmp_path / "log.jsonl").read_text().splitlines()]
-    assert log[-1]["ip"] == "1.2.3.4" and log[-1]["tools"] == ["search"] and log[-1]["error"] is None
-    assert log[-1]["tokens"] == {"input_tokens": 10, "output_tokens": 20}
-    assert len(log[-1]["answer_head"]) <= 200 and "q_len" in log[-1] and "Messia" not in json.dumps(log[-1])
+    import applog
+    log = applog.read("chat")
+    assert log[-1]["ip_hash"] == applog.ip_hash("1.2.3.4") and "1.2.3.4" not in json.dumps(log)
+    assert log[-1]["tools"] == ["search"] and log[-1]["error"] is None
+    assert log[-1]["provider"] == "claude_cli" and log[-1]["billed"] is False
+    assert log[-1]["tokens"] == {"input": 10, "output": 20, "cache_read": 0, "cache_write": 0}
+    assert log[-1]["tool_log"][0]["name"] == "search" and log[-1]["tool_log"][0]["ms"] is not None
+    assert "q_len" in log[-1] and "Messia" not in json.dumps(log[-1]) and "segreto" not in json.dumps(log[-1])
     # second turn in the same conversation resumes the CLI session
     evs2 = []
     svc.turn("E poi?", cid, "opus", evs2.append)
@@ -407,8 +414,9 @@ def test_tool_runner_uses_the_lock_for_model_tools():
 
 def test_proxy_forwards_every_biblica_tool():
     import chat_mcp as P
-    assert set(P.FUNCS) == C.TOOL_FUNCS
-    assert set(C.MCP_TOOLS) == {f[len("tool_"):] for f in C.TOOL_FUNCS}
+    from providers import tools as T
+    assert {t["name"] for t in T.tools()} == set(C.MCP_TOOLS) == set(P.T.NAMES)
+    assert {T.to_call(n, {"ref": "Mk 1,1", "word": "x", "book": "b"})[0] for n in T.NAMES} == C.TOOL_FUNCS
 
 
 # ---------------------------------------------------------------- P8.3i: answers survive a dropped connection
@@ -576,7 +584,8 @@ def test_proxy_caps_tool_calls(monkeypatch, tmp_path):
     monkeypatch.setattr(P, "CAP", 2)
     monkeypatch.setattr(P, "CALLS", [0])
     monkeypatch.setattr(P, "URL", "http://127.0.0.1:9/api/_chat_tool")   # nothing listens
-    f = P.forwarder("tool_search")
+    def f(q):
+        return P.forward("search", {"query": q})
     assert "not reachable" in f("a")["error"] and "not reachable" in f("b")["error"]
     out = f("c")
     assert "tool limit reached (2 calls" in out["error"] and "answer now" in out["error"]

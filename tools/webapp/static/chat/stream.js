@@ -11,6 +11,10 @@ import { renderList, renderMsg, setBusyUi } from './panel.js';
 import { S, persist } from './store.js';
 import { t } from './strings.js';
 import { $, toast } from '../dom.js';
+import { UILANG } from '../i18n.js';
+
+/* the asset version the server wrote into the imports (logged with each turn) */
+const UI_VERSION = (() => { try { return new URL(import.meta.url).searchParams.get('v') || ''; } catch { return ''; } })();
 
 export const rid = n => { const b = new Uint8Array(n); crypto.getRandomValues(b); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 export const STALL_MS = 20000, GIVE_UP_MS = 8 * 60 * 1000;
@@ -52,7 +56,7 @@ export async function run(a, post) {
     try {
       let r;
       if (post) {
-        r = await fetch('/api/chat', { method: 'POST', signal: ctrl.signal, cache: 'no-store', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ message: a.q, conversation: S.conv, cmid: a.cmid }) });
+        r = await fetch('/api/chat', { method: 'POST', signal: ctrl.signal, cache: 'no-store', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ message: a.q, conversation: S.conv, cmid: a.cmid, save: !S.nosave, lang: UILANG, ui: UI_VERSION }) });
       } else {
         const qs = a.turn ? { turn: a.turn, after: a.seq } : { conversation: S.conv, cmid: a.cmid, after: a.seq };
         r = await fetch('/api/chat/stream?' + new URLSearchParams(qs), { signal: ctrl.signal, cache: 'no-store', headers: { Accept: 'text/event-stream' } });
@@ -136,8 +140,9 @@ export function onEvent(a, ev, d) {
     a.text += d.text; a.status = t('writing');
   } else if (ev === 'done') {
     a.done = true; a.model = d.model || a.model; a.seconds = d.seconds; a.ttft = d.ttft_s ?? a.ttft;
+    a.saved = !!d.saved; a.provider = d.provider; if (d.turn) a.turn = d.turn;
   } else if (ev === 'error') {
-    a.error = d.code === 'stopped' ? t('stopped') : d.code === 'timeout' ? t('timeout') : `${t('failed')}: ${d.message}`;
+    a.error = d.code === 'stopped' ? t('stopped') : d.code === 'timeout' ? t('timeout') : d.code === 'quota' ? t('quota') : d.code === 'rate' ? t('rate') : `${t('failed')}: ${d.message}`;
   }
   renderMsg(a);
 }

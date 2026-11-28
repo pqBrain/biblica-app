@@ -12,6 +12,7 @@
 #   "pypdfium2>=4.30",
 #   "pillow>=10",
 #   "requests>=2.31",
+#   "anthropic>=2.14,<3",
 # ]
 # ///
 """Biblica web UI v0 (P8.3a, decisions 0026, 0027, 0041): search, read, cite, verse workspace.
@@ -113,6 +114,8 @@ sys.path.insert(0, str(HERE))
 import render_worker  # noqa: E402
 import pdf_source as PS  # noqa: E402
 import chat as CHAT  # noqa: E402  (P8.3d Ask chatbot: chat.py)
+import admin as ADMIN  # noqa: E402  (P8.3l /admin: providers, keys, logs, history)
+import applog  # noqa: E402  (P8.3l structured logs)
 
 STATIC = HERE / "static"
 BOOK_DIRS = ("Commentari - Marco", "01.Matteo-Commentari")
@@ -1482,7 +1485,7 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
             ok, _ = self.authorised({})
             if not ok:
                 return self.refuse(401, {"error": "token required (BIBLICA_WEB_TOKEN)"})
-            if u.path not in posts and not CHAT.owns(u.path):
+            if u.path not in posts and not CHAT.owns(u.path) and not ADMIN.owns(u.path):
                 return self.refuse(404, {"error": "no such endpoint"})
             try:
                 n = int(self.headers.get("Content-Length") or 0)
@@ -1498,10 +1501,12 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                 return self.jsend(400, {"error": "bad JSON"})
             if CHAT.handle_post(self, u.path, body):      # P8.3d: /api/chat streams SSE
                 return
+            if ADMIN.handle_post(self, u.path, body, CHAT.SERVICE):   # P8.3l: own access check
+                return
             try:
                 out = posts[u.path](body)
             except Exception as e:  # noqa: BLE001
-                log(f"error on {u.path}: {e!r}")
+                log(f"error on {u.path}: {e!r}"); applog.event("server_error", path=u.path, error=f"{type(e).__name__}: {e}"[:300])
                 return self.jsend(500, {"error": f"{type(e).__name__}: {e}"})
             code = out.pop("_code", None) if isinstance(out, dict) else None
             return self.jsend(code or (400 if "error" in out else 200), out)
@@ -1548,6 +1553,8 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                 if not ok:
                     return self.jsend(401, {"error": "token required (BIBLICA_WEB_TOKEN)"})
                 return CHAT.handle_get(self, u.path, qs) or self.jsend(405, {"error": "use POST"})
+            if ADMIN.owns(u.path):              # P8.3l /admin: Access JWT or local, else 403
+                return ADMIN.handle_get(self, u.path, qs, CHAT.SERVICE)
             if u.path in routes or u.path in ("/api/page.png", "/api/pdf"):
                 if not ok:
                     return self.jsend(401, {"error": "token required (BIBLICA_WEB_TOKEN)"})
@@ -1575,7 +1582,7 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                 except (ValueError, FileNotFoundError) as e:
                     return self.jsend(404, {"error": str(e)})
                 except Exception as e:  # noqa: BLE001  shown in the page
-                    log(f"error on {u.path}: {e!r}")
+                    log(f"error on {u.path}: {e!r}"); applog.event("server_error", path=u.path, error=f"{type(e).__name__}: {e}"[:300])
                     return self.jsend(500, {"error": f"{type(e).__name__}: {e}"})
             if u.path.startswith("/api/"):
                 return self.jsend(404, {"error": "no such endpoint"})

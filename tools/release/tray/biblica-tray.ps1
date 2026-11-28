@@ -40,7 +40,7 @@ if (-not $mutex.WaitOne(0)) { exit 0 }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-function New-StateIcon([string]$Color, [string]$Mark) {
+function Get-StateIcon([string]$Color, [string]$Mark) {
     # A round icon with a letter, drawn at run time (no icon files in the repo)
     $bmp = New-Object System.Drawing.Bitmap 32, 32
     $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -55,10 +55,10 @@ function New-StateIcon([string]$Color, [string]$Mark) {
     return [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
 }
 $icons = @{
-    running  = New-StateIcon '#2E7D32' 'B'
-    starting = New-StateIcon '#757575' 'B'
-    updating = New-StateIcon '#1565C0' ([string][char]0x2191)
-    error    = New-StateIcon '#C62828' '!'
+    running  = Get-StateIcon '#2E7D32' 'B'
+    starting = Get-StateIcon '#757575' 'B'
+    updating = Get-StateIcon '#1565C0' ([string][char]0x2191)
+    error    = Get-StateIcon '#C62828' '!'
 }
 
 $ni = New-Object System.Windows.Forms.NotifyIcon

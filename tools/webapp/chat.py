@@ -1,60 +1,53 @@
-"""Ask chatbot for the Biblica web UI (P8.3d, decision 0052).
+"""Ask chatbot for the Biblica web UI (P8.3d, decision 0052; providers P8.3l, decision 0060).
 
-The Ask page chats with the library through the Claude CLI on this Mac (`claude -p`, the owner's
-subscription; default model Sonnet). Each user turn starts one CLI process:
+A user turn is answered by the first available provider of the configured order (admin.json,
+`providers.order`; default ["claude_cli"]):
 
-    claude -p --model sonnet --output-format stream-json --verbose --include-partial-messages
-           --tools "" --allowedTools mcp__biblica__search,... --disallowedTools Bash,Edit,...
-           --permission-mode dontAsk --strict-mcp-config --mcp-config <chat mcp.json>
-           --setting-sources "" --disable-slash-commands --system-prompt <chat_prompt.md>
-           [--resume <cli session id>]
+    claude_cli   `claude -p` on the owner's subscription (providers/claude_cli.py)
+    anthropic    the Messages API with an API key set on /admin (providers/anthropic_api.py)
+    openai, gemini   stubs, not implemented yet
 
-The user's text goes on stdin, never in argv. The process runs in an empty working directory
-with no built-in tool at all (`--tools ""`): it can only call the read-only Biblica MCP tools.
-Book text is untrusted (prompt injection); that tool restriction is the guard, not the prompt.
-
-The MCP server the CLI starts is tools/webapp/chat_mcp.py, a light stdio proxy: it serves the
-same tool definitions as tools/biblica_mcp.py but forwards each call to this web server
-(POST /api/_chat_tool, loopback only, a per-process secret), so the models already warm in the
-web server answer and no CLI start loads bge-m3 again.
+When a provider fails before it has sent any text (no key, refused key, network, overload), or a
+paid provider has reached the daily spend cap, the next one of the order answers; when none can,
+the user sees "tạm hết hạn mức hôm nay" (cap) or the last error. Every provider gets the same
+system prompt (chat_prompt.md + the local chat_about.md), the same seven read-only Biblica tools
+(providers/tools.json, from tools/biblica_mcp.py) and the same cap of TOOL_CAP tool calls per turn.
+Book text is untrusted (prompt injection); the read-only tool set is the guard, not the prompt.
 
 Endpoints (wired by small hooks in server.py)
-    POST /api/chat          {message, conversation?, model?, cmid?} -> text/event-stream
-                            events: meta, queue, status, tool, tool_done, delta, done, error;
-                            each with `id:` = its sequence number in the turn
+    POST /api/chat          {message, conversation?, model?, cmid?, save?, lang?, ui?}
+                            -> text/event-stream: meta, queue, status, tool, tool_done, delta,
+                            done, error; each with `id:` = its sequence number in the turn
     GET  /api/chat/stream   ?turn=<id>&after=<seq> (or conversation=&cmid=): replay a kept turn
-                            from event after+1, then follow it to the end (P8.3i)
     GET  /api/chat/turns    ?conversation=<id>: the conversation's kept turns
-    POST /api/chat/stop     {turn} or {conversation, cmid}: stop a running or waiting turn
-    GET  /api/chat/info     model, limits, queue length, `active` turns
+    POST /api/chat/stop     {turn} or {conversation, cmid}
+    POST /api/chat/feedback {turn, rating: 1|-1, comment?}   (P8.3l; history.py)
+    POST /api/chat/forget   {conversation}: delete a conversation from the history
+    GET  /api/chat/info     provider, model, limits, queue, `active` turns, history note
+    POST /api/_chat_tool    internal (loopback + secret): {tool, arguments} -> tool JSON
 
 P8.3i (resilience): a turn runs in its own thread and keeps its events (class Turn) for
 TURN_KEEP_S after it ends; a browser that loses the stream reconnects and replays what it
-missed, and a browser leaving never stops the CLI (only Stop does). A message for a
-conversation that is still answering waits behind it (then resumes its CLI session) instead of
-failing with "still answering". The same (conversation, cmid) again attaches to the existing
-turn, so a retried POST never starts a second answer. The MCP proxy caps tool calls per turn
-(TOOL_CAP) and tool results give the progress line its book label (tool_done).
-    POST /api/_chat_tool    internal (loopback + secret): {name, args, kwargs} -> tool JSON
+missed; a message for a conversation still answering waits behind it; the same
+(conversation, cmid) again attaches to the existing turn.
 
-Limits: MAX_RUNNING CLI processes at once (4), a queue of MAX_QUEUED turns with the position
-shown, TURN_TIMEOUT_S per answer (180 s). No per-user usage cap (owner, 2026-11-27).
-Each turn is one line in build/chat/log.jsonl (time, IP, question length, tools, seconds,
-first-token time, tokens, model; at most 200 characters of the answer).
+Limits: MAX_RUNNING turns at once (4), a queue of MAX_QUEUED, TURN_TIMEOUT_S per answer (180 s),
+public questions per IP hash per hour (admin.json `ip_per_hour`, default 20), API spend per day
+(`cap_usd_day`, default 5). Each turn is one line in <logs>/chat-<day>.jsonl (applog.py, IP
+hashed) and, unless the browser turned history off, one row in chat_history.sqlite.
 """
 from __future__ import annotations
 
 import hmac
 import json
 import os
-import queue
 import re
 import secrets
 import shutil
 import subprocess
+import sys
 import threading
 import time
-import sys
 import uuid
 from pathlib import Path
 
@@ -62,11 +55,23 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
 import oscompat as OSC  # noqa: E402
+import applog  # noqa: E402
+import admin as ADMIN  # noqa: E402
+from providers import tools as T  # noqa: E402
+from providers.base import FALLBACK_ERRORS, Result, TurnContext  # noqa: E402
+from providers.claude_cli import (ALLOWED_TOOLS, DENIED_TOOLS, MCP_TOOLS, MODELS, STATUS_OF,  # noqa: E402,F401
+                                  ClaudeCli, StreamParser, build_argv, cli_env, find_claude,
+                                  result_label, short_input)
+from providers import claude_cli as CLI  # noqa: E402
+from providers.anthropic_api import AnthropicApi  # noqa: E402
+from providers import stubs  # noqa: E402
+
 PROMPT_FILE = HERE / "chat_prompt.md"
 PROXY = HERE / "chat_mcp.py"
 
-MODELS = {"sonnet", "opus", "haiku"}
 DEFAULT_MODEL = os.environ.get("BIBLICA_CHAT_MODEL", "sonnet")
 MAX_RUNNING = int(os.environ.get("BIBLICA_CHAT_MAX", "4"))
 MAX_QUEUED = int(os.environ.get("BIBLICA_CHAT_QUEUE", "40"))
@@ -77,28 +82,16 @@ TURN_KEEP_S = int(os.environ.get("BIBLICA_CHAT_KEEP", "1800"))   # finished turn
 MAX_TURNS_KEPT = 300
 MAX_EVENTS = 50_000                 # per turn (an answer of 5,500 characters is ~1,500 events)
 MAX_PER_CONV = 3                    # a running turn plus the questions queued behind it
-TOOL_CAP = int(os.environ.get("BIBLICA_CHAT_TOOL_CAP", "10"))     # tool calls per turn (proxy)
+TOOL_CAP = int(os.environ.get("BIBLICA_CHAT_TOOL_CAP", "10"))     # tool calls per turn
+MAX_PAIRS = 10                      # earlier Q/A pairs kept per conversation (API providers)
+PAIR_CHARS = 6000                   # characters of one answer kept for the next turns
 
-# The only tools the CLI may call: the read-only Biblica MCP tools.
-MCP_TOOLS = ("search", "read", "positions", "word_study", "passage_map", "bible_text", "cite")
-ALLOWED_TOOLS = [f"mcp__biblica__{t}" for t in MCP_TOOLS]
-# Every built-in tool, denied by name as well (`--tools ""` already removes them all).
-DENIED_TOOLS = ["Bash", "BashOutput", "KillShell", "Edit", "MultiEdit", "Write", "Read", "Glob",
-                "Grep", "LS", "WebFetch", "WebSearch", "Task", "Agent", "NotebookEdit",
-                "NotebookRead", "TodoWrite", "ExitPlanMode", "SlashCommand", "Skill",
-                "PowerShell", "Monitor", "ToolSearch", "Workflow"]
-# The tool functions the proxy may ask this process to run (tools/biblica_mcp.py).
+# The tool functions of tools/biblica_mcp.py the internal endpoint may run.
 TOOL_FUNCS = {"tool_search", "tool_read", "tool_positions", "tool_word_study",
               "tool_passage_map", "tool_bible_text", "tool_cite"}
 MODEL_FUNCS = {"tool_search", "tool_positions", "tool_word_study"}   # need the search lock
-
-STATUS_OF = {"search": "searching", "positions": "positions", "read": "reading",
-             "word_study": "word_study", "passage_map": "passage_map", "bible_text": "bible_text",
-             "cite": "citing"}
-
-
-def log_path() -> Path:
-    return Path(os.environ.get("BIBLICA_CHAT_LOG") or ROOT / "build" / "chat" / "log.jsonl")
+QUOTA_MSG = "tạm hết hạn mức hôm nay (the daily limit of the chat is reached; try again tomorrow)"
+RATE_MSG = "bạn đã hỏi nhiều câu trong giờ này; hãy thử lại sau (too many questions this hour)"
 
 
 def state_dir() -> Path:
@@ -148,210 +141,15 @@ def about_section() -> str:
 def system_prompt(mcp_instructions: str = "") -> str:
     text = PROMPT_FILE.read_text(encoding="utf-8")
     text = text.replace("{{ABOUT_LIBRARY}}\n", about_section())
-    return text.replace("{{MCP_INSTRUCTIONS}}", mcp_instructions.strip())
-
-
-# ---------------------------------------------------------------- the CLI command
-
-def build_argv(model: str, mcp_config: Path, prompt: str, resume: str | None = None,
-               claude: str | None = None) -> list[str]:
-    """The CLI argv. The user's message is NOT in it (it goes on stdin)."""
-    if model not in MODELS:
-        raise ValueError(f"model must be one of {sorted(MODELS)}")
-    argv = [claude or find_claude(),
-            "-p", "--model", model,
-            "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-            "--tools", "",
-            "--allowedTools", ",".join(ALLOWED_TOOLS),
-            "--disallowedTools", ",".join(DENIED_TOOLS),
-            "--permission-mode", "dontAsk",
-            "--strict-mcp-config", "--mcp-config", str(mcp_config),
-            "--setting-sources", "",
-            "--disable-slash-commands",
-            "--system-prompt", prompt]
-    if resume:
-        if not re.fullmatch(r"[0-9a-f-]{36}", resume):
-            raise ValueError("bad session id")
-        argv += ["--resume", resume]
-    return argv
-
-
-def find_claude() -> str:
-    """The CLI: BIBLICA_CHAT_CLAUDE, else PATH, else the native installer's place (a launchd
-    agent's PATH often lacks ~/.local/bin)."""
-    return OSC.find_exe("claude", "BIBLICA_CHAT_CLAUDE") or "claude"
-
-
-def cli_env() -> dict:
-    """The CLI's environment: this user's (for the subscription login), minus Biblica secrets."""
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("BIBLICA_WEB_TOKEN", "BIBLICA_MCP_TOKEN")) and k not in (
-               "ANTHROPIC_API_KEY",)}           # the owner's subscription, not an API key
-    env.update({"MCP_TIMEOUT": "60000", "MCP_TOOL_TIMEOUT": "120000",
-                "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1"})
-    return env
+    return text.replace("{{MCP_INSTRUCTIONS}}", (mcp_instructions or T.instructions()).strip())
 
 
 def write_mcp_config(port: int, key: str, path: Path | None = None) -> Path:
-    uv = OSC.find_exe("uv") or "uv"
-    cfg = {"mcpServers": {"biblica": {
-        "command": uv, "args": ["run", "--quiet", "--script", str(PROXY)],
-        "env": {"UV_OFFLINE": "1", "BIBLICA_CHAT_URL": f"http://127.0.0.1:{port}/api/_chat_tool",
-                "BIBLICA_CHAT_KEY": key, "BIBLICA_CHAT_TOOL_CAP": str(TOOL_CAP)}}}}
-    p = path or state_dir() / "mcp.json"
-    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=1)
-    return p
+    return CLI.write_mcp_config(port, key, path or state_dir() / "mcp.json", TOOL_CAP)
 
 
-# ---------------------------------------------------------------- stream parsing
-
-def short_input(name: str, inp: dict) -> str:
-    """A short human label of a tool call's input, for the status line."""
-    if not isinstance(inp, dict):
-        return ""
-    if name in ("search", "positions"):
-        qs = inp.get("queries") or ([inp["query"]] if inp.get("query") else []) or (
-            [inp["claim"]] if inp.get("claim") else [])
-        s = " | ".join(str(q) for q in qs[:3])
-        if inp.get("ref"):
-            s = (s + " " if s else "") + f"[{inp['ref']}]"
-        return s[:160]
-    if name == "read":
-        if inp.get("chunk_id") is not None:
-            return f"passage {inp['chunk_id']}"
-        return f"{inp.get('book', '')} p. {inp.get('printed_page') or inp.get('pdf_page') or ''}".strip()[:160]
-    for k in ("ref", "word", "book"):
-        if inp.get(k):
-            return str(inp[k])[:160]
-    return ""
-
-
-def result_label(name: str, content) -> str:
-    """A short label of a tool result for the progress line (P8.3i): which book and page was
-    read, how many passages a search found and from whom."""
-    if isinstance(content, list):
-        content = "".join(x.get("text", "") for x in content if isinstance(x, dict))
-    try:
-        d = json.loads(content) if isinstance(content, str) else content
-    except ValueError:
-        return ""
-    if not isinstance(d, dict):
-        return ""
-    if d.get("error"):
-        return str(d["error"])[:120]
-    if isinstance(d.get("cite"), str) and d["cite"]:
-        return d["cite"][:160]
-    hits = d.get("hits")
-    if isinstance(hits, list):
-        names: list[str] = []
-        for h in hits:
-            a = str((h or {}).get("author") or "").split(";")[0].split(",")[0].strip()
-            if a and a not in names:
-                names.append(a)
-        return f"{len(hits)} passages" + (": " + ", ".join(names[:4]) if names else "")
-    b = d.get("book")
-    if isinstance(b, dict) and (b.get("author") or b.get("title")):
-        return ", ".join(str(x) for x in (b.get("author"), b.get("title")) if x)[:160]
-    for k in ("positions", "books", "results"):
-        if isinstance(d.get(k), list):
-            return f"{len(d[k])} {k}"
-    return ""
-
-
-class StreamParser:
-    """Turns stream-json lines of `claude -p` into UI events (dicts with an `event` key)."""
-
-    def __init__(self):
-        self.session_id: str | None = None
-        self.model: str | None = None
-        self.mcp_status: str | None = None
-        self.tools: list[str] = []
-        self.text_parts: list[str] = []
-        self.result: dict | None = None
-        self.denied: list[str] = []
-        self._tool_names: dict[str, str] = {}
-
-    def feed(self, line: str) -> list[dict]:
-        line = line.strip()
-        if not line.startswith("{"):
-            return []
-        try:
-            e = json.loads(line)
-        except ValueError:
-            return []
-        t = e.get("type")
-        out: list[dict] = []
-        if t == "system" and e.get("subtype") == "init":
-            self.session_id = e.get("session_id") or self.session_id
-            self.model = e.get("model") or self.model
-            for s in e.get("mcp_servers") or []:
-                if s.get("name") == "biblica":
-                    self.mcp_status = s.get("status")
-            out.append({"event": "status", "phase": "thinking", "model": self.model,
-                        "mcp": self.mcp_status})
-        elif t == "stream_event":
-            ev = e.get("event") or {}
-            if ev.get("type") == "content_block_delta":
-                d = ev.get("delta") or {}
-                if d.get("type") == "text_delta" and d.get("text"):
-                    self.text_parts.append(d["text"])
-                    out.append({"event": "delta", "text": d["text"]})
-            elif ev.get("type") == "content_block_start":
-                cb = ev.get("content_block") or {}
-                if cb.get("type") == "tool_use":
-                    out.append({"event": "status", "phase": "tool",
-                                "tool": cb.get("name", "").split("__")[-1]})
-        elif t == "assistant":
-            msg = e.get("message") or {}
-            self.model = msg.get("model") or self.model
-            for c in msg.get("content") or []:
-                if c.get("type") == "tool_use":
-                    name = (c.get("name") or "").split("__")[-1]
-                    self._tool_names[c.get("id")] = name
-                    self.tools.append(name)
-                    out.append({"event": "tool", "name": name,
-                                "phase": STATUS_OF.get(name, "tool"),
-                                "detail": short_input(name, c.get("input") or {})})
-                elif c.get("type") == "text" and not self.text_parts and c.get("text"):
-                    # no partial messages (older CLI): send the whole block at once
-                    out.append({"event": "delta", "text": c["text"]})
-                    self.text_parts.append(c["text"])
-        elif t == "user":
-            for c in (e.get("message") or {}).get("content") or []:
-                if isinstance(c, dict) and c.get("type") == "tool_result":
-                    name = self._tool_names.get(c.get("tool_use_id"), "")
-                    if c.get("is_error"):
-                        body = c.get("content")
-                        if isinstance(body, list):
-                            body = " ".join(x.get("text", "") for x in body if isinstance(x, dict))
-                        if "permission" in str(body).lower() or "not allowed" in str(body).lower():
-                            self.denied.append(name)
-                    done = {"event": "tool_done", "name": name, "detail": result_label(name, c.get("content"))}
-                    if c.get("is_error"):
-                        done["error"] = True
-                    out.append(done)
-                    out.append({"event": "status", "phase": "thinking", "after": name})
-                    # a new text block may follow: separate it from the previous one
-                    if self.text_parts and not self.text_parts[-1].endswith("\n\n"):
-                        self.text_parts.append("\n\n")
-                        out.append({"event": "delta", "text": "\n\n"})
-        elif t == "result":
-            self.result = e
-            self.session_id = e.get("session_id") or self.session_id
-            for d in e.get("permission_denials") or []:
-                self.denied.append(str(d.get("tool_name")))
-        return out
-
-    @property
-    def text(self) -> str:
-        return "".join(self.text_parts)
-
-    def usage(self) -> dict:
-        u = (self.result or {}).get("usage") or {}
-        return {k: u.get(k) for k in ("input_tokens", "output_tokens", "cache_read_input_tokens",
-                                      "cache_creation_input_tokens") if u.get(k) is not None}
+def write_log(rec: dict) -> None:
+    applog.write("chat", rec)
 
 
 # ---------------------------------------------------------------- queue
@@ -404,50 +202,6 @@ class TurnQueue:
         with self.cv:
             return {"running": len(self.running), "waiting": len(self.waiting), "limit": self.limit}
 
-
-# ---------------------------------------------------------------- the service
-
-class Conversations:
-    """conversation id (random, given to the browser) -> CLI session id. Kept on disk so a
-    restart keeps the memory of the conversation; old entries expire after 30 days."""
-
-    TTL = 30 * 86400
-
-    def __init__(self, path: Path):
-        self.path, self.lock = path, threading.Lock()
-        try:
-            self.map = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            self.map = {}
-
-    def _reload(self) -> None:
-        """Merge what another instance (the warm second server of a restart) wrote."""
-        try:
-            disk = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return
-        for k, v in disk.items():
-            if k not in self.map or v.get("last", 0) > self.map[k].get("last", 0):
-                self.map[k] = v
-
-    def get(self, cid: str) -> dict | None:
-        with self.lock:
-            if cid not in self.map:
-                self._reload()
-            return self.map.get(cid)
-
-    def put(self, cid: str, session: str) -> None:
-        with self.lock:
-            self._reload()
-            now = time.time()
-            e = self.map.get(cid) or {"created": now, "turns": 0}
-            e.update({"session": session, "last": now, "turns": e.get("turns", 0) + 1})
-            self.map[cid] = e
-            self.map = {k: v for k, v in self.map.items() if now - v.get("last", now) < self.TTL}
-            tmp = self.path.with_suffix(f".{os.getpid()}.tmp")    # two instances during a restart
-            tmp.write_text(json.dumps(self.map), encoding="utf-8")
-            os.chmod(tmp, 0o600)
-            OSC.replace(tmp, self.path)
 
 
 class Turn:
@@ -511,9 +265,83 @@ class Turn:
                 "started": round(self.started, 1)}
 
 
+class Conversations:
+    """conversation id (random, given to the browser) -> {session (CLI), pairs (earlier Q/A for
+    the API providers), provider}. Kept on disk (0600, the private state folder) so a restart
+    keeps the memory of the conversation; old entries expire after 30 days. A conversation whose
+    browser turned history off keeps its pairs in memory only."""
+
+    TTL = 30 * 86400
+
+    def __init__(self, path: Path):
+        self.path, self.lock = path, threading.Lock()
+        self.mem: dict[str, list] = {}               # pairs of no-history conversations
+        try:
+            self.map = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.map = {}
+
+    def _reload(self) -> None:
+        """Merge what another instance (the warm second server of a restart) wrote."""
+        try:
+            disk = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        for k, v in disk.items():
+            if k not in self.map or v.get("last", 0) > self.map[k].get("last", 0):
+                self.map[k] = v
+
+    def get(self, cid: str) -> dict | None:
+        with self.lock:
+            if cid not in self.map:
+                self._reload()
+            e = self.map.get(cid)
+            if cid in self.mem:
+                e = {**(e or {}), "pairs": self.mem[cid]}
+            return e
+
+    def put(self, cid: str, session: str | None = None, pair: tuple | None = None,
+            provider: str | None = None, save: bool = True) -> None:
+        with self.lock:
+            self._reload()
+            now = time.time()
+            e = self.map.get(cid) or {"created": now, "turns": 0}
+            e.update({"last": now, "turns": e.get("turns", 0) + 1})
+            if session is not None:
+                e["session"] = session
+            if provider:
+                e["provider"] = provider
+            if pair is not None:
+                q, a = pair
+                if save:
+                    e["pairs"] = (e.get("pairs") or [])[-(MAX_PAIRS - 1):] + [[q, a[:PAIR_CHARS]]]
+                else:
+                    e.pop("pairs", None)
+                    self.mem[cid] = (self.mem.get(cid) or [])[-(MAX_PAIRS - 1):] + [[q, a[:PAIR_CHARS]]]
+            self.map[cid] = e
+            self.map = {k: v for k, v in self.map.items() if now - v.get("last", now) < self.TTL}
+            tmp = self.path.with_suffix(f".{os.getpid()}.tmp")    # two instances during a restart
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(json.dumps(self.map, ensure_ascii=False))
+            OSC.replace(tmp, self.path)
+
+    def forget(self, cid: str) -> None:
+        with self.lock:
+            self._reload()
+            self.mem.pop(cid, None)
+            if self.map.pop(cid, None) is not None:
+                tmp = self.path.with_suffix(f".{os.getpid()}.tmp")
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(json.dumps(self.map, ensure_ascii=False))
+                OSC.replace(tmp, self.path)
+
+
 class ChatService:
     def __init__(self, run_tool=None, port: int = 8770, mcp_instructions: str = "",
-                 claude: str | None = None, state: Path | None = None, cwd: Path | None = None):
+                 claude: str | None = None, state: Path | None = None, cwd: Path | None = None,
+                 config=None, history=None, anthropic_client=None):
         self.key = secrets.token_urlsafe(32)
         self.port = port
         self.run_tool = run_tool
@@ -528,16 +356,42 @@ class ChatService:
         self.cancelled: set[str] = set()
         self.turns: dict[str, Turn] = {}        # turn id -> Turn (kept TURN_KEEP_S after the end)
         self.pending: dict[str, list[str]] = {}  # conversation -> its unfinished turns, in order
+        self.ctxs: dict[str, TurnContext] = {}  # running turn -> its provider context (Stop)
         self.lock = threading.Lock()
+        self.config = config or ADMIN.load_config     # callable -> dict (read at each turn)
+        self.providers = {
+            "claude_cli": ClaudeCli(self.mcp_config, self.cwd, claude, self.procs, self.lock),
+            "anthropic": AnthropicApi(anthropic_client),
+            "openai": stubs.openai(), "gemini": stubs.gemini()}
+        if history is None and os.environ.get("BIBLICA_CHAT_HISTORY", "1") != "0":
+            try:
+                import history as H
+                history = H.History()
+            except Exception as e:  # noqa: BLE001  the chat works without history
+                applog.event("server_error", where="history", error=f"{type(e).__name__}: {e}")
+                history = None
+        self.history = history or None
+        self.spend = applog.Spend()
+        self.rate = applog.RateLimit()
 
-    # -- internal tool endpoint (the MCP proxy) --
+    # -- internal tool endpoint (the MCP proxy) and the API providers' tool calls --
 
     def check_key(self, got: str | None) -> bool:
         return bool(got) and hmac.compare_digest(got.encode(), self.key.encode())
 
     def tool(self, body: dict) -> dict:
-        name = str((body or {}).get("name") or "")
-        if name not in TOOL_FUNCS or self.run_tool is None:
+        body = body or {}
+        if self.run_tool is None:
+            return {"error": "the library is not available"}
+        if "tool" in body:                       # {tool, arguments}: chat_mcp.py (P8.3l)
+            name, arguments = str(body.get("tool") or ""), body.get("arguments") or {}
+            bad = T.validate(name, arguments)
+            if bad:
+                return {"error": bad}
+            fn, args, kwargs = T.to_call(name, arguments)
+            return self.run_tool(fn, args, kwargs)
+        name = str(body.get("name") or "")      # {name, args, kwargs}: the P8.3d proxy
+        if name not in TOOL_FUNCS:
             return {"error": f"unknown tool {name!r}"}
         args = body.get("args") or []
         kwargs = body.get("kwargs") or {}
@@ -545,14 +399,50 @@ class ChatService:
             return {"error": "bad arguments"}
         return self.run_tool(name, args, kwargs)
 
-    # -- turns --
+    def _call_tool(self, ctx: TurnContext):
+        def call(name: str, arguments: dict) -> dict:
+            t0 = time.time()
+            try:
+                out = self.tool({"tool": name, "arguments": arguments})
+            except Exception as e:  # noqa: BLE001  the model sees the error
+                out = {"error": f"{type(e).__name__}: {e}"}
+            ctx.tool_log.append({"name": name, "ms": round((time.time() - t0) * 1000),
+                                 "error": bool(isinstance(out, dict) and out.get("error"))})
+            return out
+        return call
+
+    # -- provider choice --
+
+    def provider_status(self, cfg: dict | None = None) -> list[dict]:
+        cfg = cfg or self.config()
+        cap = float(cfg.get("cap_usd_day") or 0)
+        spent = self.spend.today()
+        out = []
+        for name in ADMIN.order(cfg):
+            p = self.providers.get(name)
+            if p is None:
+                continue
+            ok, why = p.available(cfg)
+            if ok and p.paid and cap > 0 and spent >= cap:
+                ok, why = False, "cap"
+            out.append({"name": name, "ok": ok, "why": why, "paid": p.paid})
+        return out
 
     def info(self) -> dict:
         with self.lock:
             active = sum(1 for t in self.turns.values() if not t.done)
-        return {"model": DEFAULT_MODEL, "models": sorted(MODELS), "max_running": MAX_RUNNING,
-                "timeout_s": TURN_TIMEOUT_S, "max_message": MAX_MESSAGE, "tool_cap": TOOL_CAP,
-                "keep_s": TURN_KEEP_S, "active": active, **self.queue.stats()}
+        cfg = self.config()
+        st = self.provider_status(cfg)
+        first = next((s for s in st if s["ok"]), None)
+        model = DEFAULT_MODEL
+        if first and first["name"] == "anthropic":
+            model = self.providers["anthropic"].model_id(None, cfg)
+        return {"model": model, "models": sorted(MODELS), "provider": first["name"] if first else None,
+                "max_running": MAX_RUNNING, "timeout_s": TURN_TIMEOUT_S, "max_message": MAX_MESSAGE,
+                "tool_cap": TOOL_CAP, "keep_s": TURN_KEEP_S, "active": active,
+                "history": self.history is not None, **self.queue.stats()}
+
+    # -- turns --
 
     def _prune(self) -> None:
         """Drop finished turns older than TURN_KEEP_S, and the oldest finished ones above
@@ -590,10 +480,11 @@ class ChatService:
         with self.lock:
             t = self.turns.get(turn)
             p = self.procs.get(turn)
+            ctx = self.ctxs.get(turn)
             if (t is None and p is None) or (t is not None and t.done):
                 return False
             self.cancelled.add(turn)
-        if p is None:
+        if p is None and ctx is None:
             self.queue.leave(turn)
         with self.queue.cv:
             self.queue.cv.notify_all()
@@ -603,13 +494,33 @@ class ChatService:
         for o in list(self.turns.values()):         # wake a turn waiting behind this one
             with o.cv:
                 o.cv.notify_all()
+        if ctx is not None:
+            for fn in list(ctx.on_cancel):
+                try:
+                    fn()
+                except Exception:  # noqa: BLE001
+                    pass
+            return True
         if p is not None and p.poll() is None:
             OSC.kill_tree(p)
             return True
         return p is None
 
+    def feedback(self, turn: str, rating: int, comment: str = "") -> bool:
+        if self.history is None or not re.fullmatch(r"[0-9a-f]{32}", str(turn or "")):
+            return False
+        if not self.history.has_turn(turn):
+            return False
+        self.history.feedback(turn, rating, comment)
+        return True
+
+    def forget(self, cid: str) -> int:
+        self.convs.forget(cid)
+        return self.history.forget_conversation(cid) if self.history else 0
+
     def start(self, message: str, conversation: str | None, model: str | None, ip: str = "",
-              cmid: str | None = None) -> Turn:
+              cmid: str | None = None, public: bool = False, save: bool = True,
+              lang: str | None = None, ui: str | None = None) -> Turn:
         """Start one turn in its own thread and return it at once; read it with Turn.follow().
         The same (conversation, cmid) again (a client retrying a POST whose answer it never
         saw) returns the turn already running or kept, not a second answer."""
@@ -619,9 +530,13 @@ class ChatService:
             cmid = None
         if conversation and not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", str(conversation)):
             conversation = None
+        lang = lang if lang in ("vi", "en") else None
+        ui = re.sub(r"[^A-Za-z0-9._-]", "", str(ui or ""))[:32] or None
         cid = conversation or secrets.token_urlsafe(18)
-        rec = {"t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "ip": ip, "q_len": len(message),
-               "model": model, "tools": [], "s": None, "ttft_s": None}
+        iph = applog.ip_hash(ip)
+        rec = {"t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "ip_hash": iph, "q_len": len(message),
+               "model": model, "tools": [], "s": None, "ttft_s": None, "lang": lang, "ui": ui,
+               "public": bool(public), "saved": bool(save)}
         bad = None
         if not message:
             bad = {"event": "error", "code": "empty", "message": "empty message"}
@@ -637,22 +552,26 @@ class ChatService:
             if not bad and len(self.pending.get(cid, [])) >= MAX_PER_CONV:
                 bad = {"event": "error", "code": "busy",
                        "message": "this conversation already has questions waiting; wait for the answer"}
+            if not bad and public and not self.rate.take(iph, int(self.config().get("ip_per_hour") or 0)):
+                bad = {"event": "error", "code": "rate", "message": RATE_MSG}
             if bad:
                 t.emit(bad)
-                t.rec = {**rec, "error": bad["code"]}
+                t.rec = {**rec, "error": bad["code"], "conv": cid[:6], "turn": t.id[:8]}
+                write_log(t.rec)
                 t.finish()
                 return t
             self.turns[t.id] = t
             self.pending.setdefault(cid, []).append(t.id)
-        t.thread = threading.Thread(target=self._body, args=(t, message, model, rec), daemon=True)
+        t.thread = threading.Thread(target=self._body, args=(t, message, model, rec, save),
+                                    daemon=True)
         t.thread.start()
         return t
 
     def turn(self, message: str, conversation: str | None, model: str | None, emit, ip: str = "",
-             cmid: str | None = None) -> dict:
+             cmid: str | None = None, **kw) -> dict:
         """Run one turn and send its events to `emit` until it ends (a synchronous reader of
         start(); used by the tests and the bench). Returns the log record."""
-        t = self.start(message, conversation, model, ip, cmid)
+        t = self.start(message, conversation, model, ip, cmid, **kw)
         try:
             for _, ev in t.follow(0, HEARTBEAT_S):
                 emit(ev if ev is not None else {"event": "ping"})
@@ -660,72 +579,83 @@ class ChatService:
             pass
         return t.rec
 
-    def _body(self, t: Turn, message: str, model: str, rec: dict) -> None:
+    def _wait_turn(self, t: Turn, rec: dict, t0: float) -> bool:
+        """Wait for the questions of this conversation ahead of this one, then for a slot.
+        False (an error event sent) when stopped or timed out."""
+        emit, cid, turn = t.emit, t.cid, t.id
+        with self.lock:
+            order = self.pending.get(cid, [])
+            prev = self.turns.get(order[order.index(turn) - 1]) if order.index(turn) > 0 else None
+        if prev is not None:
+            emit({"event": "queue", "position": 0, "behind": prev.id})
+            rec["behind"] = prev.id[:8]
+            while True:
+                with self.lock:
+                    order = self.pending.get(cid, [])
+                    ahead = order[:order.index(turn)] if turn in order else []
+                if not ahead:
+                    break
+                if turn in self.cancelled:
+                    emit({"event": "error", "code": "stopped", "message": "stopped"})
+                    rec["error"] = "stopped_waiting"
+                    return False
+                if time.time() - t0 > TURN_TIMEOUT_S * 3:
+                    emit({"event": "error", "code": "timeout", "message": "waited too long for the previous answer"})
+                    rec["error"] = "wait_timeout"
+                    return False
+                first = self.turns.get(ahead[0])
+                if first is None:
+                    time.sleep(0.2)
+                    continue
+                with first.cv:
+                    if not first.done:
+                        first.cv.wait(HEARTBEAT_S)
+            rec["waited_s"] = round(time.time() - t0, 1)
+        if not self.queue.enter(turn):
+            emit({"event": "error", "code": "full", "message": "too many questions are waiting; try again in a minute"})
+            rec["error"] = "queue_full"
+            return False
+        pos = self.queue.position(turn)
+        if pos > 1 or self.queue.stats()["running"] >= self.queue.limit:
+            emit({"event": "queue", "position": pos})
+        while not self.queue.wait(turn, HEARTBEAT_S):
+            if turn in self.cancelled or self.queue.position(turn) == 0:
+                emit({"event": "error", "code": "stopped", "message": "stopped"})
+                rec["error"] = "stopped_in_queue"
+                return False
+            if time.time() - t0 > TURN_TIMEOUT_S * 3:
+                emit({"event": "error", "code": "timeout", "message": "waited too long in the queue"})
+                rec["error"] = "queue_timeout"
+                return False
+            emit({"event": "queue", "position": self.queue.position(turn)})
+        rec["queued_s"] = round(time.time() - t0, 1)
+        return True
+
+    def _body(self, t: Turn, message: str, model: str, rec: dict, save: bool) -> None:
         t0 = t.started
         emit, cid, turn = t.emit, t.cid, t.id
         rec.update({"conv": cid[:6], "turn": turn[:8]})
+        res: Result | None = None
+        used = None
         try:
             with self.lock:
                 order = self.pending.get(cid, [])
-                prev = self.turns.get(order[order.index(turn) - 1]) if order.index(turn) > 0 else None
-            known = None if prev else self.convs.get(cid)
+                ahead = order.index(turn) > 0
+            known = None if ahead else self.convs.get(cid)
             emit({"event": "meta", "conversation": cid, "turn": turn, "model": model,
-                  "resumed": bool(known) or prev is not None, "cmid": t.cmid})
-            if prev is not None:
-                # another question of this conversation is still answering: wait for it, then
-                # resume its CLI session (P8.3i; this used to fail with "still answering")
-                emit({"event": "queue", "position": 0, "behind": prev.id})
-                rec["behind"] = prev.id[:8]
-                while True:
-                    with self.lock:
-                        order = self.pending.get(cid, [])
-                        ahead = order[:order.index(turn)] if turn in order else []
-                    if not ahead:
-                        break
-                    if turn in self.cancelled:
-                        emit({"event": "error", "code": "stopped", "message": "stopped"})
-                        rec["error"] = "stopped_waiting"
-                        return
-                    if time.time() - t0 > TURN_TIMEOUT_S * 3:
-                        emit({"event": "error", "code": "timeout", "message": "waited too long for the previous answer"})
-                        rec["error"] = "wait_timeout"
-                        return
-                    first = self.turns.get(ahead[0])
-                    if first is None:
-                        time.sleep(0.2)
-                        continue
-                    with first.cv:
-                        if not first.done:
-                            first.cv.wait(HEARTBEAT_S)
-                known = self.convs.get(cid)
-                rec["waited_s"] = round(time.time() - t0, 1)
-            rec["resumed"] = bool(known)
-            if not self.queue.enter(turn):
-                emit({"event": "error", "code": "full", "message": "too many questions are waiting; try again in a minute"})
-                rec["error"] = "queue_full"
+                  "resumed": bool(known) or ahead, "cmid": t.cmid})
+            if not self._wait_turn(t, rec, t0):
                 return
-            pos = self.queue.position(turn)
-            if pos > 1 or self.queue.stats()["running"] >= self.queue.limit:
-                emit({"event": "queue", "position": pos})
-            while not self.queue.wait(turn, HEARTBEAT_S):
-                if turn in self.cancelled or self.queue.position(turn) == 0:
-                    emit({"event": "error", "code": "stopped", "message": "stopped"})
-                    rec["error"] = "stopped_in_queue"
-                    return
-                if time.time() - t0 > TURN_TIMEOUT_S * 3:
-                    emit({"event": "error", "code": "timeout", "message": "waited too long in the queue"})
-                    rec["error"] = "queue_timeout"
-                    return
-                emit({"event": "queue", "position": self.queue.position(turn)})
-            rec["queued_s"] = round(time.time() - t0, 1)
+            known = self.convs.get(cid) or {}
+            rec["resumed"] = bool(known)
             emit({"event": "status", "phase": "starting", "model": model})
-            res = self._run(turn, message, model, known.get("session") if known else None, emit, rec, t0)
-            if res.get("session") and not res.get("error"):
-                self.convs.put(cid, res["session"])
-            elif res.get("session") and res.get("error") == "stopped" and res.get("text"):
-                self.convs.put(cid, res["session"])
+            res, used, tried = self._route(t, message, model, known, rec, t0)
+            rec["provider"], rec["tried"] = used, tried or None
+            if res is not None:
+                self._finish(t, res, used, model, message, known, rec, t0, save)
         except Exception as e:  # noqa: BLE001  a bug must not leave the conversation locked
             rec["error"] = f"internal: {type(e).__name__}"
+            applog.event("server_error", where="chat", error=f"{type(e).__name__}: {e}"[:300])
             emit({"event": "error", "code": "internal", "message": f"{type(e).__name__}: {e}"})
         finally:
             self.queue.leave(turn)
@@ -737,110 +667,123 @@ class ChatService:
                     self.pending.pop(cid, None)
                 self.cancelled.discard(turn)
                 self.procs.pop(turn, None)
+                self.ctxs.pop(turn, None)
             rec["s"] = round(time.time() - t0, 1)
             t.rec = rec
             write_log(rec)
             t.finish()
 
-    def _run(self, turn, message, model, resume, emit, rec, t0) -> dict:
-        argv = build_argv(model, self.mcp_config, self.prompt, resume, self.claude)
-        p = subprocess.Popen(OSC.script_argv(argv), cwd=self.cwd, env=cli_env(), stdin=subprocess.PIPE,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                             encoding="utf-8", errors="replace", bufsize=1,
-                             **OSC.popen_group_kwargs())
-        with self.lock:
-            self.procs[turn] = p
-            if turn in self.cancelled:
-                OSC.kill_tree(p)
-        lines: queue.Queue = queue.Queue()
-        err_tail: list[str] = []
+    def _route(self, t: Turn, message: str, model: str, known: dict, rec: dict, t0: float):
+        """Run the turn on the first provider of the order that can; fall back while no text
+        was sent. Returns (Result | None, provider name, [skipped/failed providers])."""
+        cfg = self.config()
+        tried: list[dict] = []
+        cap_hit = False
+        last: Result | None = None
+        used = None
+        for st in self.provider_status(cfg):
+            if t.id in self.cancelled:
+                break
+            if not st["ok"]:
+                cap_hit = cap_hit or st["why"] == "cap"
+                tried.append({"p": st["name"], "why": st["why"][:60]})
+                continue
+            p = self.providers[st["name"]]
+            sent = {"n": 0}
 
-        def pump():
-            for ln in p.stdout:
-                lines.put(ln)
-            lines.put(None)
-
-        def drain():
-            for ln in p.stderr:
-                err_tail.append(ln)
-                del err_tail[:-40]
-
-        threading.Thread(target=pump, daemon=True).start()
-        threading.Thread(target=drain, daemon=True).start()
-        try:
-            p.stdin.write(message)
-            p.stdin.close()
-        except OSError:
-            pass
-        sp = StreamParser()
-        deadline = t0 + TURN_TIMEOUT_S + rec.get("queued_s", 0)
-        error = None
-        try:
-            while True:
-                left = deadline - time.time()
-                if left <= 0:
-                    error = "timeout"
-                    break
-                try:
-                    ln = lines.get(timeout=min(HEARTBEAT_S, left))
-                except queue.Empty:
-                    continue
-                if ln is None:
-                    break
-                for ev in sp.feed(ln):
-                    if ev["event"] == "delta" and rec["ttft_s"] is None:
+            def emit(ev, _sent=sent):
+                if ev.get("event") == "delta":
+                    if rec["ttft_s"] is None:
                         rec["ttft_s"] = round(time.time() - t0, 1)
-                    emit(ev)
-        finally:
-            if p.poll() is None:
-                OSC.kill_tree(p)
+                    _sent["n"] += 1
+                t.emit(ev)
+            ctx = TurnContext(turn=t.id, message=message, model=model, emit=emit, call_tool=None,
+                              cancelled=lambda: t.id in self.cancelled,
+                              deadline=t0 + TURN_TIMEOUT_S + rec.get("queued_s", 0) + rec.get("waited_s", 0),
+                              prompt=self.prompt,
+                              state={"session": known.get("session")} if st["name"] == "claude_cli"
+                              and known.get("provider", "claude_cli") == "claude_cli" else {},
+                              pairs=list(known.get("pairs") or []))
+            ctx.call_tool = self._call_tool(ctx)
+            with self.lock:
+                self.ctxs[t.id] = ctx
+            if tried:
+                t.emit({"event": "status", "phase": "fallback", "provider": st["name"]})
+            res = p.run(ctx, {**cfg, "tool_cap": TOOL_CAP})
+            res.extra["tool_log"] = ctx.tool_log
+            used, last = st["name"], res
+            if res.error in FALLBACK_ERRORS and sent["n"] == 0 and t.id not in self.cancelled:
+                tried.append({"p": st["name"], "why": res.error})
+                applog.event("provider", provider=st["name"], error=res.error, message=res.message[:200])
+                self._log_partial(rec, res)
+                continue
+            return res, used, tried
+        if last is not None and used is not None:
+            return last, used, tried
+        code, msg = ("quota", QUOTA_MSG) if cap_hit else ("unavailable", "the chat has no provider available now")
+        t.emit({"event": "error", "code": code, "message": msg})
+        rec["error"] = code
+        return None, None, tried
+
+    @staticmethod
+    def _log_partial(rec: dict, res: Result) -> None:
+        """A failed attempt's tokens and cost still count (an API call can bill and fail)."""
+        if res.billed and res.cost_usd:
+            rec["failed_cost_usd"] = round(rec.get("failed_cost_usd", 0) + res.cost_usd, 6)
+
+    def _finish(self, t: Turn, res: Result, used: str, model: str, message: str, known: dict,
+                rec: dict, t0: float, save: bool) -> None:
+        emit, cid = t.emit, t.cid
+        tool_log = res.extra.pop("tool_log", [])
+        tools = [x["name"] for x in tool_log] or res.extra.get("tools") or []
+        cost = (res.cost_usd or 0) + rec.pop("failed_cost_usd", 0)
+        rec.update({"tools": tools, "tool_log": tool_log, "tokens": res.usage,
+                    "cost_usd": round(cost, 6) if (res.cost_usd is not None or cost) else None,
+                    "billed": res.billed, "model_id": res.model_id,
+                    "answer_chars": len(res.text), "error": res.error,
+                    "error_msg": res.message[:200] if res.error else None})
+        rec.update({k: v for k, v in res.extra.items() if k in ("mcp", "denied", "steps", "calls")})
+        if res.error is None:
+            emit({"event": "done", "model": res.model_id or model, "provider": used,
+                  "seconds": round(time.time() - t0, 1), "ttft_s": rec["ttft_s"], "tools": tools,
+                  "tokens": res.usage, "turn": t.id, "saved": bool(save and self.history)})
+        elif res.error == "timeout":
+            emit({"event": "error", "code": "timeout", "message": f"no complete answer in {TURN_TIMEOUT_S} s"})
+        elif res.error == "stopped":
+            emit({"event": "error", "code": "stopped", "message": "stopped"})
+        elif res.error == "cli_error":
+            emit({"event": "error", "code": "cli", "message": res.message})
+        else:
+            emit({"event": "error", "code": res.error, "message": res.message or res.error})
+        keep = res.error is None or (res.error == "stopped" and res.text)
+        if keep:
+            self.convs.put(cid, session=(res.state or {}).get("session") if used == "claude_cli" else None,
+                           pair=(message, res.text), provider=used, save=save)
+        if save and self.history is not None and (res.text or res.error):
             try:
-                p.wait(5)
-            except subprocess.TimeoutExpired:
-                pass
-        if turn in self.cancelled:
-            error = "stopped"
-        rec.update({"tools": sp.tools, "tokens": sp.usage(), "mcp": sp.mcp_status,
-                    "answer_chars": len(sp.text), "answer_head": sp.text[:200],
-                    "model_id": sp.model, "denied": sp.denied or None})
-        r = sp.result or {}
-        if error is None and (not r or r.get("is_error")):
-            msg = r.get("result") or "".join(err_tail)[-500:] or f"the CLI exited with code {p.returncode}"
-            if resume and not sp.session_id and "No conversation found" in msg:
-                msg = "the conversation could not be resumed; start a new one"
-            error = "cli_error"
-            rec["cli_error"] = str(msg)[:300]
-        rec["error"] = error
-        rec["cost_usd_api_equiv"] = r.get("total_cost_usd")
-        try:
-            if error in (None,):
-                emit({"event": "done", "model": sp.model or model, "seconds": round(time.time() - t0, 1),
-                      "ttft_s": rec["ttft_s"], "tools": sp.tools, "tokens": sp.usage()})
-            elif error == "timeout":
-                emit({"event": "error", "code": "timeout", "message": f"no complete answer in {TURN_TIMEOUT_S} s"})
-            elif error == "stopped":
-                emit({"event": "error", "code": "stopped", "message": "stopped"})
-            elif error == "cli_error":
-                emit({"event": "error", "code": "cli", "message": rec["cli_error"]})
-        except OSError:
-            pass
-        return {"session": sp.session_id, "error": error, "text": sp.text}
+                self.history.add_turn(t.id, cid, message, res.text, provider=used,
+                                      model=res.model_id or model, latency_s=round(time.time() - t0, 1),
+                                      cost_usd=rec.get("cost_usd"), error=res.error,
+                                      lang=rec.get("lang"), ui=rec.get("ui"), ip_hash=rec.get("ip_hash"))
+            except Exception as e:  # noqa: BLE001
+                applog.event("server_error", where="history", error=f"{type(e).__name__}: {e}"[:300])
+            ADMIN.maybe_export(self.history)          # off unless admin.json export.onedrive
 
 
-LOG_LOCK = threading.Lock()
+def make_tool_runner(M, lock: threading.Lock, ready: threading.Event | None = None, wait_s: float = 60):
+    """run_tool for the internal endpoint: the MCP functions of this process (models warm)."""
 
-
-def write_log(rec: dict) -> None:
-    rec = dict(rec)
-    if rec.get("answer_head"):
-        rec["answer_head"] = rec["answer_head"][:200]
-    p = log_path()
-    try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        with LOG_LOCK, p.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
+    def run(name: str, args: list, kwargs: dict) -> dict:
+        if name not in TOOL_FUNCS:
+            return {"error": f"unknown tool {name!r}"}
+        fn = getattr(M, name)
+        if name in MODEL_FUNCS:
+            if ready is not None and not ready.wait(wait_s):
+                return {"error": "the search models are still loading; try again in 20 s"}
+            with lock:
+                return fn(*args, **kwargs)
+        return fn(*args, **kwargs)
+    return run
 
 
 # ---------------------------------------------------------------- HTTP glue (server.py hooks)
@@ -853,23 +796,9 @@ def configure(service: ChatService) -> None:
     SERVICE = service
 
 
-def make_tool_runner(M, lock: threading.Lock, ready: threading.Event | None = None, wait_s: float = 60):
-    """run_tool for the internal endpoint: the MCP functions of this process (models warm)."""
-
-    def run(name: str, args: list, kwargs: dict) -> dict:
-        fn = getattr(M, name)
-        if name in MODEL_FUNCS:
-            if ready is not None and not ready.wait(wait_s):
-                return {"error": "the search models are still loading; try again in 20 s"}
-            with lock:
-                return fn(*args, **kwargs)
-        return fn(*args, **kwargs)
-    return run
-
-
 def owns(path: str) -> bool:
     return path in ("/api/chat", "/api/chat/stop", "/api/chat/info", "/api/chat/stream",
-                    "/api/chat/turns", "/api/_chat_tool")
+                    "/api/chat/turns", "/api/_chat_tool", "/api/chat/feedback", "/api/chat/forget")
 
 
 def stream_turn(h, t: Turn, after: int = 0) -> None:
@@ -946,6 +875,24 @@ def handle_post(h, path: str, body) -> bool:
         h.jsend(200, out)
         return True
     body = body if isinstance(body, dict) else {}
+    if path == "/api/chat/feedback":
+        try:
+            rating = int(body.get("rating"))
+        except (TypeError, ValueError):
+            rating = 0
+        if rating not in (1, -1):
+            h.jsend(400, {"error": "rating must be 1 or -1"})
+            return True
+        ok = SERVICE.feedback(str(body.get("turn") or ""), rating, str(body.get("comment") or "")[:1000])
+        h.jsend(200 if ok else 404, {"saved": ok})
+        return True
+    if path == "/api/chat/forget":
+        cid = str(body.get("conversation") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", cid):
+            h.jsend(400, {"error": "give conversation"})
+            return True
+        h.jsend(200, {"forgotten": SERVICE.forget(cid)})
+        return True
     if path == "/api/chat/stop":
         tid = str(body.get("turn") or "")
         if not tid and body.get("conversation") and body.get("cmid"):   # stopped before its meta
@@ -955,6 +902,8 @@ def handle_post(h, path: str, body) -> bool:
         return True
     # /api/chat: start the turn, then stream it (Server-Sent Events over the POST response)
     t = SERVICE.start(str(body.get("message") or ""), body.get("conversation") or None,
-                      body.get("model") or None, ip=h.client_ip(), cmid=body.get("cmid") or None)
+                      body.get("model") or None, ip=h.client_ip(), cmid=body.get("cmid") or None,
+                      public=bool(getattr(h, "public", False)), save=body.get("save") is not False,
+                      lang=body.get("lang"), ui=body.get("ui"))
     stream_turn(h, t, 0)
     return True

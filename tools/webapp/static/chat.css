@@ -39,3 +39,11 @@
 .pv-label { flex: 1; font-weight: 600 }
 .pv-tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap }
 .pv-text { font-size: 15px; line-height: 1.6; white-space: normal }
+/* P8.3l: feedback per answer, the history note and its opt-out */
+.msg-fb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px }
+.msg-fb .btn.fb { min-width: 36px; padding: 0 8px }
+.msg-fb .btn.fb.on { background: var(--acc-bg); border-color: var(--acc) }
+.msg-fb .fb-more { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; width: 100% }
+.msg-fb .fb-text { flex: 1; min-width: 200px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: 14px/1.4 var(--sans); background: var(--panel); resize: vertical }
+.chat-save { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 0 16px 8px }
+.chat-nosave { display: inline-flex; gap: 6px; align-items: center; cursor: pointer }

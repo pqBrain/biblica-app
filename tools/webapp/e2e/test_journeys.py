@@ -12,7 +12,9 @@ any console error. The chat tests use the fake CLI (fake_claude.py).
 """
 from __future__ import annotations
 
+import json
 import re
+import urllib.request
 from urllib.parse import quote
 
 import pytest
@@ -497,3 +499,68 @@ def test_desktop_1440_layout(open_page, server):
     page.click("#rd [data-tg=res]")
     expect(page.locator("#shell")).not_to_have_class(re.compile(r"\bres-off\b"))
     p.shot("desktop-1440")
+
+
+# ---------------------------------------------------------------- P8.3l: feedback, history opt-out, admin
+
+def test_chat_thumbs_feedback_reaches_admin(open_page, server):
+    need_fake(server)
+    p = open_page()
+    page = p.go()
+    expect(page.locator("#chat-save-note")).to_contain_text(re.compile("saved|lưu"))
+    ask(page, "Feedback journey: who is Marcus?")
+    fb = page.locator(".msg.asst .msg-fb").last
+    expect(fb).to_be_visible(timeout=30000)
+    fb.locator("[data-r='-1']").click()
+    expect(fb.locator(".fb-text")).to_be_visible()
+    fb.locator(".fb-text").fill("thiếu trích dẫn trang")
+    fb.locator("[data-fbsend]").click()
+    expect(page.locator(".msg.asst .msg-fb").last).to_contain_text(re.compile("sent|Đã gửi"))
+    with urllib.request.urlopen(p.base + "/api/admin/history?rating=down") as r:
+        rows = json.load(r)["rows"]
+    assert any("Feedback journey" in (x["question"] or "") and x["down"] == 1 for x in rows), rows
+
+
+def test_chat_history_opt_out(open_page, server):
+    need_fake(server)
+    p = open_page()
+    page = p.go()
+    page.check("#chat-nosave")
+    expect(page.locator("#chat-save-note")).to_contain_text(re.compile("off|tắt"))
+    ask(page, "Opt-out journey: private question")
+    expect(page.locator(".msg.asst [data-copy]").last).to_be_visible(timeout=30000)
+    expect(page.locator(".msg.asst .msg-fb")).to_have_count(0)
+    with urllib.request.urlopen(p.base + "/api/admin/history?q=Opt-out") as r:
+        assert json.load(r)["rows"] == []
+    page.reload()
+    ready(page, p)
+    expect(page.locator("#chat-nosave")).to_be_checked()      # kept per browser
+
+
+def test_admin_page_on_localhost(open_page, server):
+    p = open_page()
+    page = p.page
+    page.goto(p.base + "/admin")
+    expect(page.locator("h1")).to_contain_text("Admin")
+    expect(page.locator("#who")).to_have_text("local")
+    expect(page.locator("#order li")).to_have_count(4)
+    key = "sk-ant-api03-" + "e2eTEST" * 8 + "wxyz"
+    row = page.locator("[data-kp=anthropic]")
+    row.locator("input.key").fill(key)
+    row.locator("[data-ksave]").click()
+    expect(page.locator("[data-kp=anthropic] code")).to_have_text("sk-ant-…wxyz")
+    assert key not in page.content()
+    page.fill("#cap", "2.5")
+    page.click("#save-limits")
+    expect(page.locator("#cap")).to_have_value("2.5")
+    p.shot("admin-ai")
+    page.click("[data-tab=usage]")
+    expect(page.locator(".stats .stat")).to_have_count(4)
+    page.click("[data-tab=logs]")
+    expect(page.locator("#lrows")).to_be_visible()
+    page.click("[data-tab=hist]")
+    expect(page.locator("#hstats")).to_be_visible()
+    page.click("[data-tab=ai]")
+    page.on("dialog", lambda d: d.accept())
+    page.locator("[data-kp=anthropic] [data-kdel]").click()
+    expect(page.locator("[data-kp=anthropic] code")).to_have_text(re.compile("chưa có khóa|no key"))
