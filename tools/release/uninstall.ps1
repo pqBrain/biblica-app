@@ -102,9 +102,15 @@ if ($RemoveConfig) {
     $done.Add("Giữ cấu hình $cfg (thêm -RemoveConfig để xoá).") | Out-Null
 }
 
-if ((Test-Path -LiteralPath $InstallRoot) -and -not (Get-ChildItem -LiteralPath $InstallRoot -Force) -and
-    $PSCmdlet.ShouldProcess($InstallRoot, 'remove the empty folder')) {
-    Remove-Item -LiteralPath $InstallRoot -Force
+if (Test-Path -LiteralPath $InstallRoot) {
+    $left = @(Get-ChildItem -LiteralPath $InstallRoot -Force)
+    if ($RemoveData -or -not $left) {
+        # Everything under the install folder is the installer's (with -RemoveData the data too)
+        if ($PSCmdlet.ShouldProcess($InstallRoot, 'remove the install folder')) {
+            if ($left) { $done.Add("Đã xoá phần còn lại: $(($left | ForEach-Object Name) -join ', ').") | Out-Null }
+            Remove-Item -LiteralPath $InstallRoot -Recurse -Force
+        }
+    }
 }
 
 Write-Host '================ Gỡ cài đặt Biblica ================' -ForegroundColor Green
