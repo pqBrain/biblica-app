@@ -69,4 +69,12 @@ function Get-TrayBalloon {
     }
 }
 
-Export-ModuleMember -Function Get-TrayState, Get-TrayTooltip, Get-TrayBalloon
+function Get-ChatNote {
+    # The chat's login state in words: $true, $false or $null (no Claude CLI on this machine)
+    param($LoggedIn)
+    if ($null -eq $LoggedIn) { return 'chưa có Claude CLI (dùng khoá API trong /admin nếu có)' }
+    if ($LoggedIn) { return 'đã đăng nhập Claude' }
+    return 'CHƯA đăng nhập Claude (chuột phải > Đăng nhập lại Claude)'
+}
+
+Export-ModuleMember -Function Get-TrayState, Get-TrayTooltip, Get-TrayBalloon, Get-ChatNote

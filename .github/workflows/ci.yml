@@ -94,7 +94,7 @@ jobs:
         shell: pwsh
         run: |
           Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
-          $r = @('tools/release/install.ps1', 'tools/release/uninstall.ps1', 'tools/release/tray/biblica-tray.ps1', 'tools/release/tray/TrayState.psm1') | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Severity Warning, Error }
+          $r = @('tools/release/install.ps1', 'tools/release/uninstall.ps1', 'tools/release/claude-login.ps1', 'tools/release/tray/biblica-tray.ps1', 'tools/release/tray/TrayState.psm1') | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Severity Warning, Error }
           if ($r) { $r | Format-Table -AutoSize -Wrap | Out-String -Width 250 | Write-Host; exit 1 }
           Write-Host "PSScriptAnalyzer: clean"
       - name: fixtures (fake release, signed data, owner config)
@@ -153,6 +153,13 @@ jobs:
           $acl | Format-Table IdentityReference, FileSystemRights | Out-String | Write-Host
           if (@($acl).Count -ne 1 -or $acl[0].IdentityReference -notlike "*\$env:USERNAME") { throw 'web.json is readable by others' }
           if (-not (Test-Path "$env:USERPROFILE\.config\biblica\chat_about.md")) { throw 'chat_about.md missing' }
+          # P8.5g: the Claude CLI is installed and runs (login stays the user's own step)
+          $env:Path = "$env:USERPROFILE\.local\bin;$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:Path"
+          $cv = & claude.exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'claude --version failed' }
+          Write-Host "claude: $cv"
+          & claude.exe auth status --text; Write-Host "claude auth status exit: $LASTEXITCODE (1 = not logged in, expected on CI)"
+          $global:LASTEXITCODE = 0
           $cf = Get-Content -Raw "$env:USERPROFILE\.cloudflared\config.yml"
           if ($cf -notmatch 'service: http://127.0.0.1:8790') { throw 'tunnel config' }
       - name: second run repairs (idempotent)

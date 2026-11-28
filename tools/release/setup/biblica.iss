@@ -62,6 +62,7 @@ vi.Step_tasks=Đang đăng ký các tác vụ tự chạy…
 vi.Step_checks=Đang tự kiểm tra và khởi động máy chủ…
 vi.Failed=Cài đặt chưa xong (mã %1). Xem chi tiết bên dưới và trong %2.
 vi.RemoveData=Xóa dữ liệu thư viện (khoảng 10 GB)? Chọn "No" để giữ lại cho lần cài sau.
+vi.ClaudeLogin=Đăng nhập Claude cho trợ lý "Hỏi Biblica" ngay bây giờ?%n%nTrình duyệt sẽ mở trang đăng nhập của Claude; bạn tự đăng nhập bằng tài khoản Claude của mình. Có thể làm sau, từ biểu tượng cạnh đồng hồ (chuột phải > Đăng nhập lại Claude).
 
 [Files]
 Source: "..\install.ps1"; DestDir: "{app}"; Flags: ignoreversion
@@ -184,7 +185,14 @@ begin
   if Code <> 0 then
     MsgBox(FmtMessage(CustomMessage('Failed'), [IntToStr(Code), LogPath]) + #13#10#13#10 + Detail, mbError, MB_OK)
   else if not WizardSilent then
+  begin
     MsgBox(Detail, mbInformation, MB_OK);
+    { "Đăng nhập Claude": the user logs in in the browser; the setup never sees credentials }
+    if FileExists(ExpandConstant('{localappdata}\Biblica\app\current\tools\release\claude-login.ps1')) and
+       (MsgBox(CustomMessage('ClaudeLogin'), mbConfirmation, MB_YESNO) = IDYES) then
+      Exec(PowerShellExe, '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{localappdata}\Biblica\app\current\tools\release\claude-login.ps1') + '"',
+        '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code);
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

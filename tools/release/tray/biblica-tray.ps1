@@ -22,6 +22,23 @@ if (-not $Port) {
 }
 $base = "http://127.0.0.1:$Port"
 
+$script:claudeAt = [datetime]::MinValue; $script:claudeOk = $null
+function Get-ClaudeLogin($Status) {
+    # P8.5g: the chat's login state. The server's /api/status `chat` field when it has one
+    # (P8.3l), else `claude auth status` (exit 0 = logged in), at most every 5 minutes.
+    $c = if ($Status) { $Status.PSObject.Properties['chat'] } else { $null }
+    if ($c -and $c.Value -and $c.Value.PSObject.Properties['cli_logged_in']) { return $c.Value.cli_logged_in }
+    if (((Get-Date) - $script:claudeAt).TotalMinutes -lt 5) { return $script:claudeOk }
+    $script:claudeAt = Get-Date
+    $exe = Get-Command claude.exe -ErrorAction SilentlyContinue
+    if (-not $exe) { $exe = Get-Item (Join-Path $env:USERPROFILE '.local\bin\claude.exe') -ErrorAction SilentlyContinue }
+    if (-not $exe) { $script:claudeOk = $null; return $null }
+    $path = if ($exe.PSObject.Properties['Source']) { $exe.Source } else { $exe.FullName }
+    & $path auth status *> $null
+    $script:claudeOk = ($LASTEXITCODE -eq 0)
+    return $script:claudeOk
+}
+
 function Get-Status {
     try { return Invoke-RestMethod -UseBasicParsing -TimeoutSec 4 -Uri "$base/api/status" } catch { return $null }
 }
@@ -29,7 +46,7 @@ function Get-Status {
 if ($Once) {
     $s = Get-Status
     $st = Get-TrayState $s ($(if ($s) { 0 } else { 999 }))
-    @{ state = $st; tooltip = (Get-TrayTooltip $s $st); port = $Port } | ConvertTo-Json -Compress | Write-Host
+    @{ state = $st; tooltip = (Get-TrayTooltip $s $st); port = $Port; claude_logged_in = (Get-ClaudeLogin $s); chat_note = (Get-ChatNote (Get-ClaudeLogin $s)) } | ConvertTo-Json -Compress | Write-Host
     exit 0
 }
 
@@ -86,7 +103,7 @@ Add-Item 'Trạng thái…' {
     $txt = if ($s) {
         $u = $s.update
         $last = if ($u -and $u.last) { "`nLần cập nhật gần nhất: $($u.last.message_vi)" } else { '' }
-        "Ứng dụng: $($s.app_version)`nDữ liệu: $($s.data_version)`nSách: $($s.books)`nMô hình: $(if ($s.models_ready -and -not $s.preload_error) { 'sẵn sàng' } else { 'chưa sẵn sàng' })`nTrình cập nhật: $(if ($u) { $u.state } else { 'chưa chạy' })$last"
+        "Ứng dụng: $($s.app_version)`nDữ liệu: $($s.data_version)`nSách: $($s.books)`nMô hình: $(if ($s.models_ready -and -not $s.preload_error) { 'sẵn sàng' } else { 'chưa sẵn sàng' })`nTrợ lý: $(Get-ChatNote (Get-ClaudeLogin $s))`nTrình cập nhật: $(if ($u) { $u.state } else { 'chưa chạy' })$last"
     } else { "Máy chủ không trả lời trên cổng $Port." }
     [System.Windows.Forms.MessageBox]::Show($txt, 'Biblica: trạng thái') | Out-Null
 } | Out-Null
@@ -99,12 +116,17 @@ Add-Item 'Khởi động lại máy chủ' {
         $ni.ShowBalloonTip(4000, 'Biblica', 'Đang khởi động lại máy chủ…', 'Info')
     } catch { $ni.ShowBalloonTip(5000, 'Biblica', "Không khởi động lại được: $($_.Exception.Message)", 'Error') }
 } | Out-Null
+Add-Item 'Đăng nhập lại Claude' {
+    $login = Join-Path $root 'app\current\tools\release\claude-login.ps1'
+    Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$login`"")
+} | Out-Null
 Add-Item 'Mở thư mục nhật ký' { Start-Process explorer.exe (Join-Path $root 'logs') } | Out-Null
 $menu.Items.Add('-') | Out-Null
 Add-Item 'Thoát biểu tượng' { $ni.Visible = $false; [System.Windows.Forms.Application]::Exit() } | Out-Null
 $ni.ContextMenuStrip = $menu
 $ni.add_MouseDoubleClick({ Start-Process $base })
 
+$chatWarned = $false
 $seen = $null
 try { $s0 = Get-Status; if ($s0 -and $s0.update -and $s0.update.last) { $seen = $s0.update.last.at } } catch { $seen = $null }
 $lastOk = Get-Date
@@ -116,6 +138,10 @@ $timer.add_Tick({
     $st = Get-TrayState $s ((Get-Date) - $script:lastOk).TotalSeconds
     $ni.Icon = $icons[$st]
     $ni.Text = Get-TrayTooltip $s $st
+    if (-not $script:chatWarned -and $s -and (Get-ClaudeLogin $s) -eq $false) {
+        $script:chatWarned = $true
+        $ni.ShowBalloonTip(10000, 'Biblica: trợ lý chưa đăng nhập', 'Bấm chuột phải biểu tượng > Đăng nhập lại Claude.', 'Warning')
+    }
     $b = if ($s) { Get-TrayBalloon $s $script:seen } else { $null }
     if ($b) {
         $script:seen = $b.At

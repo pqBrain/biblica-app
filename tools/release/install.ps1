@@ -70,6 +70,13 @@
   Install the tunnel connector but leave it off (tests, or a PC installed ahead of the cutover).
 .PARAMETER StartTunnel
   Kept for older command lines: the tunnel starts by default now.
+.PARAMETER ClaudeVersion
+  The Claude Code CLI for "Hỏi Biblica" (P8.5g): `stable` (default), `latest` or an exact
+  version, passed to the official installer (https://claude.ai/install.ps1); winget
+  (Anthropic.ClaudeCode) is the fallback. Login is the user's own step in the browser
+  (tools/release/claude-login.ps1, also in the tray menu); the installer never handles it.
+.PARAMETER SkipClaude
+  Do not install the Claude CLI.
 .PARAMETER ReleaseDir
   Test only: a folder holding biblica-app-X.Y.Z.zip, SHA256SUMS and SHA256SUMS.sig instead of
   the GitHub release.
@@ -108,6 +115,8 @@ param(
     [switch]$NoTunnel,
     [switch]$SetPowerPlan,
     [switch]$SkipTools,
+    [string]$ClaudeVersion = 'stable',
+    [switch]$SkipClaude,
     [switch]$SkipData,
     [switch]$NoTasks,
     [switch]$NoStart,
@@ -238,6 +247,42 @@ function Install-ToolFallback([string]$Name) {
             Invoke-WebRequest -UseBasicParsing -Uri $a.browser_download_url -OutFile (Join-Path $BinDir 'cloudflared.exe')
         }
     }
+}
+
+function Install-ClaudeCli {
+    # The official native installer (per user, %USERPROFILE%\.local\bin\claude.exe), pinned to
+    # $ClaudeVersion; winget as fallback. The installer does not touch PATH: add its folder to
+    # the user PATH once. Verified with `claude --version`; the login state by `claude auth status`.
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
+    $have = Find-Tool 'claude.exe'
+    if (-not $have) {
+        if (-not $PSCmdlet.ShouldProcess('Claude Code CLI', "install ($ClaudeVersion, official installer, else winget)")) { return $null }
+        try {
+            $s = Invoke-RestMethod -UseBasicParsing -Uri 'https://claude.ai/install.ps1'
+            & ([scriptblock]::Create($s)) $ClaudeVersion | Out-Host
+        } catch { Write-Warning "official Claude installer: $($_.Exception.Message)" }
+        $have = Find-Tool 'claude.exe'
+        if (-not $have) {
+            $winget = Find-Tool 'winget.exe'
+            if ($winget) {
+                & $winget install --id Anthropic.ClaudeCode --exact --scope user --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Host
+                $have = Find-Tool 'claude.exe'
+            }
+        }
+    }
+    if (-not $have) { Add-Warning 'Chưa cài được Claude CLI: trợ lý "Hỏi Biblica" sẽ dùng khoá API (nếu có) trong trang /admin.'; return $null }
+    $bin = Split-Path -Parent $have
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (($bin -like "$env:USERPROFILE*") -and -not (($userPath -split ';') -contains $bin) -and $PSCmdlet.ShouldProcess('user PATH', "add $bin")) {
+        [Environment]::SetEnvironmentVariable('Path', (@($userPath, $bin) | Where-Object { $_ }) -join ';', 'User')
+    }
+    $v = Invoke-Capture $have @('--version')
+    if ($v.Code -ne 0) { Add-Warning "claude --version không chạy (mã $($v.Code))."; return $have }
+    $st = Invoke-Capture $have @('auth', 'status', '--text')
+    $logged = if ($st.Code -eq 0) { 'đã đăng nhập' } else { 'CHƯA đăng nhập (chuột phải biểu tượng cạnh đồng hồ > Đăng nhập lại Claude)' }
+    Add-Summary "Claude CLI: $(($v.Out | Select-Object -First 1)), $logged."
+    return $have
 }
 
 function Install-Tool {
@@ -849,6 +894,7 @@ try {
         $uv = Install-Tool 'uv' 'uv.exe' 'astral-sh.uv'
         Install-Tool 'ripgrep' 'rg.exe' 'BurntSushi.ripgrep.MSVC' | Out-Null
         $cloudflared = Install-Tool 'cloudflared' 'cloudflared.exe' 'Cloudflare.cloudflared'
+        if (-not $SkipClaude) { Install-ClaudeCli | Out-Null }
     } else {
         $uv = Find-Tool 'uv.exe'; $cloudflared = Find-Tool 'cloudflared.exe'
     }

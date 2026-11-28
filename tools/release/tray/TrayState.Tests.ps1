@@ -63,3 +63,11 @@ Describe 'Get-TrayBalloon' {
         Get-TrayBalloon (S @{ update = $null }) '' | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Get-ChatNote' {
+    It 'says logged in, not logged in, or no CLI' {
+        Get-ChatNote $true | Should -Match 'đã đăng nhập'
+        Get-ChatNote $false | Should -Match 'CHƯA'
+        Get-ChatNote $null | Should -Match 'chưa có Claude CLI'
+    }
+}
