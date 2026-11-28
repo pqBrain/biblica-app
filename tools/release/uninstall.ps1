@@ -40,8 +40,12 @@ foreach ($name in @('Biblica Server', 'Biblica Updater', 'Biblica Tray', 'Biblic
 
 # Processes started from the install folder: the launcher (powershell), uv, the server (python), cloudflared
 $rootLower = $InstallRoot.ToLowerInvariant()
+# Only our own kinds of process: the setup's uninstaller (unins000.exe, run from a temp copy whose
+# command line names the install folder) must not be stopped half way.
+$ours = @('powershell.exe', 'pwsh.exe', 'uv.exe', 'python.exe', 'pythonw.exe', 'cloudflared.exe', 'rg.exe')
 $procs = @(Get-CimInstance Win32_Process | Where-Object {
-    $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains($rootLower) -and $_.ProcessId -ne $PID
+    $_.CommandLine -and $ours -contains $_.Name.ToLowerInvariant() -and
+    $_.CommandLine.ToLowerInvariant().Contains($rootLower) -and $_.ProcessId -ne $PID
 })
 $cfConfig = Join-Path $env:USERPROFILE '.cloudflared\config.yml'
 $procs += @(Get-CimInstance Win32_Process -Filter "Name = 'cloudflared.exe'" | Where-Object {
