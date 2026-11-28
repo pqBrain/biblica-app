@@ -1,0 +1,541 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pytest>=8", "numpy>=1.26", "sqlite-vec>=0.1.6"]
+# ///
+"""Tests for tools/semsearch.py (no model: a hashing fake embedder).
+Run: uv run --with pytest --with numpy --with sqlite-vec pytest tools/test_semsearch.py"""
+
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import semsearch as S  # noqa: E402
+
+
+class FakeEmb:
+    """Bag-of-words hashing vectors: similar text gets similar vectors; counts calls."""
+    tag, dtype, device = "fake@0", "fp32", "cpu"
+
+    def __init__(self):
+        self.calls = 0
+
+    def encode(self, texts, batch=8):
+        self.calls += len(texts)
+        out = np.zeros((len(texts), S.DIM), dtype=np.float32)
+        for i, t in enumerate(texts):
+            for w in t.lower().split():
+                out[i, int(hashlib.md5(w.encode()).hexdigest(), 16) % S.DIM] += 1
+            n = np.linalg.norm(out[i])
+            out[i] /= n or 1
+        return out
+
+
+def para(words: int, tag: str) -> str:
+    return " ".join(f"{tag}{i % 50}" for i in range(words)) + "."
+
+
+def book(tmp: Path, name: str, body: list[str], **fm) -> Path:
+    meta = {"book_id": "b" + name, "author": ["Doe, J."], "title": "T " + name, "year": "1990",
+            "lang": "en", "gospel": ["Mark"], "pipeline": "pipeline-8", "input_hash": "h1"} | fm
+    lines = ["---"] + [f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in meta.items()] + ["---", ""]
+    p = tmp / f"{name}.pdf.md"
+    p.write_text("\n".join(lines + body) + "\n", encoding="utf-8")
+    return p
+
+
+BODY = ["<!-- p. 1 | pdf 3 -->", "## Chapter one", "", para(200, "alpha"), "", para(200, "beta"), "",
+        "<!-- running_header \"MARK 1\" -->", "", "<!-- p. 2 | pdf 4 -->", para(200, "gamma"), "",
+        "<!-- toc -->", "Contents line 12", "", "<!-- p.  | pdf 5 | review -->",
+        "## Chapter two", "", para(250, "delta"), "", para(250, "epsilon"), ""]
+
+
+def test_front_and_paragraphs():
+    meta, body = S.read_front(["---", 'lang: "it"', "---", "", "x"])
+    assert meta == {"lang": "it"} and body == 3
+    paras = S.paragraphs(BODY, 0)
+    texts = [p.text for p in paras]
+    assert not any("Contents" in t for t in texts)                 # toc left out
+    assert not any("MARK 1" in t for t in texts)                   # running header left out
+    assert paras[0].heading and paras[0].pdf == 3 and paras[0].printed == "1"
+    assert [p.pdf for p in paras if "gamma" in p.text] == [4]
+    assert [p.printed for p in paras if "delta" in p.text] == [None]   # empty p. = unknown
+
+
+def test_chunks_sizes_pages_and_headings(tmp_path):
+    meta, chunks = S.chunk_file(book(tmp_path, "a", BODY))
+    assert meta["book_id"] == "ba"
+    assert all(c.tokens <= S.TMAX for c in chunks)
+    # every kept paragraph is in exactly one chunk, in order
+    allt = "\n\n".join(c.text for c in chunks)
+    for tag, n in (("alpha", 200), ("beta", 200), ("gamma", 200), ("delta", 250), ("epsilon", 250)):
+        assert allt.count(para(n, tag)) == 1
+    # a heading never ends a chunk; chapter two starts a chunk
+    assert not any(c.text.rstrip().split("\n")[-1].startswith("#") for c in chunks)
+    assert chunks[0].text.startswith("## Chapter one")
+    gam = next(c for c in chunks if "gamma0" in c.text)
+    assert (4, "2") in gam.pages
+    # line ranges point at the file lines
+    lines = (tmp_path / "a.pdf.md").read_text().split("\n")
+    for c in chunks:
+        assert c.text.split("\n")[0] == lines[c.line_start - 1]
+        assert c.text.split("\n")[-1] == lines[c.line_end - 1]
+
+
+def test_short_pieces_merge_and_long_paragraph_splits():
+    body = ["<!-- p. 1 | pdf 1 -->", para(40, "a"), "", para(40, "b"), "", para(40, "c")]
+    _, ch = S.chunk_lines(body)
+    assert len(ch) == 1                                            # three short paragraphs merge
+    long = ["<!-- p. 1 | pdf 1 -->"] + [para(60, f"l{i}x") for i in range(20)]   # one paragraph, 20 lines
+    _, ch = S.chunk_lines(long)
+    assert len(ch) > 1 and all(c.tokens <= S.TMAX for c in ch)
+    assert ch[0].line_start == 2 and ch[-1].line_end == 21
+
+
+def test_paragraph_across_page_marker_keeps_both_pages():
+    body = ["<!-- p. 9 | pdf 11 -->", "first half of a sentence", "<!-- p. 10 | pdf 12 -->",
+            "and its end."]
+    _, ch = S.chunk_lines(body)
+    assert len(ch) == 1 and ch[0].pages == [(11, "9"), (12, "10")]
+
+
+def test_incremental_index_and_prune(tmp_path):
+    con = S.connect(tmp_path / "i.sqlite")
+    emb = FakeEmb()
+    S.check_model(con, emb)
+    a = book(tmp_path, "a", BODY)
+    b = book(tmp_path, "b", BODY[:6], book_id="bb", lang="it")
+    st = S.index_files(con, [a, b], emb, log=lambda *_: None)
+    n = con.execute("select count(*) from chunks").fetchone()[0]
+    assert st["embedded"] + st["reused"] == n and emb.calls == st["embedded"]
+    # rerun: nothing embedded
+    emb.calls = 0
+    st = S.index_files(con, [a, b], emb, log=lambda *_: None)
+    assert st["skipped"] == 2 and emb.calls == 0
+    # change one paragraph and input_hash: only the changed chunk is embedded
+    body2 = list(BODY)
+    body2[-2] = para(250, "zeta")
+    book(tmp_path, "a", body2, input_hash="h2")
+    st = S.index_files(con, [a], emb, log=lambda *_: None)
+    assert emb.calls == 1 and st["dropped"] == 1
+    assert con.execute("select count(*) from chunks").fetchone()[0] == n
+    assert con.execute("select count(*) from vec").fetchone()[0] == n
+    # same text, new input_hash: re-chunked, nothing embedded
+    emb.calls = 0
+    book(tmp_path, "a", body2, input_hash="h3")
+    S.index_files(con, [a], emb, log=lambda *_: None)
+    assert emb.calls == 0
+    # removed file: its chunks go
+    b.unlink()
+    dropped = S.prune(con, {S.rel(a)})
+    assert dropped > 0
+    assert con.execute("select count(*) from chunks where book_id = 'bb'").fetchone()[0] == 0
+    assert con.execute("select count(*) from vec").fetchone()[0] == \
+        con.execute("select count(*) from chunks").fetchone()[0]
+
+
+def test_model_mismatch_refused(tmp_path):
+    con = S.connect(tmp_path / "i.sqlite")
+    S.check_model(con, FakeEmb())
+    other = FakeEmb()
+    other.dtype = "fp16"
+    with pytest.raises(SystemExit):
+        S.check_model(con, other)
+
+
+def test_search_filters_lexical_and_hybrid(tmp_path):
+    con = S.connect(tmp_path / "i.sqlite")
+    emb = FakeEmb()
+    S.check_model(con, emb)
+    a = book(tmp_path, "a", ["<!-- p. 5 | pdf 7 -->", "Jesus calls the fishers of men by the sea, Mk 1:16.",
+                             "", para(320, "filler")])
+    b = book(tmp_path, "b", ["<!-- p. 8 | pdf 9 -->", "Gesù chiama i pescatori, Mc 1,16-20, ἐξουσία.",
+                             "", para(320, "riempi")], book_id="bb", lang="it", author=["Rossi, M."])
+    S.index_files(con, [a, b], emb, log=lambda *_: None)
+    flt = S.Filters()
+    sem = S.semantic(con, emb, "fishers of men by the sea", 5, flt)
+    assert sem and S.chunk_hits(con, sem[0][0])[0] == "ba"
+    assert all(S.chunk_hits(con, c)[0] == "bb" for c, _ in S.semantic(con, emb, "x", 5, S.Filters(lang="it")))
+    assert all(S.chunk_hits(con, c)[0] == "bb" for c, _ in S.semantic(con, emb, "x", 5, S.Filters(author="rossi")))
+    assert S.semantic(con, emb, "x", 5, S.Filters(lang="fr")) == []
+    # eval filters name the author as "Family, G.": matched on the family name
+    assert {S.chunk_hits(con, c)[0] for c, _ in S.semantic(con, emb, "x", 5, S.Filters(author="Rossi, Mario"))} == {"bb"}
+    # Bible reference in the query hits both languages via libsearch's regex
+    lex = S.lexical(con, "Mark 1:16", 5, flt, lib_root=Path("/"))
+    assert {S.chunk_hits(con, c)[0] for c, _ in lex} == {"ba", "bb"}
+    # Greek, accent-insensitive
+    lex = S.lexical(con, "εξουσια", 5, flt, lib_root=Path("/"))
+    assert [S.chunk_hits(con, c)[0] for c, _ in lex] == ["bb"]
+    hyb = S.rrf([lex, sem], 5)
+    assert hyb[0][0] in {c for c, _ in lex} | {c for c, _ in sem}
+    line = S.fmt_hit(con, sem[0][0], sem[0][1])
+    first = a.read_text().split(chr(10)).index("<!-- p. 5 | pdf 7 -->") + 2
+    assert f":{first} | p. 5 (pdf 7) | " in line
+
+
+def test_query_patterns():
+    labels = [l for l, _ in S.query_patterns('What does Marcus say about "new exodus" in Mk 1:2-3?')]
+    assert "new exodus" in labels and "Marcus" in labels
+    assert "What" not in labels and "about" not in labels
+    assert any("1:2" in l for l in labels)
+
+
+def test_rrf_and_scoring(tmp_path):
+    assert S.rrf([[(1, 9), (2, 8)], [(2, 1), (3, 1)]], 3)[0][0] == 2
+    con = S.connect(tmp_path / "i.sqlite")
+    emb = FakeEmb()
+    S.check_model(con, emb)
+    a = book(tmp_path, "a", BODY)
+    S.index_files(con, [a], emb, log=lambda *_: None)
+    ids = [c for (c,) in con.execute("select id from chunks order by line_start")]
+    q = {"expected": [{"book_id": "ba", "pdf_page": 5, "relevance": 2},
+                      {"book_id": "ba", "pdf_page": 3, "relevance": 1},
+                      {"book_id": "zz", "pdf_page": 1, "relevance": 2}]}
+    s = S.score_question(q, list(reversed(ids)), con, 10, {"ba"})
+    assert s["hit"] == 1 and s["recall"] == 1.0 and s["mrr"] == 1.0   # zz not indexed: ignored
+    s = S.score_question(q, ids[:1], con, 10, {"ba"})                   # first chunk: pdf 3 only
+    assert s["recall"] == pytest.approx(0.5 / 1.5) and s["mrr"] == 1.0
+    assert S.score_question({"expected": [{"book_id": "zz", "pdf_page": 1}]}, ids, con, 10, {"ba"}) is None
+
+
+def test_genre_filter_reads_front_matter(tmp_path):
+    con = S.connect(tmp_path / "i.sqlite")
+    emb = FakeEmb()
+    S.check_model(con, emb)
+    a = book(tmp_path, "a", ["<!-- p. 5 | pdf 7 -->", para(320, "alpha")], genre=["patristic", "homiletic"])
+    b = book(tmp_path, "b", ["<!-- p. 8 | pdf 9 -->", para(320, "beta")], book_id="bb", genre=["exegetical"])
+    S.index_files(con, [a, b], emb, log=lambda *_: None)
+    hits = S.semantic(con, emb, "x", 5, S.Filters(genre="Fathers", lib_root=Path("/")))
+    assert hits and {S.chunk_hits(con, c)[0] for c, _ in hits} == {"ba"}
+    assert S.semantic(con, emb, "x", 5, S.Filters(genre="background", lib_root=Path("/"))) == []
+
+
+# ---------------------------------------------------------------- P6.0f: rg terms and fusion
+
+def test_query_lang_and_foreign():
+    assert S.query_lang("Các nhà chú giải nói gì về Mc 4,26-29?") == "vi"
+    assert S.query_lang("Che cosa significa la parola nel testo?") == "it"
+    assert S.query_lang("What does the word mean in the text?") == "en"
+    assert S.foreign_query("Các nhà chú giải nói gì về Mc 4,26-29?", S.Filters())
+    assert S.foreign_query("Che cosa dice il commento?", S.Filters(lang="en"))
+    assert not S.foreign_query("What does the commentary say?", S.Filters(lang="en"))
+
+
+def test_query_terms_kinds_quotes_and_short_greek():
+    t = {x.label: x.kind for x in S.query_terms(
+        "Is it Smith's reading (Mk 4:12) where the 'little flock' is the ἵνα clause, as Weeden argued?")}
+    assert t["little flock"] == "phrase" and t["ἵνα"] == "greek" and t["Weeden"] == "name"
+    assert any(k == "ref" for k in t.values())
+    assert not any(l.startswith("s reading") for l in t)        # a possessive does not open a quote
+    assert "argued" not in t                                   # question wording is a stopword
+
+
+def common_index(tmp_path, monkeypatch):
+    con = S.connect(tmp_path / "i.sqlite")
+    emb = FakeEmb()
+    S.check_model(con, emb)
+    files = []
+    for i in range(12):                     # "widget" is in every book, "zorblax" in one
+        extra = " zorblax quibbleton" if i == 3 else ""
+        files.append(book(tmp_path, f"c{i}", ["<!-- p. 1 | pdf 1 -->",
+                                              f"The widget turns here{extra}.", "", para(320, f"w{i}x")],
+                          book_id=f"c{i}"))
+    S.index_files(con, files, emb, log=lambda *_: None)
+    monkeypatch.setattr(S, "DF_MIN", 0)
+    monkeypatch.setattr(S, "DF_MAX", 0.5)
+    S._SAMPLES.clear()
+    S._SPANS.clear()
+    return con, emb
+
+
+def test_df_drop_keeps_rare_words_and_rescores_with_common(tmp_path, monkeypatch):
+    con, _ = common_index(tmp_path, monkeypatch)
+    plan = S.lexical_plan(con, "Where does the widget turn into a zorblax?", S.Filters())
+    kinds = {t.label: t.kind for t in plan}
+    assert kinds == {"widget": "common", "turn": "common", "zorblax": "word"}
+    assert S.lexical_strength(plan) == "weak"
+    lex = S.lexical(con, "Where does the widget turn into a zorblax?", 5, S.Filters(), lib_root=Path("/"))
+    assert [S.chunk_hits(con, c)[0] for c, _ in lex] == ["c3"]   # only the rare word is searched
+    # a query of common words only searches nothing
+    assert S.lexical(con, "the widget", 5, S.Filters(), lib_root=Path("/")) == []
+    monkeypatch.setattr(S, "MAX_WORDS", 1)
+    plan = S.lexical_plan(con, "zorblax quibbleton", S.Filters())
+    assert [t.kind for t in plan].count("word") == 1 and [t.kind for t in plan].count("common") == 1
+
+
+def test_foreign_plan_keeps_refs_greek_and_latin_names(tmp_path, monkeypatch):
+    con, _ = common_index(tmp_path, monkeypatch)
+    plan = S.lexical_plan(con, "Giới chú giải nói gì về Mc 1,13 và chữ ἐπιούσιος theo Lane và Phê-rô?",
+                          S.Filters())
+    kinds = sorted(t.kind for t in plan)
+    labels = {t.label for t in plan}
+    assert kinds == ["greek", "name", "ref"] and "Lane" in labels
+
+
+def test_fuse_routes_by_strength_and_language():
+    lex = [(1, 9.0), (2, 8.0), (3, 7.0)]
+    sem = [(10, 0.9), (11, 0.8), (2, 0.7)]
+    assert S.fuse(lex, sem, 3, "strong", foreign=True) == sem           # Vietnamese: semantic only
+    assert S.fuse([], sem, 3, "none") == sem
+    strong = [c for c, _ in S.fuse(lex, sem, 4, "strong")]
+    weak = [c for c, _ in S.fuse(lex, sem, 4, "weak")]
+    assert strong[0] == 2                                               # in both lists
+    assert weak.index(10) < weak.index(1)                               # weak rg ranks below semantic
+    named = S.fuse(lex, sem, 4, "weak", named=[(50, 0.5)])
+    assert 50 in [c for c, _ in named]
+
+
+def test_named_paths_author_and_title(tmp_path, monkeypatch):
+    con = S.connect(tmp_path / "i.sqlite")
+    emb = FakeEmb()
+    S.check_model(con, emb)
+    a = book(tmp_path, "a", ["<!-- p. 1 | pdf 1 -->", para(320, "a")], author=["Quillfeather, J."],
+             title="Mark. A Commentary")
+    b = book(tmp_path, "b", ["<!-- p. 1 | pdf 1 -->", para(320, "b")], book_id="bb",
+             author=["Doe, J."], title="Vangelo di una notte. Commento")
+    S.index_files(con, [a, b], emb, log=lambda *_: None)
+    S._NAMES.clear()
+    flt = S.Filters(lib_root=Path("/"))
+    assert S.named_paths(con, "What does Quillfeather say about the storm?", flt) == [S.rel(a)]
+    assert S.named_paths(con, "Nel commentario «Vangelo di una notte», perché?", flt) == [S.rel(b)]
+    assert S.named_paths(con, "What does the doe say?", flt) == []        # family names are capitalised
+    hits = S.run_search(con, emb, "Quillfeather a1 a2", 3, flt, "hybrid")
+    assert hits and S.chunk_hits(con, hits[0][0])[0] == "ba"
+
+
+class FakeReranker:
+    """Scores a chunk by how often the query's first word is in it."""
+    def __init__(self):
+        self.calls = 0
+
+    def score(self, query, texts):
+        self.calls += 1
+        w = query.split()[0].lower()
+        return [t.lower().count(w) for t in texts]
+
+
+def test_rerank_blends_fused_and_reranker_ranks(tmp_path):
+    con = S.connect(tmp_path / "i.sqlite")
+    emb = FakeEmb()
+    S.check_model(con, emb)
+    files = [book(tmp_path, f"r{i}", ["<!-- p. 1 | pdf 1 -->", ("kappa " * (i * 3)) + para(320, f"r{i}x")],
+                  book_id=f"r{i}") for i in range(4)]
+    S.index_files(con, files, emb, log=lambda *_: None)
+    ids = [c for (c,) in con.execute("select id from chunks order by path")]   # r0 … r3
+    ranked = [(c, 1.0) for c in (ids[0], ids[3], ids[1], ids[2])]
+    out = S.rerank(con, FakeReranker(), "kappa", ranked, depth=4)
+    assert sorted(c for c, _ in out) == sorted(ids)
+    assert out[0][0] == ids[3]          # fused 2nd, reranker 1st beats fused 1st, reranker last
+    assert S.rerank(con, FakeReranker(), "kappa", ranked, depth=1) == ranked
+    rr = FakeReranker()
+    hits = S.run_search(con, emb, "kappa r3x1", 3, S.Filters(lib_root=Path("/")), "rerank", reranker=rr)
+    assert rr.calls == 1 and len(hits) == 3
+
+
+def hybrid_index(tmp_path):
+    con = S.connect(tmp_path / "i.sqlite")
+    emb = FakeEmb()
+    S.check_model(con, emb)
+    files = [book(tmp_path, f"h{i}", ["<!-- p. 1 | pdf 1 -->",
+                                      f"Mk 1:{16 + i} " + ("zorblax " * i) + para(320, f"h{i}x")],
+                  book_id=f"h{i}") for i in range(5)]
+    S.index_files(con, files, emb, log=lambda *_: None)
+    return con, emb
+
+
+def test_parallel_hybrid_same_ranking_and_stage_timing(tmp_path):
+    """P6.0h: rg in a thread gives the same ranking as the serial order; every stage is timed."""
+    con, emb = hybrid_index(tmp_path)
+    flt = S.Filters(lib_root=Path("/"))
+    for q in ("zorblax h3x1 Mk 1:18", "h2x4 h2x5", "the call of zorblax"):
+        tp, ts = {}, {}
+        par = S.run_search(con, emb, q, 4, flt, "hybrid", timing=tp, parallel=True)
+        ser = S.run_search(con, emb, q, 4, flt, "hybrid", timing=ts, parallel=False)
+        assert par == ser and par
+        for tm in (tp, ts):
+            assert {"plan", "encode", "knn", "fuse", "total"} <= set(tm)
+            assert ({"rg", "rg_score"} <= set(tm)) == ("zorblax" in q)
+            assert all(v >= 0 for v in tm.values())
+        assert ("rg_wait" in tp) == ("zorblax" in q) and "rg_wait" not in ts   # h2x4: no rg term
+    tm = {}
+    S.run_search(con, emb, "zorblax", 3, flt, "rg", timing=tm)
+    assert {"plan", "rg", "rg_score", "total"} <= set(tm) and "encode" not in tm
+    tm = {}
+    S.run_search(con, emb, "zorblax", 3, flt, "semantic", timing=tm)
+    assert {"encode", "knn", "total"} == set(tm)
+    tm = {}
+    S.run_search(con, emb, "zorblax h4x2", 3, flt, "rerank", reranker=FakeReranker(), timing=tm)
+    assert "rerank" in tm and tm["total"] >= tm["rerank"]
+
+
+def test_query_vector_cache(tmp_path, monkeypatch):
+    con, emb = hybrid_index(tmp_path)
+    flt = S.Filters(lib_root=Path("/"))
+    n0 = emb.calls
+    a = S.run_search(con, emb, "zorblax h1x1", 3, flt, "hybrid")
+    b = S.run_search(con, emb, "zorblax h1x1", 3, flt, "semantic")
+    S.run_search(con, emb, "zorblax h1x1", 3, flt, "rerank", reranker=FakeReranker())
+    assert emb.calls == n0 + 1 and a and b             # one encode for three searches
+    S.clear_query_cache(emb)
+    S.run_search(con, emb, "zorblax h1x1", 3, flt, "semantic")
+    assert emb.calls == n0 + 2
+    monkeypatch.setattr(S, "QCACHE_MAX", 2)
+    for q in ("q1", "q2", "q3"):
+        S.query_vector(emb, q)
+    assert list(emb._qcache) == ["q2", "q3"]            # least recently used goes first
+
+    class Slotted:                                      # takes no attributes: no cache, still works
+        __slots__ = ()
+        def encode(self, texts, batch=8):
+            return np.ones((len(texts), S.DIM), dtype=np.float32)
+    assert S.query_vector(Slotted(), "x").shape == (S.DIM,)
+
+
+def test_eval_reports_stages(tmp_path, capsys, monkeypatch):
+    con, emb = hybrid_index(tmp_path)
+    con.close()
+    qf = tmp_path / "q.jsonl"
+    qf.write_text(json.dumps({"id": "q1", "question": "zorblax Mk 1:19", "question_lang": "en",
+                              "kind": "verse", "expected": [{"book_id": "h3", "pdf_page": 1,
+                                                             "relevance": 2}]}) + "\n")
+    monkeypatch.setattr(S, "LazyEmbedder", lambda *a, **k: FakeEmb())
+    out = tmp_path / "e.json"
+    assert S.main(["eval", "--db", str(tmp_path / "i.sqlite"), "--questions", str(qf), "--repeat", "2",
+                   "--modes", "rg", "semantic", "hybrid", "--out", str(out), "--ranks"]) == 0
+    txt = capsys.readouterr().out
+    assert "per stage" in txt and "| hybrid |" in txt and "rg_wait" in txt
+    res = json.loads(out.read_text())
+    assert set(res["summary"]["hybrid"]["stages"]) >= {"encode", "knn", "rg", "total"}
+    assert len(res["questions"][0]["hybrid"]["s"]) == 2 and res["questions"][0]["hybrid"]["ranked"]
+
+
+def test_df_sample_independent_of_row_ids(monkeypatch):
+    """P6.1b: the df sample is chosen by text hash, so rows re-inserted with new ids (an
+    incremental reindex) keep the same sample (P6.0i: the id-spaced sample moved with max id)."""
+    import sqlite3
+    monkeypatch.setattr(S, "DF_SAMPLE", 20)
+    texts = [f"chunk number {i} " + ("common " if i % 3 else "rare ") * 5 for i in range(200)]
+
+    def db(ids):
+        con = sqlite3.connect(":memory:")
+        con.execute("create table chunks(id integer primary key, text text, hash text)")
+        con.executemany("insert into chunks values (?, ?, ?)",
+                        [(i, t, S.text_hash(t)) for i, t in zip(ids, texts)])
+        return con
+
+    S._SAMPLES.clear()
+    a = S.chunk_sample(db(range(1, 201)))
+    S._SAMPLES.clear()
+    b = S.chunk_sample(db([i * 7 + 10_000 if i % 2 else i for i in range(1, 201)]))
+    assert a["texts"] == b["texts"]
+    assert 5 <= len(a["texts"]) <= 60                       # about DF_SAMPLE of 200
+    assert S.hash_cut(10) == "g"                             # small index: every chunk
+    S._SAMPLES.clear()
+
+
+# ---------------------------------------------------------------- P6.3 FTS5 lexical leg
+
+def test_fts_fold_greek_hebrew_vietnamese():
+    assert S.fts_fold("ἐξουσίας") == "εξουσιασ"           # breathing, accent, final sigma
+    assert S.fts_fold("Ἰησοῦς") == "ιησουσ"
+    assert S.fts_fold("בְּרֵאשִׁית") == "בראשית"           # Hebrew points
+    assert S.fts_fold("Đức Giê-su") == "duc gie-su"
+    assert S.fts_fold("Gesù è") == "gesu e"
+
+
+def fts_index(tmp_path):
+    con = S.connect(tmp_path / "i.sqlite")
+    emb = FakeEmb()
+    S.check_model(con, emb)
+    a = book(tmp_path, "a", ["<!-- p. 5 | pdf 7 -->", "Jesus calls the fishers of men by the sea, Mk 1:16.",
+                             "", para(320, "filler")])
+    b = book(tmp_path, "b", ["<!-- p. 8 | pdf 9 -->", "Gesù chiama i pescatori, Mc 1,16-20, ἐξουσία.",
+                             "", para(320, "riempi")], book_id="bb", lang="it", author=["Rossi, M."])
+    S.index_files(con, [a, b], emb, log=lambda *_: None)
+    con.commit()
+    return con, emb, a, b
+
+
+def test_fts_build_lookup_filters_and_refs(tmp_path):
+    con, emb, a, b = fts_index(tmp_path)
+    db = tmp_path / "i.sqlite"
+    meta = S.build_fts(db, log=lambda *_: None)
+    assert Path(meta["out"]) == S.fts_path(db) and meta["chunks"] == con.execute("select count(*) from chunks").fetchone()[0]
+    with pytest.raises(SystemExit):
+        S.build_fts(db, db)                                      # never into the semantic index
+    flt = S.Filters()
+    # Greek folded both sides: unaccented query finds the accented text
+    got = S.run_search(con, None, "εξουσια", 5, flt, "bm25")
+    assert [S.chunk_hits(con, c)[0] for c, _ in got] == ["bb"]
+    # Italian accent folded: "Gesu" finds "Gesù"
+    assert [S.chunk_hits(con, c)[0] for c, _ in S.run_search(con, None, "Gesu pescatori", 5, flt, "bm25")] == ["bb"]
+    # the language filter narrows the files
+    assert S.run_search(con, None, "pescatori", 5, S.Filters(lang="en"), "bm25") == []
+    # a Bible reference still goes through rg: both languages
+    got = S.run_search(con, None, "Mark 1:16", 5, flt, "bm25")
+    assert {S.chunk_hits(con, c)[0] for c, _ in got} == {"ba", "bb"}
+    # hybrid with fts5: the right book first, and fts5 is the default (P6.3c)
+    assert S.LEX_DEFAULT == "fts5"
+    hyb = S.run_search(con, emb, "fishers of men", 5, flt, "hybrid", lex="fts5", parallel=False)
+    assert S.chunk_hits(con, hyb[0][0])[0] == "ba"
+    tm: dict = {}
+    S.run_search(con, emb, "fishers of men", 5, flt, "hybrid", timing=tm, parallel=True)
+    assert "bm25" in tm and "rg" not in tm
+    tm = {}
+    S.run_search(con, emb, "fishers of men", 5, flt, "hybrid", lex="rg", timing=tm, parallel=True)
+    assert "rg" in tm and "bm25" not in tm
+    with pytest.raises(ValueError):
+        S.run_search(con, emb, "x", 5, flt, "hybrid", lex="bm42")
+
+
+def test_fts_match_skips_refs_and_common():
+    T = S.Term
+    plan = [T("Mk 1:16", "x", "ref"), T("fishers of men", "x", "phrase"), T("Ἰησοῦς", "x", "greek"),
+            T("disciple", "x", "word"), T("which", "x", "common")]
+    q, strong = S.fts_match(plan)
+    assert q == '"fishers of men" OR "ιησουσ" OR "disciple"' and strong
+    assert S.fts_match([T("Mk 1:16", "x", "ref")]) == ("", False)
+    assert S.fts_match([T("disciple", "x", "word")])[1] is False
+
+
+def test_fts_missing_or_stale_is_refused(tmp_path):
+    con, emb, a, b = fts_index(tmp_path)
+    db = str(tmp_path / "i.sqlite")
+    with pytest.raises(S.FtsMissing):
+        S.fts_connect(db)
+    S.build_fts(db, log=lambda *_: None)
+    S.fts_connect(db).close()
+    c = book(tmp_path, "c", ["<!-- p. 1 | pdf 1 -->", para(320, "nuovo")], book_id="bc")
+    S.index_files(con, [c], emb, log=lambda *_: None)
+    con.commit()
+    with pytest.raises(S.FtsMissing, match="stale"):
+        S.fts_connect(db)
+
+
+@pytest.mark.parametrize("state", ["missing", "stale"])
+@pytest.mark.parametrize("parallel", [False, True])
+def test_fts_missing_or_stale_falls_back_to_rg(tmp_path, capsys, monkeypatch, state, parallel):
+    """P6.3c: the default fts5 side never fails; without a fresh table it warns and runs rg."""
+    monkeypatch.setattr(S, "_FTS_WARNED", set())
+    con, emb, a, b = fts_index(tmp_path)
+    flt = S.Filters()
+    want = S.run_search(con, emb, "fishers of men", 5, flt, "hybrid", lex="rg", parallel=parallel)
+    if state == "stale":
+        S.build_fts(tmp_path / "i.sqlite", log=lambda *_: None)
+        con.execute("delete from chunks where id = (select max(id) from chunks)")
+        con.commit()
+        want = S.run_search(con, emb, "fishers of men", 5, flt, "hybrid", lex="rg", parallel=parallel)
+    tm: dict = {}
+    got = S.run_search(con, emb, "fishers of men", 5, flt, "hybrid", timing=tm, parallel=parallel)
+    assert got == want and "rg" in tm and "bm25" not in tm
+    err = capsys.readouterr().err
+    assert "falling back to rg" in err and (state in err or "no FTS table" in err)
+    # warned once, not on every query
+    S.run_search(con, emb, "fishers of men", 5, flt, "hybrid", parallel=parallel)
+    assert "falling back" not in capsys.readouterr().err
+    # rerank and bm25 modes fall back too; bm25 answers like rg mode
+    assert S.run_search(con, None, "pescatori", 5, flt, "bm25") == S.run_search(con, None, "pescatori", 5, flt, "rg")

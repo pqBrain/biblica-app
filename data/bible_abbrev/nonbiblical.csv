@@ -1,0 +1,238 @@
+token,count,what
+Ant,,Josephus Antiquities
+Bell,,Josephus Jewish War
+War,,Josephus Jewish War
+Vita,,Josephus Life
+Jub,,Jubilees
+Did,,Didache
+Didache,,Didache
+Didaché,,Didache
+Didachè,,Didache
+Barn,,Epistle of Barnabas
+Herm,,Shepherd of Hermas
+Ign,,Ignatius
+Hen,,1 Enoch
+Enoch,,1 Enoch
+1En,,1 Enoch
+1Enoch,,1 Enoch
+1Hen,,1 Enoch
+PsSal,,Psalms of Solomon
+Sol,,Psalms of Solomon
+Od,,Homer Odyssey
+Aen,,Virgil Aeneid
+Sanh,,Mishnah Sanhedrin
+Ber,,Berakot
+Abot,,Pirqe Abot
+Shab,,Shabbat
+MekhY,,Mekhilta
+Mek,,Mekhilta
+Philo,,Philo
+Spec,,Philo De specialibus legibus
+Hist,,Eusebius History / Tacitus
+Dial,,Justin Dialogue
+Apol,,Justin Apology
+Haer,,Irenaeus Against Heresies
+Strom,,Clement Stromata
+TDNT,,Theological Dictionary of the NT
+ThWNT,,Theologisches Wörterbuch
+BDAG,,lexicon
+Bill,,Strack-Billerbeck
+Str-B,,Strack-Billerbeck
+PG,,Patrologia Graeca
+PL,,Patrologia Latina
+GCS,,Griechische christliche Schriftsteller
+CD,,Damascus Document
+1QS,,Community Rule
+1QM,,War Scroll
+1QH,,Hodayot
+1QSa,,Rule of the Congregation
+4QFlor,,Florilegium
+11QMelch,,Melchizedek
+JosAs,,Joseph and Aseneth
+TestLevi,,Testament of Levi
+Omelia,,Origen homily (it)
+Hom,,homily
+Diss,63,Epictetus Dissertationes (de)
+Alex,43,Plutarch Alexander (also Alexander Romance) (de)
+Petron,35,Petronius Satyrica (de)
+Juv,32,Juvenal Satires (de)
+Mem,27,Xenophon Memorabilia (de)
+Diog,25,Diogenes Laertius (de)
+Tyr,24,Maximus of Tyre (Max Tyr) (de)
+Vit,23,Vita (Philo Vit Mos; Philostratus Vit Ap) (de)
+4Mac,23,4 Maccabees (not in the 73-book canon) (de)
+Cyrop,21,Xenophon Cyropaedia (de)
+Werke,153,edition title in translation citations (Cohn u.a. Werke II S (de)
+Reden,61,edition title (translation of orations); volume and page fol (de)
+Komödien,58,edition title (Aristophanes/Plautus translations); volume an (de)
+Geschichte,56,edition title (historians in translation); volume and page f (de)
+Schriften,42,edition title; volume and page follow (de)
+Ilias,38,Homer Iliad (German translation title) (de)
+Annalen,33,Tacitus Annals (German translation title) (de)
+Kurzbiographien,32,edition title (Nepos); volume and page follow (de)
+Metamorphosen,29,Ovid / Apuleius Metamorphoses (German translation title) (de)
+Traumbuch,28,Artemidorus Oneirocritica (German translation title) (de)
+Tragödien,28,edition title (Seneca/Euripides translations) (de)
+Kyrupädie,26,Xenophon Cyropaedia (German translation title) (de)
+Historien,26,Tacitus / Herodotus Histories (German translation title) (de)
+Briefe,25,edition title (letters in translation); volume and page foll (de)
+Pythagoras,22,Iamblichus / Porphyry Vita Pythagorae (de)
+Odyssee,21,Homer Odyssey (German translation title) (de)
+4Esd,87,4 Esdras (4 Ezra) apocalypse; printed 4 Esd: must not become (es)
+2Bar,74,2 Baruch (Syriac Apocalypse); printed 2 Bar: must not become (es)
+ComMc,74,author's own Commentary on Mark (cross-reference to his comm (es)
+ComMe,3,OCR of ComMc (author's Commentary on Mark); with ComMc (es)
+SalSl,46,Psalms of Solomon (Salmos de Salomón); count includes OCR Sa (es)
+SalSI,8,OCR of SalSl (Psalms of Solomon) (es)
+Disc.,39,Dio Chrysostom / Epictetus Discourses (es)
+ABD,39,Anchor Bible Dictionary (volume and page) (es)
+Apolonio,30,Philostratus Life of Apollonius (es)
+Sát.,22,Juvenal / Horace Satires (es)
+rom.,21,Dionysius Ant. rom. / Dio Cassius Hist. rom. (es)
+Anl.,25,Tacitus Annals (OCR of Ann.); count includes Ani. (es)
+Ani.,7,OCR of Tacitus Ann. (Annals) (es)
+1Henoc,11,1 Enoch (Spanish Henoc); count includes IHenoc (es)
+2Hen,11,2 Enoch (Slavonic) (es)
+mss.,228,manuscripts siglum before manuscript numbers (mss. 13. 69. 1 (fr)
+min.,72,minuscule manuscript siglum (min. 69. 983) (fr)
+JBL,22,Journal of Biblical Literature volume and page (fr)
+minuscules,21,minuscule manuscripts followed by manuscript numbers (fr)
+cit.,386,"op. cit. (modern work: volume, page) (it)"
+aeth.,226,1 Enoch (Ethiopic): Hen. aeth. (it)
+Billerbeck,149,Strack-Billerbeck (it)
+Calvino,132,"Calvin commentary (volume, page) (it)"
+SC,117,Sources Chrétiennes (it)
+syr.,108,2 Baruch (Syriac): Bar. syr. (it)
+ant.,107,Josephus Antiquities (it)
+Antig.,102,"Josephus Antiquities (Italian, OCR of Antiq.) (it)"
+CSEL,101,Corpus Scriptorum Ecclesiasticorum Latinorum (it)
+omelia,100,homily (Italian) (it)
+ThWb,100,Theologisches Wörterbuch zum NT (it)
+bell.,98,Josephus Jewish War (it)
+History,98,"Schürer / Bultmann History (modern work, page) (it)"
+Gnilka,97,"Gnilka commentary (volume, page) (it)"
+Bellum,86,Josephus Bellum Judaicum (it)
+Iub.,86,Jubilees (it)
+4Esdr.,79,4 Ezra (it)
+Epist.,79,Pliny / Cyprian letters (it)
+ΟΜ.,77,Om. (omelia) read as Greek capitals; homily number (it)
+Allison,74,"Davies-Allison commentary (volume, page) (it)"
+4Esdra,73,4 Ezra (it)
+eccl.,66,Hist. eccl. (Eusebius) (it)
+giudaiche,63,Josephus Antichità giudaiche (it)
+Sermone,63,Augustine sermon (Italian) (it)
+Cyr.,60,Xenophon Cyropaedia (it)
+Discorsi,59,Augustine / Dio Chrysostom / Epictetus discourses (Italian) (it)
+giud.,58,Josephus Ant. giud. / Guerra giud. (it)
+Sermoni,54,Chrysologus / Leo sermons (Italian) (it)
+Guerra,53,Josephus Guerra giudaica (it)
+Leg.,53,Philo Spec. Leg. / Leg. all. (it)
+Salomone,52,Psalms / Odes / Testament of Solomon (it)
+Serm.,51,Augustine / Leo sermon (it)
+Pesch,51,"Pesch commentary (volume, page) (it)"
+Evang.,50,Gregory In Evang. / Augustine De cons. evang. (it)
+Cels.,49,Origen Contra Celsum (it)
+Il.,47,Homer Iliad (it)
+slav.,47,2 Enoch (Slavonic): Hen. slav. (it)
+Anab.,47,Xenophon Anabasis (it)
+Schneemelcher,46,Hennecke-Schneemelcher NT Apocrypha (it)
+Sib.,45,Sibylline Oracles (it)
+TWNT,41,Theologisches Wörterbuch zum NT (it)
+Giub.,40,Jubilees (Italian) (it)
+Salom.,39,Psalms of Solomon (Ps. Salom.) (it)
+Inst.,38,Calvin Institutio / Quintilian (it)
+Ann.,37,Tacitus Annales (it)
+1QpHab,36,Qumran Habakkuk Pesher (it)
+Mist.,35,"Hist. read as Mist. (Herodotus, Thucydides) (it)"
+Giubilei,33,Jubilees (Italian) (it)
+Laert.,31,Diogenes Laertius (it)
+Abr.,30,Apocalypse of Abraham / Philo De Abrahamo (it)
+Ned.,30,Nedarim tractate (it)
+Hell.,30,Xenophon Hellenica (it)
+1Clem.,29,1 Clement (it)
+hist.,28,Hist. eccl. (Eusebius) (it)
+Orat.,28,Gregory Nazianzen Orationes / Quintilian Inst. orat. (it)
+GLNT,27,Grande Lessico del NT (it)
+OTP,27,Old Testament Pseudepigrapha (Charlesworth) (it)
+WUNT,26,WUNT series (it)
+haer.,25,Irenaeus / Epiphanius haereses (it)
+Onom.,25,Eusebius / Pollux Onomasticon (it)
+Dig.,25,Justinian Digest (it)
+Historiae,24,Tacitus Historiae (it)
+1.Enoch,23,1 Enoch (it)
+TWAT,23,Theologisches Wörterbuch zum AT (it)
+Aboth,22,Mishnah Pirqe Abot (it)
+WA,22,Luther Weimarer Ausgabe (it)
+4Mach.,19,4 Maccabees (not in the 73-book canon) (la)
+3Mach.,11,3 Maccabees (not in the 73-book canon) (la)
+Antiquities,428,"Josephus, Jewish Antiquities (en)"
+Rab,2251,"Midrash Rabbah (Gen. Rab., Lev. Rab.) (en)"
+Rabbah,118,Midrash Rabbah (en)
+Wars,145,"Josephus, Jewish War (en)"
+JW,346,"Josephus, Jewish War (en)"
+Apion,325,"Josephus, Against Apion (en)"
+Josephus,102,Josephus (en)
+2Enoch,245,2 Enoch (en)
+2En,213,2 Enoch (en)
+11QTemple,142,Qumran Temple Scroll (en)
+1QapGen,102,Qumran Genesis Apocryphon (en)
+Jubilees,175,Jubilees (en)
+2Clem,153,2 Clement (en)
+Heresies,96,"Irenaeus, Against Heresies (en)"
+Paed,75,"Clement of Alexandria, Paedagogus (en)"
+Origenes,181,GCS Origenes edition (en)
+Chrysostom,421,"John Chrysostom, Homilies (en)"
+Thom,85,Gospel of Thomas (en)
+Avot,104,Mishnah Avot (en)
+Sanhedrin,239,Mishnah/Talmud Sanhedrin (en)
+Yoma,267,Mishnah/Talmud Yoma (en)
+Ketub,218,Mishnah/Talmud Ketubbot (en)
+Qam,191,Bava Qamma (en)
+Sota,177,Mishnah/Talmud Sotah (en)
+Sotah,152,Mishnah/Talmud Sotah (en)
+Soṭah,66,Mishnah/Talmud Sotah (en)
+Pesah,185,Mishnah/Talmud Pesahim (en)
+Zeb,152,Mishnah/Talmud Zebahim (en)
+Git,149,Mishnah/Talmud Gittin (en)
+Sabb,147,Mishnah/Talmud Shabbat (en)
+Qidd,141,Mishnah/Talmud Qiddushin (en)
+Yebam,107,Mishnah/Talmud Yebamot (en)
+Kelim,84,Mishnah Kelim (en)
+Yad,81,Mishnah Yadayim (en)
+Meg,75,Mishnah/Talmud Megillah (en)
+Mak,76,Mishnah/Talmud Makkot (en)
+Zar,79,Avodah Zarah (en)
+Nid,82,Mishnah/Talmud Niddah (en)
+Pisha,102,"Mekilta, tractate Pisha (en)"
+Asen,225,Joseph and Aseneth (en)
+LAB,185,"Pseudo-Philo, Biblical Antiquities (en)"
+Laws,137,Philo Special Laws / Plato Laws (en)
+Oracles,67,Sibylline Oracles (en)
+2Esdr,188,2 Esdras = 4 Ezra (NRSV); LXX 2 Esdras = Ezra-Neh: ambiguous (en)
+Laertius,105,Diogenes Laertius (en)
+Metam,257,"Ovid / Apuleius, Metamorphoses (en)"
+Livy,194,"Livy, History of Rome (en)"
+Annals,109,"Tacitus, Annals (en)"
+Paus,96,Pausanias (en)
+Herodotus,96,Herodotus (en)
+Apollonius,86,Apollonius of Rhodes / Philostratus Life of Apollonius (en)
+PGM,124,Greek Magical Papyri (en)
+LN,556,Louw-Nida lexicon (domain number) (en)
+EDNT,129,Exegetical Dictionary of the NT (vol:page) (en)
+NIDNTT,124,New International Dictionary of NT Theology (vol:page) (en)
+ANRW,92,Aufstieg und Niedergang der roemischen Welt (vol:page) (en)
+ANF,300,Ante-Nicene Fathers (vol:page) (en)
+FC,314,Fathers of the Church series (en)
+LCL,230,Loeb Classical Library (en)
+LW,146,Luther's Works (vol:page) (en)
+NTA,180,New Testament Apocrypha (en)
+NTApoc,130,New Testament Apocrypha (Schneemelcher) (en)
+MHT,79,Moulton-Howard-Turner Grammar (en)
+NTS,148,New Testament Studies (vol) (en)
+CBQ,86,Catholic Biblical Quarterly (vol) (en)
+Luz,539,modern commentary (vol:page) (en)
+Calvin,476,"Calvin, Harmony of the Gospels (en)"
+Bengel,308,"Bengel, Gnomon (en)"
+Barclay,169,modern commentary (vol:page) (en)
+Schnackenburg,165,modern commentary (vol:page) (en)
+Hagner,142,modern commentary (vol:page) (en)

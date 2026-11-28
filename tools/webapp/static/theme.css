@@ -1,0 +1,45 @@
+/* Dark theme (P8.3i), only when chosen (theme.js sets <html data-theme="dark">); light stays the
+   default. Tokens first, then the few rules of app.css, layout.css and chat.css that use fixed
+   light colours. PDF page images stay on white paper. Text contrast: ink 13.9:1, mute 6.0:1,
+   accent links 7.4:1 on --bg; white on --acc-solid 5.9:1. */
+:root[data-theme="dark"] {
+  --bg: #16181C; --panel: #1E2126; --side: #1A1D21; --ink: #E7E9ED; --ink2: #C9CDD4;
+  --mute: #9CA3AF; --line: #343941; --line2: #2A2E35; --acc: #93B1EE; --acc-ink: #BCD0F7;
+  --acc-bg: #263553; --acc-bg2: #1C2433; --acc-solid: #3B62B5; --mark: #5E4C0F; --warn: #F0BD6E; --warn-bg: #3A2D12;
+  --ok: #8FD4A7; --ok-bg: #173324; --err: #F2948A; --chip: #2A2E35;
+  --g-exeg: #BCD0F7; --g-exeg-bg: #233150; --g-pat: #F0C48A; --g-pat-bg: #3A2A16;
+  --g-hand: #D2BDF2; --g-hand-bg: #31254A; --g-oth: #C9CDD4; --g-oth-bg: #2A2E35;
+  color-scheme: dark;
+}
+:root[data-theme="dark"] .side a:hover, :root[data-theme="dark"] .side-tg:hover { background: #2A2E35 }
+:root[data-theme="dark"] .btn:hover { border-color: #4A505A }
+:root[data-theme="dark"] .btn.primary, :root[data-theme="dark"] .seg button[aria-pressed="true"],
+:root[data-theme="dark"] .badge, :root[data-theme="dark"] .dock-fab, :root[data-theme="dark"] .cite-chip.on,
+:root[data-theme="dark"] .shell.side-mini .brand-b { background: var(--acc-solid); border-color: var(--acc-solid); color: #fff }
+:root[data-theme="dark"] .btn.primary:hover { background: #2F539F }
+:root[data-theme="dark"] .btn.danger { background: #A8392D; border-color: #A8392D; color: #fff }
+:root[data-theme="dark"] .btn[aria-pressed="true"] { border-color: #40598F }
+:root[data-theme="dark"] .ws-rd { background: #111316 }
+:root[data-theme="dark"] .ws-res .hit:hover { border-color: #46587C }
+:root[data-theme="dark"] .rd-empty svg { color: #4C525C }
+:root[data-theme="dark"] .report, :root[data-theme="dark"] .raside .report { border-color: #5C312B }
+:root[data-theme="dark"] .chip.weak { background: #3A2E10; color: #F1CB78 }
+:root[data-theme="dark"] .text .scripture_quote, :root[data-theme="dark"] .text .quote { border-left-color: #4A505A }
+:root[data-theme="dark"] .st-sum.ok { border-color: #2F6B45 } :root[data-theme="dark"] .st-sum.warn { border-color: #7A5A22 }
+:root[data-theme="dark"] #toast { background: #E7E9ED; color: #16181C }
+:root[data-theme="dark"] .cite-chip:hover { background: #31446B; color: var(--acc-ink) }
+:root[data-theme="dark"] .pg-n { background: rgba(30,33,38,.85) }
+:root[data-theme="dark"] .pdfwrap, :root[data-theme="dark"] .pg { border-color: #2A2E35 }
+:root[data-theme="dark"] .dot { background: #5A616C }
+
+/* the theme button in the sidebar (next to VI / EN) */
+.side-theme { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; margin: 2px 12px; height: 28px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink2); font-size: 12px }
+.side-theme:hover { border-color: var(--mute); color: var(--ink) }
+.side-theme svg { width: 15px; height: 15px; flex: 0 0 15px }
+.shell.side-mini .side-theme { align-self: center; margin: 4px 0; padding: 0 7px }
+.shell.side-mini .side-theme .nl { display: none }
+@media (max-width: 640px) {
+  .side-theme, .shell.side-mini .side-theme { flex: 0 0 auto; order: 1; margin: 0 6px 0 0; padding: 0 8px }
+  .side-theme .nl { display: none }
+}

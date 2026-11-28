@@ -1,0 +1,20 @@
+{
+  "//": "Dev only (P8.3j): type-check the front end's JSDoc with `npx -p typescript tsc -p tools/webapp`. Nothing is built; the browser loads static/*.js as they are.",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": false,
+    "noImplicitThis": true,
+    "noUnusedLocals": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": ["static/**/*.js", "static/types.d.ts"],
+  "exclude": ["static/theme.js"]
+}

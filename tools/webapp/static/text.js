@@ -1,0 +1,108 @@
+/* ---------- text helpers ---------- */
+import { esc, toast } from './dom.js';
+import { tr } from './i18n.js';
+
+export const COMB = /[̀-ͯ͂̓̈́᷀ͅ-᷿]/g;
+export function foldChar(c) { return c.normalize('NFD').replace(COMB, '').toLowerCase(); }
+export function fold(s) { return [...String(s)].map(foldChar).join(''); }
+export const STOP = new Set('the and for that with from this which what are was were has have not but his her its their they them into della delle degli dello nella nelle sono come anche alla alle per non che una uno del dei les des une dans pour qui que est sur par avec las los del por con una que gì nói về của và những các trong một được cho'.split(' '));
+export function terms(q) {
+  return [...new Set(fold(q).split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3 && !STOP.has(w) && !/^\d+$/.test(w)))];
+}
+/* highlight query terms in text, accent-insensitive, keeping the original characters */
+export function highlight(text, q) {
+  const src = [...String(text ?? '')];
+  const ts = terms(q || '');
+  if (!ts.length) return esc(src.join(''));
+  let f = '', map = [];
+  src.forEach((c, i) => { const x = foldChar(c); for (const _ of x) map.push(i); f += x; });
+  const on = new Array(src.length).fill(false);
+  for (const t of ts) {
+    let i = 0;
+    while ((i = f.indexOf(t, i)) >= 0) {
+      const pre = i > 0 ? f[i - 1] : ' ';
+      if (!/[\p{L}\p{N}]/u.test(pre)) for (let j = i; j < i + t.length; j++) on[map[j]] = true;
+      i += t.length;
+    }
+  }
+  let out = '', open = false;
+  src.forEach((c, i) => {
+    if (on[i] && !open) { out += '<mark>'; open = true; }
+    if (!on[i] && open) { out += '</mark>'; open = false; }
+    out += esc(c);
+  });
+  return open ? out + '</mark>' : out;
+}
+export function words(s) { return fold(s).split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 2); }
+/* set cosine between a block's words and the wanted words: long and short blocks compete fairly */
+export function overlap(a, setB) { const A = new Set(a); if (!A.size || !setB.size) return 0; let n = 0; for (const w of A) if (setB.has(w)) n++; return n / Math.sqrt(A.size * setB.size); }
+
+export const BOOKNAME = { Matt: 'Matt', Mark: 'Mark', Luke: 'Luke', John: 'John', Acts: 'Acts', Rom: 'Rom', Gen: 'Gen', Exod: 'Exod', Lev: 'Lev', Num: 'Num', Deut: 'Deut', Isa: 'Isa', Jer: 'Jer', Ezek: 'Ezek', Dan: 'Dan', Ps: 'Ps', Joel: 'Joel', Zech: 'Zech', Mal: 'Mal', Hos: 'Hos', Mic: 'Mic' };
+export function bk(b) { return BOOKNAME[b] || b.replace(/^(\d)/, '$1 '); }
+/* a reference as the MCP gives it: OSIS (Mark.4.26) or already a label (Mark 4:26-29) */
+export function refLabel(o) { return /^[1-4]?[A-Z][A-Za-z]+\.\d/.test(o) && !/\s/.test(o) ? osisLabel(o) : String(o).replace('-', '–'); }
+/* Mark.4.26-Mark.4.29 -> Mark 4:26–29 */
+export function osisLabel(o) {
+  if (!o) return '';
+  const [a, z] = o.split('-');
+  const p = x => { const [b, c, v] = x.split('.'); return { b, c, v }; };
+  const A = p(a);
+  let s = `${bk(A.b)} ${A.c}${A.v ? ':' + A.v : ''}`;
+  if (z) {
+    const Z = p(z);
+    if (Z.b !== A.b) s += `–${bk(Z.b)} ${Z.c}${Z.v ? ':' + Z.v : ''}`;
+    else if (Z.c !== A.c) s += `–${Z.c}${Z.v ? ':' + Z.v : ''}`;
+    else if (Z.v) s += `–${Z.v}`;
+  }
+  return s;
+}
+export const LANG = { en: 'English', it: 'Italiano', fr: 'Français', es: 'Español', de: 'Deutsch', vi: 'Tiếng Việt', la: 'Latin', grc: 'Greek', hbo: 'Hebrew' };
+export const MODE = { auto: 'Auto', hybrid: 'Hybrid (words + meaning)', rg: 'Exact words', semantic: 'Meaning only', rerank: 'Hybrid + reranker (slower)' };
+export const KIND = { body: 'commentary', footnote: 'footnote', scripture: 'quoted scripture', heading: 'heading', back: 'bibliography / index' };
+export function genreClass(g) { return g.startsWith('patristic') ? 'g-patristic' : g.startsWith('translator') ? 'g-translator' : g === 'exegetical' ? 'g-exegetical' : ''; }
+export function genreChips(gs) { return (gs || []).filter(g => g !== 'bible text').map(g => `<span class="chip ${genreClass(g)}">${esc(tr(g))}</span>`).join(''); }
+export function pageLabel(printed, pdf) {
+  return printed ? `${tr('p.')} ${esc(printed)} · pdf ${esc(pdf)}` : `<span style="color:var(--warn);font-weight:600">pdf ${esc(pdf)} · ${tr('no printed page')}</span>`;
+}
+export function readHref(book, pdf, hl, line) {
+  const p = new URLSearchParams({ book });
+  if (pdf) p.set('pdf', pdf); else if (line) p.set('line', line);
+  if (hl) p.set('hl', hl.slice(0, 300));
+  return '#/read?' + p;
+}
+/* *italic* in citation strings (cite.py writes markdown) */
+export function mdInline(s) { return esc(s).replace(/\*([^*]+)\*/g, '<i>$1</i>'); }
+export function plainCite(s) { return String(s || '').replace(/\*([^*]+)\*/g, '$1'); }
+
+export async function copyRich(md) {
+  const html = mdInline(md), text = plainCite(md);
+  try {
+    if (window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]);
+    } else await navigator.clipboard.writeText(text);
+    toast(tr('Citation copied'));
+  } catch {
+    const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove(); toast(tr('Citation copied'));
+  }
+}
+
+export function osisSpan(o) {
+  const [a, z] = o.split('-');
+  const k = (x, end) => { const [b, c, v] = x.split('.'); return [b, (+c) * 1000 + (v ? +v : end ? 999 : 0)]; };
+  const A = k(a, false), Z = z ? k(z, true) : k(a, true);
+  return [A[0], A[1], Z[0] === A[0] ? Z[1] : A[1] + 999];
+}
+export function osisOverlap(x, y) { const a = osisSpan(x), b = osisSpan(y); return a[0] === b[0] && a[1] <= b[2] && b[1] <= a[2]; }
+
+export function cleanSnippet(s) {
+  return String(s || '').replace(/<!--.*?-->/g, ' ').replace(/(^|\s)#{1,6}\s+/g, '$1').replace(/\[\^p\d+-([^\]]+)\]/g, '[$1]').replace(/\s{2,}/g, ' ').trim();
+}
+
+export function mb(n) { return (n / 1e6).toFixed(1) + ' MB'; }
+
+export function cleanWord(s) { return String(s).replace(/[.,·;:···;׃־⸀-⸅()\[\]⟦⟧"“”'’]/g, '').trim(); }
+export function lemmaNote(h) {
+  const m = h.lemma_match || [];
+  return m.length ? `<div class="lemma-m small">${tr('matched {f} as lemma of {l}', { f: m.map(x => `<span class="serif">${esc(x.form)}</span>`).join(', '), l: `<span class="serif">${esc(m[0].lemma)}</span>` })}</div>` : '';
+}

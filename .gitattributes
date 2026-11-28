@@ -1,0 +1,11 @@
+# P8.5a: the same bytes on every OS (a Windows checkout must not turn LF into CRLF: test
+# fixtures, data tables and scripts compare line by line)
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.sqlite binary
+*.lock text eol=lf
+# CSV tables are kept byte for byte (a few carry CRLF from their tools)
+*.csv -text

@@ -1,0 +1,505 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pytest>=8"]
+# ///
+"""Tests for tools/webapp/server.py (P8.3a). No model is loaded: the MCP functions the server
+calls are replaced by fakes, and the library points at an empty folder.
+
+Run: uv run --with pytest pytest tools/webapp/test_server.py
+"""
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import server as W  # noqa: E402
+
+
+class FakeRender:
+    class _Pool:
+        def submit(self, fn, *a):
+            class F:
+                def result(self_inner):
+                    return fn(*a)
+            return F()
+
+    def pool(self):
+        return self._Pool()
+
+
+@pytest.fixture
+def fakes(monkeypatch, tmp_path):
+    """A preload that takes 1 s and records whether a search ran while it was loading."""
+    monkeypatch.setenv("BIBLICA_LIBRARY", str(tmp_path))
+    W.M.reset()
+    state = {"loading": False, "overlap": 0, "searches": 0}
+    gate = threading.Event()
+
+    def preload():
+        state["loading"] = True
+        gate.wait(5)                       # the test decides when loading ends
+        state["loading"] = False
+
+    def tool_search(query, mode="hybrid", k=10, ref=None, **kw):
+        if state["loading"]:
+            state["overlap"] += 1          # the RecursionError bug: a search during the load
+        state["searches"] += 1
+        return {"mode": mode, "hits": [], "elapsed_s": 0.0}
+
+    monkeypatch.setattr(W.M, "preload", preload)
+    monkeypatch.setattr(W.M, "tool_search", tool_search)
+    monkeypatch.setattr(W, "RENDER", FakeRender())
+    monkeypatch.setattr(W, "LOADING_WAIT_S", 0.2)
+    yield state, gate
+    gate.set()
+    W.M.reset()
+
+
+def serve(app, token=None):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), W.make_handler(app, token))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def get(url, headers=None):
+    req = urllib.request.Request(url, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, dict(r.headers), json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        body = e.read()
+        return e.code, dict(e.headers), (json.loads(body) if body.startswith(b"{") else body)
+
+
+def test_search_during_preload_is_503_then_works(fakes):
+    state, gate = fakes
+    app = W.App(preload=True)
+    srv, base = serve(app)
+    try:
+        # sent right at startup, while the models load: a clean 503, not a crash
+        code, hdr, body = get(base + "/api/search?q=regno+di+Dio")
+        assert code == 503
+        assert body["status"] == "loading" and hdr.get("Retry-After") == "2"
+        assert state["overlap"] == 0
+        assert get(base + "/api/status")[2]["models_ready"] is False
+        gate.set()                                      # loading ends
+        assert app.ready.wait(5)
+        code, _, body = get(base + "/api/search?q=regno+di+Dio")
+        assert code == 200 and body["n"] == 0
+        assert state["overlap"] == 0                    # no search ever ran during the load
+    finally:
+        srv.shutdown()
+
+
+def test_search_waits_for_a_short_load(fakes, monkeypatch):
+    """A load that ends within LOADING_WAIT_S is waited for: the search answers 200."""
+    state, gate = fakes
+    monkeypatch.setattr(W, "LOADING_WAIT_S", 3)
+    app = W.App(preload=True)
+    srv, base = serve(app)
+    try:
+        threading.Timer(0.3, gate.set).start()
+        code, _, _ = get(base + "/api/search?q=messianic+secret")
+        assert code == 200 and state["overlap"] == 0
+    finally:
+        srv.shutdown()
+
+
+def test_concurrent_searches_at_startup_never_overlap_the_load(fakes):
+    state, gate = fakes
+    app = W.App(preload=True)
+    srv, base = serve(app)
+    try:
+        codes = []
+        ts = [threading.Thread(target=lambda: codes.append(get(base + "/api/search?q=x")[0])) for _ in range(6)]
+        for t in ts:
+            t.start()
+        time.sleep(0.05)
+        gate.set()
+        for t in ts:
+            t.join()
+        assert set(codes) <= {200, 503} and state["overlap"] == 0
+    finally:
+        srv.shutdown()
+
+
+def test_access_rules(fakes):
+    state, gate = fakes
+    gate.set()
+    app = W.App(preload=False)
+    srv, base = serve(app, token="t0ken")
+    try:
+        assert get(base + "/api/status")[0] == 401
+        assert get(base + "/api/status", {"X-Biblica-Token": "t0ken"})[0] == 200
+        assert get(base + "/api/status", {"X-Biblica-Token": "t0ken", "Host": "evil.example"})[0] == 403
+    finally:
+        srv.shutdown()
+    assert W.loopback("127.0.0.1") and W.loopback("::1") and W.loopback("localhost")
+    assert not W.loopback("0.0.0.0") and not W.loopback("192.168.1.5")
+    assert W.main(["--host", "0.0.0.0"]) == 2
+
+
+# ---------------------------------------------------------------- page-less books, lowercase refs
+
+def _front(**kw) -> str:
+    return "---\n" + "".join(f"{k}: {json.dumps(v, ensure_ascii=False)}\n" for k, v in kw.items()) + "---\n\n"
+
+
+@pytest.fixture
+def lib(monkeypatch, tmp_path):
+    """A library with one paged book (PDF markers) and one DOCX translation without markers."""
+    d = tmp_path / "Commentari - Marco"
+    d.mkdir()
+    (d / "Rossi, A., Marco (2001).pdf.md").write_text(
+        _front(book_id="aaaa00000001", author=["Rossi, A."], title="Marco", year="2001", lang="it",
+               gospel=["Mark"], source="Commentari - Marco/Rossi, A., Marco (2001).pdf")
+        + "<!-- p. 10 | pdf 12 -->\nIl seme cresce da sé (Mc 4,28).\n\n<!-- p. 11 | pdf 13 -->\nAltro testo.\n",
+        encoding="utf-8")
+    body = "\n\n".join(f"Đoạn {i}: Chúa Giê-su nói về hạt giống (Mc 4,{i % 30 + 1})." for i in range(1, 200))
+    (d / "Nguyen, B., Mark (2022) VIET.docx.md").write_text(
+        _front(book_id="bbbb00000002", author=["Nguyen, B."], title="Mark", year="2022", lang="vi",
+               gospel=["Mark"], kind="docx", source="Commentari - Marco/Nguyen, B., Mark (2022) VIET.docx")
+        + body + "\n", encoding="utf-8")
+    monkeypatch.setenv("BIBLICA_LIBRARY", str(tmp_path))
+    monkeypatch.setenv("BIBLICA_CATALOG", str(tmp_path / "no-catalog.sqlite"))
+    W.M.reset()
+    yield tmp_path
+    W.M.reset()
+
+
+def test_read_pageless_book_by_line(lib):
+    app = W.App(preload=False)
+    r = app.read({"book": "bbbb00000002", "line": "120", "hl": "Đoạn 55"})
+    assert "error" not in r, r
+    assert r["pageless"] is True and "pages" not in r
+    a, z = r["lines"]
+    assert a <= 120 <= z and "hạt giống" in r["markdown"]
+    assert r["prev_line"] and r["next_line"] and r["n_lines"] > z
+    assert r["meta"]["has_pdf"] is False
+    # paging forward and back: the windows meet without a gap or an overlap
+    nxt = app.read({"book": "bbbb00000002", "line": str(r["next_line"])})
+    assert nxt["lines"][0] == z + 1
+    prv = app.read({"book": "bbbb00000002", "line": str(r["prev_line"])})
+    assert prv["lines"][1] == a - 1
+    first = app.read({"book": "bbbb00000002", "line": "1"})
+    assert first["prev_line"] is None
+
+
+def test_read_pageless_through_http_is_200(lib):
+    app = W.App(preload=False)
+    srv, base = serve(app)
+    try:
+        code, _, body = get(base + "/api/read?book=bbbb00000002&line=40")
+        assert code == 200 and body["pageless"] is True
+        code, _, body = get(base + "/api/cite?book=bbbb00000002")
+        assert code == 200 and body["pageless"] is True and "no printed page" in body["warning"]
+        assert "p." not in body["short"]
+        # a paged book still reads by pdf page, with neighbours
+        code, _, body = get(base + "/api/read?book=aaaa00000001&pdf=12")
+        assert code == 200 and body["pages"][0]["printed_page"] == "10" and body["next"] == 13
+        code, _, body = get(base + "/api/cite?book=aaaa00000001&pdf=12")
+        assert code == 200 and "pageless" not in body and body["printed_page"] == "10"
+    finally:
+        srv.shutdown()
+
+
+def test_pages_lists_the_whole_book(lib):
+    """P8.3e: the PDF reader lays out every page from /api/pages (pdf, printed, size)."""
+    app = W.App(preload=False)
+    srv, base = serve(app)
+    try:
+        code, _, body = get(base + "/api/pages?book=aaaa00000001")
+        assert code == 200 and body["book"] == "aaaa00000001"
+        assert [p[:2] for p in body["pages"]] == [[12, "10"], [13, "11"]]
+        assert body["pages"][0][2:] == [None, None]          # no book JSON: size unknown
+        code, _, body = get(base + "/api/pages?book=bbbb00000002")
+        assert code == 200 and body["pages"] == [] and body["has_pdf"] is False
+        assert get(base + "/api/pages?book=nosuchbook")[0] in (400, 404)
+    finally:
+        srv.shutdown()
+
+
+@pytest.mark.parametrize("q,ref", [
+    ("mc 4,13", "Mark.4.13"), ("Mc 4,13", "Mark.4.13"), ("mt 5,3-12", "Matt.5.3-Matt.5.12"),
+    ("gv 3,16", "John.3.16"), ("lc 7,46", "Luke.7.46"), ("mk 4:26-29", "Mark.4.26-Mark.4.29"),
+    ("mc 4,13 hạt giống", "Mark.4.13"),
+])
+def test_detect_lowercase_reference(q, ref):
+    d = W.detect(q)
+    assert d["kind"] == "ref" and d["ref"] == ref
+
+
+@pytest.mark.parametrize("q", ["le 4,13 ragioni", "regno di Dio", "messianic secret", "come 4,13"])
+def test_detect_no_false_reference(q):
+    assert W.detect(q)["kind"] != "ref"
+
+
+def test_search_lowercase_ref_uses_ref_filter(fakes):
+    """`q=mc 4,13&lang=vi` reaches tool_search as a ref filter, not as text."""
+    state, gate = fakes
+    gate.set()
+    seen = {}
+
+    def tool_search(query, mode="hybrid", k=10, ref=None, **kw):
+        seen.update(query=query, ref=ref, **kw)
+        return {"mode": mode, "hits": []}
+    W.M.tool_search = tool_search
+    app = W.App(preload=False)
+    r = app.search({"q": "mc 4,13", "lang": "vi"})
+    assert r["detected"]["kind"] == "ref" and r["ref"] == "Mark.4.13"
+    assert seen["ref"] == "Mark.4.13" and seen["query"] == "" and seen["lang"] == "vi"
+
+
+# ---------------------------------------------------------------- error reports (feature 12)
+
+def post(url, body, headers=None, raw=None):
+    data = raw if raw is not None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data, method="POST",
+                                 headers={"Content-Type": "application/json", **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        b = e.read()
+        return e.code, (json.loads(b) if b.startswith(b"{") else b)
+
+
+def test_report_saved_as_one_json_line(lib, monkeypatch):
+    out = lib / "reports.jsonl"
+    monkeypatch.setenv("BIBLICA_REPORTS", str(out))
+    app = W.App(preload=False)
+    srv, base = serve(app)
+    try:
+        long_sel = "parola sbagliata " * 40                       # 680 characters
+        code, body = post(base + "/api/report", {
+            "book": "aaaa00000001", "pdf_page": 12, "kind": "wrong_word", "selected": long_sel,
+            "correction": "parola giusta", "note": "accento perso", "block_id": "p12b3"})
+        assert code == 200 and body["ok"] is True
+        code, _ = post(base + "/api/report", {"book": "bbbb00000002", "line": 40, "kind": "other"})
+        assert code == 200
+        lines = out.read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 2
+        rec = json.loads(lines[0])
+        assert rec["book_id"] == "aaaa00000001" and rec["pdf_page"] == 12
+        assert rec["printed_page"] == "10"                       # filled from the page markers
+        assert rec["kind"] == "wrong_word" and rec["block_id"] == "p12b3"
+        assert len(rec["selected"]) <= W.REPORT_SPAN            # book text kept short
+        assert rec["correction"] == "parola giusta" and rec["ts"]
+        rec2 = json.loads(lines[1])
+        assert rec2["line"] == 40 and rec2["pdf_page"] is None and rec2["selected"] is None
+    finally:
+        srv.shutdown()
+
+
+def test_report_rejects_bad_input_and_cross_site(lib, monkeypatch):
+    out = lib / "reports.jsonl"
+    monkeypatch.setenv("BIBLICA_REPORTS", str(out))
+    app = W.App(preload=False)
+    srv, base = serve(app)
+    try:
+        ok = {"book": "aaaa00000001", "pdf_page": 12, "kind": "other"}
+        assert post(base + "/api/report", {**ok, "kind": "spam"})[0] == 400
+        assert post(base + "/api/report", {**ok, "book": "../../etc/passwd"})[0] == 400
+        assert post(base + "/api/report", None, raw=b"{not json")[0] == 400
+        # a form post from another site: wrong content type, or a foreign Origin
+        assert post(base + "/api/report", ok, {"Content-Type": "text/plain"})[0] == 415
+        assert post(base + "/api/report", ok, {"Origin": "https://evil.example"})[0] == 403
+        assert post(base + "/api/report", ok, {"Host": "evil.example"})[0] == 403
+        assert post(base + "/api/report", ok, {"Origin": base})[0] == 200
+        assert len(out.read_text().splitlines()) == 1
+    finally:
+        srv.shutdown()
+
+
+def test_report_needs_token_when_set(lib, monkeypatch):
+    monkeypatch.setenv("BIBLICA_REPORTS", str(lib / "r.jsonl"))
+    app = W.App(preload=False)
+    srv, base = serve(app, token="t0ken")
+    try:
+        ok = {"book": "aaaa00000001", "pdf_page": 12, "kind": "other"}
+        assert post(base + "/api/report", ok)[0] == 401
+        assert post(base + "/api/report", ok, {"X-Biblica-Token": "t0ken"})[0] == 200
+    finally:
+        srv.shutdown()
+
+
+def test_page_quality():
+    b = W.M.Book("x", Path("/x.md"), "library/x.md", {"engines": {"local:tesseract-5.5.4": 3}})
+    assert W.page_quality(b, [], {"route": "text_layer"}) == {
+        "source": "text_layer", "route": "text_layer", "review": False, "weak": False, "reasons": []}
+    q = W.page_quality(b, ["review"], {"route": "local:tesseract-5.5.4"})
+    assert q["source"] == "ocr" and q["weak"] and q["review"]
+    assert W.page_quality(b, [], {"route": "local:tesseract", "escalated": True})["source"] == "ocr_claude"
+    assert W.page_quality(b, [], {"route": "api:claude:sonnet"})["source"] == "ocr_claude"
+    assert W.page_quality(b, [], None)["source"] == "ocr"                 # from the book's engines
+    d = W.M.Book("d", Path("/d.md"), "library/d.md", {"kind": "docx"})
+    assert W.page_quality(d, [], None) == {"source": "digital", "route": None, "review": False,
+                                           "weak": False, "reasons": []}
+
+
+def test_read_carries_quality(lib):
+    app = W.App(preload=False)
+    assert app.read({"book": "aaaa00000001", "pdf": "12"})["quality"]["source"] in ("unknown", "ocr", "text_layer")
+    assert app.read({"book": "bbbb00000002", "line": "10"})["quality"]["source"] == "digital"
+
+
+# ---------------------------------------------------------------- verse workspace: Compare
+
+@pytest.fixture
+def cmp_index(lib, monkeypatch):
+    """A tiny chunk index and verse index for the two fixture books."""
+    import sqlite3
+    idx, refs = lib / "idx.sqlite", lib / "idx.refs.sqlite"
+    c = sqlite3.connect(idx)
+    c.execute("create table chunks(id integer primary key, path text, line_start int, line_end int, "
+              "pdf_start int, printed_start text, text text)")
+    rossi = "library/Commentari - Marco/Rossi, A., Marco (2001).pdf.md"
+    c.executemany("insert into chunks values (?,?,?,?,?,?,?)", [
+        (1, rossi, 9, 9, 12, "10", "Il seme cresce da sé (Mc 4,28)."),
+        (2, rossi, 12, 12, 13, "11", "Bianchi A., Il seme, Roma 1990.\nVerdi B., Parabole, Milano 1985.\n"
+                                     "Neri C., Marco 4, Torino 2001.\nGialli D., Semi, Bari 1999."),
+        (3, "library/Commentari - Marco/Nguyen, B., Mark (2022) VIET.docx.md", 5, 9, None, None,
+         "Đoạn: hạt giống (Mc 4,28)."),
+    ])
+    c.commit()
+    c.close()
+    r = sqlite3.connect(refs)
+    r.execute("create table verses(chunk_id int, book_id text, osis text, k1 int, k2 int, implicit int, "
+              "kind text, line int, pdf int, printed text, ref text)")
+    import verse_index as VI
+    v28, c0, c9 = VI.key("Mark", 4, 28), VI.key("Mark", 4, 0), VI.key("Mark", 4, 999)
+    r.executemany("insert into verses values (?,?,?,?,?,?,?,?,?,?,?)", [
+        (1, "aaaa00000001", "Mark.4.28", v28, v28, 0, "explicit", 9, 12, "10", "Mc 4,28"),
+        (2, "aaaa00000001", "Mark.4", c0, c9, 0, "explicit", 12, 13, "11", "Marco 4"),
+        (3, "bbbb00000002", "Mark.4.28", v28, v28, 0, "explicit", 7, None, None, "Mc 4,28"),
+    ])
+    r.commit()
+    r.close()
+    monkeypatch.setenv("BIBLICA_INDEX", str(idx))
+    monkeypatch.setenv("BIBLICA_REF_INDEX_FILE", str(refs))
+    monkeypatch.setattr(W.M, "ref_chunks", lambda bk, a, z: {1: 1.0, 2: 2.0, 3: 1.0})
+    for name in ("idx", "refs"):                       # per-thread connections of the server
+        if hasattr(W._refs_local, name):
+            delattr(W._refs_local, name)
+    yield
+    for name in ("idx", "refs"):
+        if hasattr(W._refs_local, name):
+            delattr(W._refs_local, name)
+
+
+def test_compare_two_books(cmp_index):
+    app = W.App(preload=False)
+    r = app.compare({"ref": "mc 4,26-29", "books": "aaaa00000001,bbbb00000002"})
+    assert "error" not in r, r
+    assert r["osis"] == "Mark.4.26-Mark.4.29" and [b["book_id"] for b in r["books"]] == ["aaaa00000001", "bbbb00000002"]
+    rossi = r["books"][0]
+    # the bibliography-shaped chunk (score 2.0) is left out; the commentary passage stays
+    assert [p["chunk_id"] for p in rossi["passages"]] == [1]
+    p = rossi["passages"][0]
+    assert p["printed_page"] == "10" and p["pdf_page"] == 12 and p["cited"] == ["Mc 4,28"]
+    nguyen = r["books"][1]
+    assert nguyen["passages"][0]["pdf_page"] is None and nguyen["passages"][0]["line"] == 5
+
+
+def test_compare_errors(cmp_index):
+    app = W.App(preload=False)
+    assert "error" in app.compare({"ref": "Mc 4,26", "books": ""})
+    assert "error" in app.compare({"ref": "not a reference", "books": "aaaa00000001"})
+    r = app.compare({"ref": "Mc 4,26", "books": "aaaa00000001,nope,a,b,c"})
+    assert len(r["books"]) == W.MAX_COMPARE and "error" in r["books"][1]
+
+
+def test_looks_like_bibliography():
+    assert W.looks_like_bibliography("Dieterlé C., Le jeu, Genève 1991.\nDillon R.J., Authority, CBQ 1995.\n"
+                                     "Di Marco A.-S., Ipsissima, 2001.\nDonahue J.R., Mark, 2002.")
+    assert not W.looks_like_bibliography("La parabola del seme (Mc 4,26-29) mostra che il regno cresce.\n"
+                                         "Marcus J., invece, legge diversamente.")
+
+
+# ---------------------------------------------------------------- verse workspace: Positions
+
+def test_positions_calls_the_mcp_public_signature(lib, fakes, monkeypatch):
+    state, gate = fakes
+    gate.set()
+    seen = {}
+
+    def tool_positions(claim=None, ref=None, k_authors=8, mode="hybrid", gospel=None, lang=None,
+                       year_from=None, year_to=None, *, queries=None, exclude_ids=None, pool=150):
+        seen.update(claim=claim, ref=ref, k_authors=k_authors, lang=lang)
+        return {"claim": claim, "mode": mode, "n_authors": 1, "elapsed_s": 0.1, "note": "rank is relevance",
+                "positions": [{"rank": 1, "id": 7, "book_id": "aaaa00000001", "author": "Rossi, A.",
+                               "title": "Marco", "year": "2001", "printed_page": "10", "pdf_page": 12,
+                               "snippet": "Il seme cresce da sé", "refs": ["Mark.4.28"]}]}
+    monkeypatch.setattr(W.M, "tool_positions", tool_positions)
+    app = W.App(preload=False)
+    srv, base = serve(app)
+    try:
+        code, _, body = get(base + "/api/positions?claim=il+seme+cresce&ref=mc+4,26-29&k_authors=30")
+        assert code == 200, body
+        assert seen == {"claim": "il seme cresce", "ref": "mc 4,26-29", "k_authors": 20, "lang": None}
+        p = body["positions"][0]
+        assert p["genre"] == [] and p["lang"] == "it" and p["full_title"] == "Marco"
+        assert get(base + "/api/positions?claim=")[0] == 400
+    finally:
+        srv.shutdown()
+
+
+def test_positions_during_preload_is_503(fakes, monkeypatch):
+    state, gate = fakes
+    monkeypatch.setattr(W.M, "tool_positions", lambda *a, **k: pytest.fail("called during the load"))
+    app = W.App(preload=True)
+    srv, base = serve(app)
+    try:
+        code, hdr, body = get(base + "/api/positions?claim=x&ref=Mc+4,26")
+        assert code == 503 and body["status"] == "loading"
+    finally:
+        gate.set()
+        srv.shutdown()
+
+
+def test_compare_pins_the_passage_chosen_in_positions(cmp_index):
+    app = W.App(preload=False)
+    # chunk 2 (a reading list, normally left out) pinned: it comes first, marked
+    r = app.compare({"ref": "Mc 4,26-29", "books": "aaaa00000001,bbbb00000002", "pin": "aaaa00000001:2,x:y"})
+    ps = r["books"][0]["passages"]
+    assert [p["chunk_id"] for p in ps] == [2, 1] and ps[0]["pinned"] and not ps[1]["pinned"]
+
+
+def test_load_more_passes_the_shown_ids_and_says_when_the_list_ends(fakes, monkeypatch):
+    """P8.3h: `after` (chunk ids already shown) reaches tool_search as exclude_ids; `end` says
+    whether the index has more; past MAX_AFTER the search refuses politely."""
+    state, gate = fakes
+    seen = {}
+
+    def tool_search(query, mode="hybrid", k=10, ref=None, exclude_ids=None, **kw):
+        seen["exclude"], seen["k"] = list(exclude_ids or []), k
+        n = 3 if exclude_ids else k                     # page 2: fewer than asked, the end
+        return {"mode": mode, "hits": [], "elapsed_s": 0.0} if not n else \
+            {"mode": mode, "elapsed_s": 0.0,
+             "hits": [{"path": "x.md", "line": i, "chunk_id": 100 + i} for i in range(n)]}
+
+    monkeypatch.setattr(W.M, "tool_search", tool_search)
+    monkeypatch.setattr(W, "hit_refs", lambda *a: [])
+    gate.set()
+    app = W.App(preload=True)
+    srv, base = serve(app)
+    try:
+        assert app.ready.wait(5)
+        code, _, body = get(base + "/api/search?q=messianic+secret&k=5")
+        assert code == 200 and body["n"] == 5 and body["end"] is False and seen["exclude"] == []
+        code, _, body = get(base + "/api/search?q=messianic+secret&k=5&after=100,101,c102,x")
+        assert code == 200 and seen["exclude"] == [100, 101, 102] and body["end"] is True
+        many = ",".join(str(i) for i in range(W.MAX_AFTER))
+        code, _, body = get(base + "/api/search?q=messianic+secret&after=" + many)
+        assert body["end"] is True and body["hits"] == [] and "at most" in body["error"]
+    finally:
+        srv.shutdown()

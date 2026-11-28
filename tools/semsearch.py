@@ -1,0 +1,1855 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#   "numpy>=1.26",
+#   "sqlite-vec>=0.1.6",
+#   "torch>=2.3",
+#   "transformers>=4.44",
+# ]
+# ///
+"""Semantic index over the markdown library (P6.0c, decision 0024).
+
+    uv run tools/semsearch.py index library/…/*.md [--book-id ID …] [--all]   # chunk + embed
+    uv run tools/semsearch.py search "the call of the first disciples" -k 20 \
+        [--gospel Mark] [--lang it] [--author Marcus] [--year 1980-2000] [--genre Fathers]
+        [--mode semantic|rg|bm25|hybrid|rerank] [--lex fts5|rg]
+    uv run tools/semsearch.py fts-index [--db build/index/semsearch.sqlite]   # P6.3 FTS5 + P7.3 lemmas
+    uv run tools/semsearch.py eval [-k 10] [--questions feedback/rag-eval/questions.draft.jsonl]
+    uv run tools/semsearch.py chunks FILE.md          # print the chunks of one file (no model)
+    uv run tools/semsearch.py stats                   # index size, chunks, token spread
+    uv run tools/semsearch.py precision -n 96         # MPS fp16 vs CPU fp32 on indexed chunks
+
+Chunks: 300–600 estimated tokens (tools/chunk.py `est_tokens`), cut only at paragraph and
+page-marker boundaries of a `library/**/*.md` file, preferring a cut before a heading. A
+paragraph over the maximum is split at line ends. Running headers, `toc` and `index` blocks are
+left out; every other paragraph lands in one chunk. Each chunk keeps its file, line range, the
+pdf and printed pages it touches (from `<!-- p. X | pdf Y -->`) and the front-matter fields
+gospel, lang, author, year, book_id, pipeline.
+
+Embeddings: BAAI/bge-m3 (MIT licence, revision pinned in MODEL_REV), dense CLS vector,
+L2-normalised, 1024 dims; text = "Author, Title (year)" line + chunk text. Device `auto` =
+MPS fp16 (checked against CPU fp32 with `precision`), else CPU fp32. CPU threads are capped
+(`--threads`, default 2) because P5 shares the machine.
+
+Store: one SQLite file `build/index/semsearch.sqlite` with sqlite-vec (`vec0`, cosine, exact
+KNN), chunk rows and per-file state in plain tables. Incremental: a file whose `input_hash`
+(front matter; file sha256 when absent) is unchanged is skipped; a changed file is re-chunked
+and only chunks whose text hash is new are embedded; files no longer on disk lose their chunks
+(only with --all, or --prune).
+
+rg mode (P6.0f): the query becomes terms (Bible references via libsearch `ref_regex`, Greek
+words via `greek_regex`, quoted phrases, content words). Words found in more than 2% of the
+chunks (estimated on a 4,000-chunk sample) are not searched; they only re-rank the best chunks.
+Each term is one rg call (four at a time, two threads each, at most 300 lines per file); a chunk
+scores the idf of each term it holds. A Vietnamese query (or one whose language differs from the
+language filter) searches only references, Greek and Latin-script names.
+
+Hybrid (P6.0f, decision 0031): semantic alone for a foreign query; else weighted RRF (k = 60) of
+rg (weight 1 with a reference, phrase or Greek term, 0.5 with words only) and semantic; when the
+query names an author or a title of the library, a semantic search inside those books is fused in.
+
+Latency (P6.0h): in hybrid the rg side (rg processes, then lines to chunks on its own read-only
+SQLite connection) runs in a thread while the query is encoded and the KNN runs; the ranking is
+identical to the serial order (`eval --serial`).
+
+FTS5 lexical side (P6.3; the default since P6.3c, decision 0038): the hybrid's lexical side is
+SQLite FTS5 bm25 over the accent-folded chunk text (`fts_fold`); the terms are the ones rg gets
+(`lexical_plan`, common words left out); a query with a Bible reference also runs the rg side
+and RRF-fuses it with the bm25 list (P6.0k `hyb_bm25_rare`). `--lex rg` (or `lex="rg"`) keeps
+the rg-only side of decision 0031. The table is a separate file `<index>.fts5.sqlite` built by
+`fts-index` (about 75-100 s, 300 MB). When it is missing or stale (the index changed since the
+build) the search warns once on stderr and runs rg instead; it never fails. Rebuild it after
+every re-index. Greek lemmas (P7.3, `tools/lemmas.py`): `fts-index` also writes
+`<index>.lemmas.sqlite`, and a Greek or Hebrew query word is expanded to every corpus form of its
+lemma (`--no-lemma` / `lemma=False` turns it off). Query vectors sit in a small LRU cache on the embedder. `run_search(timing={})`
+fills seconds per stage; `eval --repeat N` reports p50 / p95 per stage.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import sqlite3
+import sys
+import time
+import unicodedata
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import libsearch as LS  # noqa: E402
+from oscompat import pick_device, ro_uri, torch_threads  # noqa: E402
+from chunk import est_tokens  # noqa: E402
+
+CHUNKER = "md-1"
+MODEL = "BAAI/bge-m3"
+MODEL_REV = "5617a9f61b028005a4858fdac845db406aefb181"
+DIM = 1024
+TMIN, TMAX = 300, 600
+MAX_LEN = 1024                      # model tokens; a 600-estimate chunk is 500–900 real tokens
+DEFAULT_DB = ROOT / "build" / "index" / "semsearch.sqlite"
+QUESTIONS = ROOT / "feedback" / "rag-eval" / "questions.draft.jsonl"
+SKIP_TYPES = {"running_header", "toc", "index", "page_number"}
+TYPE_RE = re.compile(r"^<!-- ([a-z_]+)\b.*-->$")
+RRF_K = 60
+
+
+# ---------------------------------------------------------------- chunks
+
+@dataclass
+class Para:
+    start: int                      # 1-based line numbers, inclusive
+    end: int
+    lines: list[str]
+    pdf: int | None
+    printed: str | None
+    pages: list[tuple[int, str | None]]   # (pdf, printed) of every page the paragraph touches
+    heading: bool = False
+
+    @property
+    def text(self) -> str:
+        return "\n".join(self.lines)
+
+    @property
+    def tokens(self) -> int:
+        return est_tokens(self.text)
+
+
+@dataclass
+class Chunk:
+    line_start: int
+    line_end: int
+    text: str
+    pages: list[tuple[int, str | None]] = field(default_factory=list)
+    tokens: int = 0
+
+
+def read_front(lines: list[str]) -> tuple[dict, int]:
+    """(front matter, index of the first body line)."""
+    if not lines or lines[0] != "---":
+        return {}, 0
+    meta = {}
+    for i in range(1, len(lines)):
+        if lines[i] == "---":
+            return meta, i + 1
+        k, _, v = lines[i].partition(": ")
+        try:
+            meta[k] = json.loads(v)
+        except ValueError:
+            meta[k] = v
+    return meta, 0
+
+
+def paragraphs(lines: list[str], body: int) -> list[Para]:
+    """Paragraphs of the body: blank lines, page markers and block-type comments end one."""
+    out: list[Para] = []
+    pdf, printed = None, None
+    cur: Para | None = None
+    ptype = None
+
+    def close():
+        nonlocal cur
+        if cur and cur.lines:
+            if ptype not in SKIP_TYPES:
+                out.append(cur)
+        cur = None
+
+    for i in range(body, len(lines)):
+        ln = lines[i]
+        no = i + 1
+        if ln.startswith("<!-- p."):
+            m = LS.MARKER_RE.match(ln)
+            if m:
+                pdf, printed = int(m.group(2)), (m.group(1) or None)
+                if cur:                       # paragraph runs over the page break: keep it
+                    cur.pages.append((pdf, printed))   # whole, note the new page
+                continue
+        if ln.startswith("<!--") and ln.endswith("-->"):
+            close()
+            tm = TYPE_RE.match(ln)
+            ptype = tm.group(1) if tm and not tm.group(1).startswith("half") else None
+            if ptype == "running_header":
+                ptype = None                   # the header text is inside the comment
+            continue
+        if not ln.strip():
+            close()
+            ptype = None
+            continue
+        if cur is None:
+            cur = Para(no, no, [], pdf, printed, [(pdf, printed)] if pdf else [],
+                       heading=ln.startswith("#"))
+        cur.lines.append(ln.replace("\\<!--", "<!--"))
+        cur.end = no
+    close()
+    # a paragraph that spans a page marker but only had blank text after it is fine; drop
+    # pages added by trailing markers inside the paragraph range only
+    return out
+
+
+def split_long(p: Para, tmax: int = TMAX) -> list[Para]:
+    """A paragraph over the maximum, split at line ends (a line over the maximum stays whole)."""
+    if p.tokens <= tmax or len(p.lines) == 1:
+        return [p]
+    out, buf, start, tok = [], [], p.start, 0
+    for k, ln in enumerate(p.lines):
+        t = est_tokens(ln)
+        if buf and tok + t > tmax:
+            out.append(Para(start, start + len(buf) - 1, buf, p.pdf, p.printed, list(p.pages)))
+            start, buf, tok = start + len(buf), [], 0
+        buf.append(ln)
+        tok += t
+    if buf:
+        out.append(Para(start, start + len(buf) - 1, buf, p.pdf, p.printed, list(p.pages)))
+    return out
+
+
+def pack(paras: list[Para], tmin: int = TMIN, tmax: int = TMAX) -> list[list[Para]]:
+    units = [u for p in paras for u in split_long(p, tmax)]
+    groups: list[list[Para]] = []
+    cur: list[Para] = []
+    tok = 0
+    for u in units:
+        t = u.tokens
+        if cur and (tok + t > tmax or (u.heading and tok >= tmin)):
+            carry = []
+            while len(cur) > 1 and cur[-1].heading:      # a heading opens the next chunk
+                carry.insert(0, cur.pop())
+            groups.append(cur)
+            cur = carry
+            tok = sum(x.tokens for x in cur)
+        cur.append(u)
+        tok += t
+    if cur:
+        groups.append(cur)
+    # merge a short chunk into a neighbour when the pair still fits
+    merged: list[list[Para]] = []
+    for g in groups:
+        gt = sum(x.tokens for x in g)
+        if merged:
+            pt = sum(x.tokens for x in merged[-1])
+            if (gt < tmin or pt < tmin) and pt + gt <= tmax:
+                merged[-1] = merged[-1] + g
+                continue
+        merged.append(g)
+    return merged
+
+
+def chunk_lines(lines: list[str], tmin: int = TMIN, tmax: int = TMAX) -> tuple[dict, list[Chunk]]:
+    meta, body = read_front(lines)
+    out = []
+    for g in pack(paragraphs(lines, body), tmin, tmax):
+        pages: list[tuple[int, str | None]] = []
+        for p in g:
+            for pg in p.pages:
+                if pg not in pages:
+                    pages.append(pg)
+        text = "\n\n".join(p.text for p in g)
+        out.append(Chunk(g[0].start, g[-1].end, text, pages, est_tokens(text)))
+    return meta, out
+
+
+def chunk_file(path: Path, tmin: int = TMIN, tmax: int = TMAX) -> tuple[dict, list[Chunk]]:
+    return chunk_lines(path.read_text(encoding="utf-8").split("\n"), tmin, tmax)
+
+
+def header(meta: dict) -> str:
+    au = "; ".join(meta.get("author") or meta.get("editor") or []) or "[anon.]"
+    return f"{au}, {meta.get('title') or ''} ({meta.get('year') or 'n.d.'})"
+
+
+def embed_text(meta: dict, c: Chunk) -> str:
+    return header(meta) + "\n" + c.text
+
+
+def text_hash(s: str) -> str:
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()[:20]
+
+
+def file_key(path: Path, meta: dict) -> str:
+    h = meta.get("input_hash")
+    if h:
+        return f"{CHUNKER}:{h}"
+    return f"{CHUNKER}:sha:{hashlib.sha256(path.read_bytes()).hexdigest()[:20]}"
+
+
+# ---------------------------------------------------------------- model
+
+def limit_threads(n: int) -> None:
+    for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+              "VECLIB_MAXIMUM_THREADS", "RAYON_NUM_THREADS"):
+        os.environ[k] = str(n)
+    os.environ["TOKENIZERS_PARALLELISM"] = "false"
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")      # the model is cached; never call out
+
+
+class Embedder:
+    def __init__(self, device: str = "auto", fp16: bool | None = None, threads: int = 2):
+        limit_threads(threads)
+        import torch
+        from transformers import AutoModel, AutoTokenizer
+        torch.set_num_threads(threads)
+        try:
+            torch.set_num_interop_threads(1)
+        except RuntimeError:
+            pass
+        if device == "auto":
+            device, gpu = pick_device(torch)
+        else:
+            gpu = device in ("mps", "cuda")
+        if fp16 is None:
+            fp16 = gpu                     # fp16 on MPS or CUDA, fp32 on the CPU
+        self.torch, self.device, self.fp16 = torch, device, fp16
+        self.tok = AutoTokenizer.from_pretrained(MODEL, revision=MODEL_REV)
+        m = AutoModel.from_pretrained(MODEL, revision=MODEL_REV)
+        m = m.half() if fp16 else m.float()
+        self.model = m.to(device).eval()
+        self.dtype = "fp16" if fp16 else "fp32"
+
+    @property
+    def tag(self) -> str:
+        return f"{MODEL}@{MODEL_REV[:8]}"
+
+    def encode(self, texts: list[str], batch: int = 8):
+        import numpy as np
+        torch = self.torch
+        order = sorted(range(len(texts)), key=lambda i: -len(texts[i]))
+        out = np.zeros((len(texts), DIM), dtype=np.float32)
+        with torch.inference_mode():
+            for s in range(0, len(order), batch):
+                idx = order[s:s + batch]
+                enc = self.tok([texts[i] for i in idx], padding=True, truncation=True,
+                               max_length=MAX_LEN, return_tensors="pt").to(self.device)
+                h = self.model(**enc).last_hidden_state[:, 0].float()
+                h = torch.nn.functional.normalize(h, dim=-1)
+                out[idx] = h.cpu().numpy()
+        return out
+
+    def n_tokens(self, texts: list[str]) -> list[int]:
+        return [len(x) for x in self.tok(texts, add_special_tokens=True)["input_ids"]]
+
+
+class LazyEmbedder:
+    """Loads the model on the first `encode` (an incremental rerun with nothing new never
+    loads it). `tag` and `dtype` are known without loading, for `check_model`."""
+    tag = f"{MODEL}@{MODEL_REV[:8]}"
+
+    def __init__(self, device: str = "auto", fp16: bool | None = None, threads: int = 2):
+        limit_threads(threads)
+        if device == "auto":
+            import torch
+            device, _ = pick_device(torch)
+        self.device, self.args = device, (device, fp16, threads)
+        self.dtype = "fp16" if (fp16 if fp16 is not None else device in ("mps", "cuda")) else "fp32"
+        self._e: Embedder | None = None
+
+    def encode(self, texts: list[str], batch: int = 8):
+        if self._e is None:
+            self._e = Embedder(*self.args)
+        return self._e.encode(texts, batch)
+
+
+# P6.0g: cross-encoder reranker, opt-in (mode "rerank"); decision 0032.
+RERANK_MODEL = "BAAI/bge-reranker-v2-m3"                      # Apache-2.0
+RERANK_REV = "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+RERANK_LEN = 512                   # question + chunk tokens; longer chunks are cut
+RERANK_DEPTH = 30                  # fused chunks re-scored
+
+
+class Reranker:
+    """bge-reranker-v2-m3, loaded on the first `score` (MPS fp16, else CPU fp32)."""
+
+    def __init__(self, device: str = "auto", threads: int = 2):
+        self.device, self.threads, self._m = device, threads, None
+
+    def _load(self):
+        limit_threads(self.threads)
+        import torch
+        from transformers import AutoModelForSequenceClassification, AutoTokenizer
+        dev = self.device
+        if dev == "auto":
+            dev, _ = pick_device(torch)
+        self.torch, self.device = torch, dev
+        self.tok = AutoTokenizer.from_pretrained(RERANK_MODEL, revision=RERANK_REV)
+        m = AutoModelForSequenceClassification.from_pretrained(RERANK_MODEL, revision=RERANK_REV)
+        self._m = (m.half() if dev in ("mps", "cuda") else m.float()).to(dev).eval()
+
+    def score(self, query: str, texts: list[str], batch: int = 16) -> list[float]:
+        if self._m is None:
+            self._load()
+        out: list[float] = []
+        with self.torch.inference_mode():
+            for i in range(0, len(texts), batch):
+                part = texts[i:i + batch]
+                enc = self.tok([query] * len(part), part, padding=True, truncation="only_second",
+                               max_length=RERANK_LEN, return_tensors="pt").to(self.device)
+                out += self._m(**enc).logits.view(-1).float().cpu().tolist()
+        return out
+
+
+_RERANKER: Reranker | None = None
+
+
+def default_reranker() -> Reranker:
+    global _RERANKER
+    if _RERANKER is None:
+        _RERANKER = Reranker(threads=torch_threads())
+    return _RERANKER
+
+
+def rerank(con, reranker, query: str, ranked: list[tuple[int, float]], depth: int = RERANK_DEPTH,
+           ) -> list[tuple[int, float]]:
+    """Re-order the first `depth` chunks by RRF (k = 60) of their fused rank and their
+    reranker rank (the reranker alone did worse than the blend); the rest keep their order."""
+    head, tail = ranked[:depth], ranked[depth:]
+    if len(head) < 2:
+        return ranked
+    ph = ",".join("?" * len(head))
+    text = dict(con.execute(f"select id, text from chunks where id in ({ph})", [c for c, _ in head]))
+    sc = reranker.score(query, [text.get(c, "") for c, _ in head])
+    by_rr = sorted(range(len(head)), key=lambda j: (-sc[j], j))
+    rk = {j: r for r, j in enumerate(by_rr, 1)}
+    fused = {j: 1.0 / (RRF_K + j + 1) + 1.0 / (RRF_K + rk[j]) for j in range(len(head))}
+    order = sorted(range(len(head)), key=lambda j: (-fused[j], j))
+    return [(head[j][0], fused[j]) for j in order] + tail
+
+
+# ---------------------------------------------------------------- store
+
+SCHEMA = """
+create table if not exists meta(k text primary key, v text);
+create table if not exists files(
+  path text primary key, book_id text, key text, n_chunks int, indexed_at text,
+  gospel text, lang text, author text, year text, pipeline text);
+create table if not exists chunks(
+  id integer primary key, path text, line_start int, line_end int,
+  pdf_start int, pdf_end int, printed_start text, printed_end text, pages text,
+  tokens int, hash text, book_id text, gospel text, lang text, author text, year text,
+  pipeline text, text text);
+create index if not exists chunks_path on chunks(path);
+create index if not exists chunks_hash on chunks(hash);
+create index if not exists chunks_span on chunks(path, line_start, line_end);
+"""
+
+
+def connect(db: Path) -> sqlite3.Connection:
+    import sqlite_vec
+    db.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(db)
+    con.enable_load_extension(True)
+    sqlite_vec.load(con)
+    con.enable_load_extension(False)
+    con.executescript(SCHEMA)
+    con.execute(f"create virtual table if not exists vec using vec0("
+                f"embedding float[{DIM}] distance_metric=cosine)")
+    return con
+
+
+LIB_ROOT_HOOK = None                # biblica_mcp sets it: the root of its current data state
+
+
+def data_root() -> Path:
+    """The folder that holds `library/` (the index stores `library/<sub>/<file>.md`): the
+    hook's answer (the web server's data state, P8.5a), else BIBLICA_DATA (a data folder
+    outside the checkout, e.g. on Windows), else the parent of BIBLICA_LIBRARY when that
+    folder is named `library`, else the checkout."""
+    if LIB_ROOT_HOOK is not None:
+        r = LIB_ROOT_HOOK()
+        if r is not None:
+            return r
+    v = os.environ.get("BIBLICA_DATA")
+    if v:
+        return Path(v).expanduser()
+    lib = os.environ.get("BIBLICA_LIBRARY")
+    if lib and Path(lib).name == "library":
+        return Path(lib).expanduser().parent
+    return ROOT
+
+
+def rel(path: Path, root: Path | None = None) -> str:
+    """Path relative to `root` (default: the checkout), `library/…` with forward slashes on
+    every OS, as stored in the index, without following the library symlink; absolute (with
+    forward slashes) when outside it."""
+    p = Path(os.path.abspath(path))
+    try:
+        return p.relative_to(os.path.abspath(root or ROOT)).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
+_INDEX_PATH: dict[tuple, str] = {}
+
+
+def index_path(con, path: Path, key: tuple | None = None) -> str:
+    """The `files.path` of the index for a library file found by rg: relative to the data
+    root (P8.5a: a data folder outside the checkout), to the checkout, or absolute, whichever
+    the index holds (cached per index)."""
+    key = (key or chunk_sample(con)["key"], str(path))
+    if key not in _INDEX_PATH:
+        cands = list(dict.fromkeys((rel(path, data_root()), rel(path), Path(os.path.abspath(path)).as_posix(),
+                                    str(path))))
+        found = next((c for c in cands if con.execute("select 1 from files where path = ?", (c,)).fetchone()),
+                     cands[0])
+        _INDEX_PATH[key] = found
+    return _INDEX_PATH[key]
+
+
+def check_model(con, emb: "Embedder") -> None:
+    have = dict(con.execute("select k, v from meta"))
+    want = {"model": emb.tag, "dtype": emb.dtype, "chunker": CHUNKER}
+    if not have.get("model"):
+        con.executemany("insert or replace into meta values (?, ?)", want.items())
+        con.commit()
+        return
+    bad = {k: (have.get(k), v) for k, v in want.items() if have.get(k) != v}
+    if bad:
+        raise SystemExit(f"index was built with {bad}; use --db for a new index or delete it")
+
+
+def _log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_log) -> dict:
+    """Chunk and embed `files`; returns counts and timings."""
+    import numpy as np
+    st = {"files": 0, "skipped": 0, "chunks": 0, "embedded": 0, "reused": 0, "dropped": 0,
+          "embed_s": 0.0, "chunk_s": 0.0}
+    known = dict(con.execute("select path, key from files"))
+    for path in files:
+        r = rel(path)
+        if known.get(r) == file_key(path, LS.front(path)):
+            st["skipped"] += 1
+            continue
+        t0 = time.perf_counter()
+        meta, chunks = chunk_file(path)
+        key = file_key(path, meta)
+        st["chunk_s"] += time.perf_counter() - t0
+        old = {}
+        for cid, h in con.execute("select id, hash from chunks where path = ?", (r,)):
+            old.setdefault(h, []).append(cid)
+        texts = [embed_text(meta, c) for c in chunks]
+        hashes = [text_hash(t) for t in texts]
+        keep_ids, new_idx = [], []
+        for i, h in enumerate(hashes):
+            if old.get(h):
+                keep_ids.append((i, old[h].pop()))
+            else:
+                new_idx.append(i)
+        # vectors for text already embedded elsewhere (another path with the same text)
+        reuse = {}
+        for i in new_idx:
+            row = con.execute("select v.embedding from chunks c join vec v on v.rowid = c.id "
+                              "where c.hash = ? limit 1", (hashes[i],)).fetchone()
+            if row:
+                reuse[i] = row[0]
+        todo = [i for i in new_idx if i not in reuse]
+        t1 = time.perf_counter()
+        vecs = emb.encode([texts[i] for i in todo], batch=batch) if todo else np.zeros((0, DIM))
+        st["embed_s"] += time.perf_counter() - t1
+        gone = [cid for ids in old.values() for cid in ids]
+        con.executemany("delete from chunks where id = ?", [(c,) for c in gone])
+        con.executemany("delete from vec where rowid = ?", [(c,) for c in gone])
+        fm = {k: meta.get(k) for k in ("gospel", "lang", "author", "year", "book_id", "pipeline")}
+
+        def row(i):
+            c = chunks[i]
+            pdfs = [p for p, _ in c.pages]
+            prs = [x for _, x in c.pages if x]
+            return (r, c.line_start, c.line_end, min(pdfs) if pdfs else None,
+                    max(pdfs) if pdfs else None, prs[0] if prs else None,
+                    prs[-1] if prs else None, json.dumps(c.pages, ensure_ascii=False), c.tokens,
+                    hashes[i], fm["book_id"], json.dumps(fm["gospel"] or []), fm["lang"],
+                    json.dumps(fm["author"] or [], ensure_ascii=False), str(fm["year"] or ""),
+                    fm["pipeline"], c.text)
+
+        cols = ("path, line_start, line_end, pdf_start, pdf_end, printed_start, printed_end, "
+                "pages, tokens, hash, book_id, gospel, lang, author, year, pipeline, text")
+        for i, cid in keep_ids:
+            con.execute(f"update chunks set ({cols}) = ({','.join('?' * 17)}) where id = ?",
+                        row(i) + (cid,))
+        vec_of = {i: vecs[k].astype(np.float32).tobytes() for k, i in enumerate(todo)} | reuse
+        for i in new_idx:
+            cur = con.execute(f"insert into chunks ({cols}) values ({','.join('?' * 17)})", row(i))
+            con.execute("insert into vec(rowid, embedding) values (?, ?)", (cur.lastrowid, vec_of[i]))
+        con.execute("insert or replace into files values (?,?,?,?,?,?,?,?,?,?)",
+                    (r, fm["book_id"], key, len(chunks), time.strftime("%Y-%m-%dT%H:%M:%S"),
+                     json.dumps(fm["gospel"] or []), fm["lang"],
+                     json.dumps(fm["author"] or [], ensure_ascii=False), str(fm["year"] or ""),
+                     fm["pipeline"]))
+        con.commit()
+        st["files"] += 1
+        st["chunks"] += len(chunks)
+        st["embedded"] += len(todo)
+        st["reused"] += len(keep_ids) + len(reuse)
+        st["dropped"] += len(gone)
+        rate = len(todo) / (time.perf_counter() - t1) if todo else 0
+        log(f"{r}: {len(chunks)} chunks, {len(todo)} embedded ({rate:.1f}/s), "
+            f"{len(keep_ids) + len(reuse)} reused, {len(gone)} dropped")
+    return st
+
+
+def prune(con, present: set[str]) -> int:
+    gone = [p for (p,) in con.execute("select path from files") if p not in present]
+    n = 0
+    for p in gone:
+        ids = [c for (c,) in con.execute("select id from chunks where path = ?", (p,))]
+        con.executemany("delete from vec where rowid = ?", [(c,) for c in ids])
+        con.execute("delete from chunks where path = ?", (p,))
+        con.execute("delete from files where path = ?", (p,))
+        n += len(ids)
+    con.commit()
+    return n
+
+
+# ---------------------------------------------------------------- search
+
+@dataclass
+class Filters:
+    gospel: str | None = None
+    lang: str | None = None
+    author: str | None = None
+    year: str | None = None
+    genre: str | None = None        # P6.0e: read from each file's front matter (not in the index)
+    lib_root: Path | None = None
+
+    def where(self) -> tuple[str, list]:
+        """SQL condition on `chunks` (author and year matched in Python, see `paths`)."""
+        cond, args = [], []
+        if self.gospel:
+            cond.append("lower(gospel) like ?")
+            args.append(f"%{self.gospel.lower()}%")
+        if self.lang:
+            cond.append("lang = ?")
+            args.append(self.lang)
+        return (" and ".join(cond) or "1"), args
+
+    def paths(self, con) -> list[str] | None:
+        if not (self.gospel or self.lang or self.author or self.year or self.genre):
+            return None
+        cond, args = self.where()
+        out = []
+        for p, au, yr in con.execute(f"select path, author, year from files where {cond}", args):
+            fam = LS.fold(self.author.split(",")[0].strip()) if self.author else ""
+            if self.author and not any(re.search(r"\b" + re.escape(fam), LS.fold(a))
+                                       for a in json.loads(au or "[]")):     # family name
+                continue
+            if not LS.year_ok(yr, self.year):
+                continue
+            if self.genre:
+                f = (self.lib_root or data_root()) / p
+                if not f.exists() or not LS.genre_ok(LS.front(f), self.genre):
+                    continue
+            out.append(p)
+        return out
+
+
+def semantic(con, emb: "Embedder", query: str, k: int, flt: Filters, qv=None,
+             paths: list[str] | None = None) -> list[tuple[int, float]]:
+    """k nearest chunks; `qv` reuses a query vector, `paths` narrows the filter's files."""
+    q = (emb.encode([query])[0] if qv is None else qv).tobytes()
+    if paths is None:
+        paths = flt.paths(con)
+    if paths is None:
+        rows = con.execute("select rowid, distance from vec where embedding match ? and k = ? "
+                           "order by distance", (q, k)).fetchall()
+    elif not paths:
+        return []
+    else:
+        ph = ",".join("?" * len(paths))
+        rows = con.execute(f"select rowid, distance from vec where embedding match ? and k = ? and "
+                           f"rowid in (select id from chunks where path in ({ph})) order by distance",
+                           (q, k, *paths)).fetchall()
+    return [(cid, 1.0 - d) for cid, d in rows]
+
+
+STOP = set("""a an the and or of in on at to for from by with without about into over under
+is are was were be been being do does did has have had not no but if then than that this these
+those what which who whom whose why how where when does says say according view views role
+il lo la i gli le un una uno di da del della dei delle degli al alla nel nella che e o per con
+su tra fra come cosa quale quali perché dove quando secondo nel sul sulla non si è sono
+le la les un une des du de et ou dans sur pour par avec que qui quoi comment pourquoi selon est
+el los las unos unas y en por para con que como qué cuál según es son
+der die das ein eine und oder in auf mit für von zu wie was warum nach ist sind
+và của là những các một có không trong cho với theo như thế nào gì tại sao về được này đó
+mark marco marc marcos markus matthew matteo matthieu mateo matthäus gospel vangelo évangile
+evangelio evangelium commentators commentator commentary commentari scholars explain explains
+interpret interprets interpretation mean meaning passage text verse
+interpretations commentaries argue argues argued argument suggest suggests suggested propose proposes
+proposed prefer prefers preferred discuss discusses discussed assess assesses judge judges defend
+defends deny denies claim claims hold holds read reads reading readings published publish book
+books page pages open find quote quotes cite cites cited expressed handle handles there their they
+them commentatori commento commenti sostengono propongono pagina libro commentaire commentaires""".split())
+# The last lines are question wording (P6.0f): words that ask about the literature, not about the text.
+WORD = re.compile(r"[^\W\d_][^\W\d_'’-]{3,}", re.U)
+GREEK_CH = re.compile(r"[Ͱ-Ͽἀ-῿]")
+GREEK_WORD = re.compile(r"[Ͱ-Ͽἀ-῿][Ͱ-Ͽἀ-῿\u0300-\u036f]{2,}")
+HEBREW_WORD = re.compile(r"[\u05d0-\u05ea][\u0591-\u05c7\u05d0-\u05ea]{1,}")   # P7.3
+VI_CH = re.compile(r"[ăâđêôơưĂÂĐÊÔƠƯẠ-ỹ]")      # letters only Vietnamese uses
+LANG_STOP = {
+    "en": set("the and of is are was what which who how why does do in to with that this".split()),
+    "it": set("il lo gli della delle degli che è sono perché come quale quali nel nella del per".split()),
+    "fr": set("le les des du est sont que qui dans pour avec comment pourquoi selon une".split()),
+    "es": set("el los las del es son que qué cómo por para según una con".split()),
+    "de": set("der die das und ist sind wie was warum nach mit für von zu den dem".split()),
+}
+
+# P6.0f defaults (decision 0031): a plain word found in more than DF_MAX of the chunks (and in
+# more than DF_MIN chunks, so small test indexes keep every word) is dropped from the rg side;
+# at most MAX_WORDS words are searched, the rarest; the dropped words only re-rank the best
+# RESCORE chunks. rg stops after RG_MAX_COUNT lines per file and term.
+DF_SAMPLE = 4000
+DF_MAX = 0.02
+DF_MIN = 200
+MAX_WORDS = 8
+RG_MAX_COUNT = 300
+RESCORE = 1000                     # chunks re-ranked with the common words
+RG_PAR, RG_THREADS = 4, 2          # rg processes at once x threads each: 8 CPU workers at most
+
+
+# Quoted phrases: "…", “…”, «…», and '…' only when the quote marks stand at word edges (so the
+# possessive in "Marcus's … 'x'" does not open a phrase).
+QUOTED = re.compile(r"[\"“«]([^\"“”«»]{4,80})[\"”»]|(?<![\w’'])'([^']{4,80})'(?![\w’])")
+
+
+@dataclass
+class Term:
+    label: str
+    rx: str                 # rg pattern
+    kind: str               # ref | phrase | greek | name | word
+
+
+def query_lang(query: str) -> str | None:
+    """'vi' when two or more Vietnamese-only letters, else a stopword vote (None if no vote)."""
+    if len(VI_CH.findall(query)) >= 2:
+        return "vi"
+    words = [w.lower() for w in re.findall(r"[^\W\d_]+", query)]
+    votes = {lang: sum(w in s for w in words) for lang, s in LANG_STOP.items()}
+    best = max(votes, key=votes.get)
+    return best if votes[best] else None
+
+
+def query_terms(query: str) -> list[Term]:
+    """Lexical terms of a query: Bible references, quoted phrases, Greek words, then other
+    words of 4+ letters that are not stopwords (capitalised after the first word = `name`)."""
+    from bibleref import find_refs
+    out: list[Term] = []
+    used = query
+    for r in find_refs(query):
+        if r.book and r.chapter:
+            try:
+                out.append(Term(r.text, LS.ref_regex(r.book, r.chapter, r.verse), "ref"))
+                used = used.replace(r.text, " ")
+            except Exception:
+                pass
+    for ph in (a or b for a, b in QUOTED.findall(used)):
+        ph = ph.strip(" ,.;:?!()")
+        if len(ph.split()) >= 2:
+            out.append(Term(ph, r"(?i)" + r"\s+".join(re.escape(w) for w in ph.split()), "phrase"))
+    seen = set()
+    for g in GREEK_WORD.findall(used):               # Greek from 3 letters (ἵνα, ὅτι), always kept
+        if g.lower() not in seen:
+            seen.add(g.lower())
+            out.append(Term(g, LS.greek_regex(g), "greek"))
+    for h in HEBREW_WORD.findall(used):              # P7.3: pointed Hebrew is one term
+        f = LS.fold(h)
+        if len(f) >= 2 and f not in seen:
+            seen.add(f)
+            out.append(Term(h, r"\p{M}*".join(re.escape(c) for c in f) + r"\p{M}*", "greek"))
+    first = True
+    for m in WORD.finditer(used):
+        w = m.group()
+        lw = w.lower()
+        is_first, first = first, False
+        if lw in STOP or lw in seen or (HEBREW_WORD.match(w) and LS.fold(w) in seen):
+            continue
+        seen.add(lw)
+        if GREEK_CH.search(w):
+            out.append(Term(w, LS.greek_regex(w), "greek"))
+        else:
+            kind = "name" if w[0].isupper() and not is_first else "word"
+            out.append(Term(w, r"(?i)\b" + re.escape(w), kind))
+    return out
+
+
+def query_patterns(query: str) -> list[tuple[str, str]]:
+    """(label, rg pattern) for every term of a query (all of them; used for highlighting)."""
+    return [(t.label, t.rx) for t in query_terms(query)]
+
+
+def py_pattern(p: str) -> re.Pattern:
+    return re.compile(p.replace(r"\p{M}*", "[̀-ͯ]*"))
+
+
+_SAMPLES: dict[tuple, dict] = {}
+_SPANS: dict[tuple, tuple] = {}      # (index key, path) -> (line starts, (line end, chunk id))
+
+
+def hash_cut(n: int, want: int | None = None) -> str:
+    """Hex prefix below which about `want` (DF_SAMPLE) of `n` uniformly spread text hashes
+    fall; hashes are lowercase hex, so a string compare is a numeric one."""
+    want = DF_SAMPLE if want is None else want
+    if n <= want:
+        return "g"                                   # above every hex digit: all chunks
+    return format(int(16 ** 8 * want / n), "08x")
+
+
+def chunk_sample(con) -> dict:
+    """{"n": chunk count, "texts": a sample of about DF_SAMPLE chunk texts, "low": the same
+    texts lowercased and joined by NUL, "joined": not lowercased, "ends": end offset of each text in "low", "df": cache},
+    cached per index.
+
+    P6.1b: the sample is the chunks whose text hash falls below a threshold (hash order), so it
+    depends only on the chunk texts, not on row ids: an incremental reindex that appends new
+    ids no longer swaps the sample (P6.0i, case df-sample-tied-to-chunk-ids). A chunk whose
+    text did not change stays in or out of the sample."""
+    n, mx = con.execute("select count(*), coalesce(max(id), 0) from chunks").fetchone()
+    db = next((r[2] for r in con.execute("pragma database_list") if r[1] == "main"), "")
+    key = (db or id(con), n, mx)
+    if key not in _SAMPLES:
+        texts = [t for (t,) in con.execute(
+            "select text from chunks where hash < ? order by hash, id", (hash_cut(n),))]
+        ends, pos = [], 0
+        for t in texts:
+            pos += len(t) + 1
+            ends.append(pos)
+        _SAMPLES[key] = {"key": key, "n": n, "texts": texts, "low": "\0".join(t.lower() for t in texts),
+                         "joined": "\0".join(texts),
+                         "ends": ends, "df": {}}
+    return _SAMPLES[key]
+
+
+def forget_index(db: str, keep: tuple | None = None) -> None:
+    """Drop the cached samples, spans and book names of index file `db` (after a reload), except
+    the ones of its current content `keep` = (chunks, largest id)."""
+    def gone(k) -> bool:
+        return k[0] == db and (keep is None or tuple(k[1:3]) != tuple(keep))
+    for k in [k for k in _SAMPLES if gone(k)]:
+        _SAMPLES.pop(k, None)
+    for k in [k for k in _SPANS if gone(k[0])]:
+        _SPANS.pop(k, None)
+    for k in [k for k in _NAMES if gone(k)]:
+        _NAMES.pop(k, None)
+    for k in [k for k in _INDEX_PATH if gone(k[0])]:
+        _INDEX_PATH.pop(k, None)
+
+
+def est_df(con, t: "Term | str") -> float:
+    """Estimated number of chunks holding a term (from the sample). Plain words are matched
+    on the lowercased sample (fast); other patterns text by text."""
+    import bisect
+    s = chunk_sample(con)
+    rx = t if isinstance(t, str) else t.rx
+    if rx not in s["df"]:
+        ends, hit, pos = s["ends"], 0, 0
+        if not isinstance(t, str) and t.kind in ("word", "name"):
+            w, low = t.label.lower(), s["low"]          # str.find: about 20 times faster than re
+            while (i := low.find(w, pos)) >= 0:
+                if i and (low[i - 1].isalnum() or low[i - 1] == "_"):
+                    pos = i + 1                         # not at a word start: keep looking
+                    continue
+                d = bisect.bisect_right(ends, i)        # count each text once, then skip it
+                hit += 1
+                if d >= len(ends):
+                    break
+                pos = ends[d]
+        else:
+            c, text = py_pattern(rx), s["joined"]
+            while (m := c.search(text, pos)):
+                d = bisect.bisect_right(ends, m.start())
+                hit += 1
+                if d >= len(ends):
+                    break
+                pos = ends[d]
+        s["df"][rx] = hit * s["n"] / max(1, len(s["texts"]))
+    return s["df"][rx]
+
+
+def foreign_query(query: str, flt: Filters) -> bool:
+    """The question's own words will not be in the books: Vietnamese, or a language filter
+    that differs from the question language."""
+    ql = query_lang(query)
+    return ql == "vi" or bool(flt.lang and ql and flt.lang != ql)
+
+
+def lexical_plan(con, query: str, flt: Filters) -> list[Term]:
+    """The terms rg searches: references, Greek and (unless the query is foreign) quoted
+    phrases always; words only when rare enough, at most MAX_WORDS, rarest first. In a foreign
+    query only names without Vietnamese letters stay (Wrede, Chrysostom, Lane)."""
+    foreign = foreign_query(query, flt)
+    keep, words = [], []
+    for t in query_terms(query):
+        if t.kind in ("ref", "greek"):
+            keep.append(t)
+        elif t.kind == "phrase":
+            if not foreign:
+                keep.append(t)
+        elif foreign and (t.kind == "word" or VI_CH.search(t.label)):
+            continue
+        else:
+            words.append(t)
+    if words:
+        n = chunk_sample(con)["n"]
+        lim = max(DF_MIN, DF_MAX * n)
+        rated = sorted(((est_df(con, t), i, t) for i, t in enumerate(words)), key=lambda x: x[:2])
+        rare = [t for d, _, t in rated if d <= lim]
+        keep += rare[:MAX_WORDS]
+        for t in rare[MAX_WORDS:] + [t for d, _, t in rated if d > lim]:
+            keep.append(Term(t.label, t.rx, "common"))   # not searched; only adds to the score
+    return keep
+
+
+def exact_plan(plan: list[Term]) -> list[Term]:
+    """The plan of the rg-only mode ("Exact words"): when every word is frequent ("common", left
+    to the semantic leg in hybrid), rg has nothing to search and the answer would be empty
+    (`parable`, `regno di Dio`: 0 hits since P6.0). Then the frequent words are searched after
+    all, rarest first, at most MAX_WORDS (P8.5a-fix)."""
+    if any(t.kind != "common" for t in plan):
+        return plan
+    common = [t for t in plan if t.kind == "common"]
+    return [Term(t.label, t.rx, "word") for t in common[:MAX_WORDS]] + common[MAX_WORDS:]
+
+
+def lexical_strength(plan: list[Term]) -> str:
+    """'strong' when rg has a reference, phrase or Greek term; 'weak' with words only; 'none'."""
+    plan = [t for t in plan if t.kind != "common"]
+    if any(t.kind in ("ref", "phrase", "greek") for t in plan):
+        return "strong"
+    return "weak" if plan else "none"
+
+
+def lexical(con, query: str, k: int, flt: Filters, lib_root: Path | None = None,
+            plan: list[Term] | None = None, timing: dict | None = None) -> list[tuple[int, float]]:
+    plan = lexical_plan(con, query, flt) if plan is None else plan
+    files = lexical_files(con, plan, flt, lib_root)
+    if not files:
+        return []
+    t0 = time.perf_counter()
+    found = lexical_grep(plan, files)
+    t1 = time.perf_counter()
+    out = lexical_score(con, plan, found, k)
+    if timing is not None:
+        timing["rg"] = timing.get("rg", 0.0) + t1 - t0
+        timing["rg_score"] = timing.get("rg_score", 0.0) + time.perf_counter() - t1
+    return out
+
+
+def lexical_files(con, plan: list[Term], flt: Filters, lib_root: Path | None = None) -> list[Path]:
+    """The library files rg reads for `plan` (none when the plan has no searched term)."""
+    if not any(t.kind != "common" for t in plan):
+        return []
+    paths = flt.paths(con)
+    if paths is None:
+        paths = [p for (p,) in con.execute("select path from files")]
+    root = lib_root or flt.lib_root or data_root()
+    return [root / p for p in paths]
+
+
+def lexical_grep(plan: list[Term], files: list[Path]) -> list[list]:
+    """rg lines per searched term. Uses no SQLite connection, so it can run in a thread while
+    the semantic side uses the connection (P6.0h)."""
+    pats = [t for t in plan if t.kind != "common"]
+    use_rg = bool(LS.rg_path())
+
+    def grep_one(t: Term) -> list:
+        rx = t.rx if use_rg else py_pattern(t.rx).pattern     # libsearch falls back to Python re
+        return list(LS.grep(rx, files, max_count=RG_MAX_COUNT, threads=RG_THREADS,
+                            multiline=t.kind == "phrase"))     # library lines are often hard-wrapped
+
+    # One rg per term, a few at once: one ORed pattern with (?i) over every term was
+    # 100-300 times slower than the terms one by one (P6.0f).
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(RG_PAR if use_rg else 1) as ex:
+        return list(ex.map(grep_one, pats))
+
+
+def lexical_score(con, plan: list[Term], found: list[list], k: int) -> list[tuple[int, float]]:
+    """Chunks holding the rg lines, scored by the idf of their terms; common words re-rank."""
+    import bisect
+    pats = [t for t in plan if t.kind != "common"]
+    common = [t for t in plan if t.kind == "common"]
+    spans: dict[str, tuple[list[int], list[tuple[int, int]]] | None] = {}
+    key = chunk_sample(con)["key"]
+    hits: dict[int, set[int]] = {}                       # chunk id -> term indexes
+    for j, lines in enumerate(found):
+        for path, ln, _ in lines:
+            r = index_path(con, path, key)
+            if r not in spans:
+                spans[r] = _SPANS.get((key, r))
+            if spans[r] is None:
+                rows = con.execute("select line_start, line_end, id from chunks where path = ? "
+                                   "order by line_start", (r,)).fetchall()
+                spans[r] = _SPANS[(key, r)] = ([a for a, _, _ in rows], [(b, c) for _, b, c in rows])
+            starts, ends = spans[r]
+            i = bisect.bisect_right(starts, ln) - 1
+            if i >= 0 and ln <= ends[i][0]:
+                hits.setdefault(ends[i][1], set()).add(j)
+    if not hits:
+        return []
+    n = chunk_sample(con)["n"]
+    idf = [math.log(1 + n / (est_df(con, t) + 0.5)) for t in pats]
+    scored = [(cid, sum(idf[j] for j in s)) for cid, s in hits.items()]
+    scored.sort(key=lambda x: (-x[1], x[0]))
+    if common:                       # common words re-rank the best chunks found by the rare terms
+        top = scored[:RESCORE]
+        cidf = [math.log(1 + n / (est_df(con, t) + 0.5)) for t in common]
+        crx = [py_pattern(t.rx) for t in common]
+        ph = ",".join("?" * len(top))
+        text = dict(con.execute(f"select id, text from chunks where id in ({ph})", [c for c, _ in top]))
+        top = [(c, s + sum(w for w, rx in zip(cidf, crx) if rx.search(text.get(c, "")))) for c, s in top]
+        scored = sorted(top, key=lambda x: (-x[1], x[0])) + scored[RESCORE:]
+    return scored[:k]
+
+
+_NAMES: dict[tuple, list] = {}
+NAMED_MAX_TITLE_BOOKS = 3          # a title shared by more books is generic ("The Gospel of Mark")
+
+
+def book_names(con, lib_root: Path | None = None) -> list[tuple[str, set[str], str]]:
+    """(path, author family names, folded short title) per indexed file, cached per index."""
+    key = chunk_sample(con)["key"]
+    if key not in _NAMES:
+        out = []
+        for p, au in con.execute("select path, author from files"):
+            fams = set()
+            for a in json.loads(au or "[]"):
+                a = re.sub(r"\(.*?\)", "", a).strip()
+                f = a.split(",")[0].strip() if "," in a else (a.split()[-1] if a.split() else "")
+                if len(f) >= 4 and f.lower() not in STOP:
+                    fams.add(f)
+            f = (lib_root or data_root()) / p
+            title = LS.front(f).get("title") or "" if f.exists() else ""
+            short = re.split(r"[.:(\[]", str(title))[0].strip()
+            out.append((p, fams, LS.fold(short) if len(short) >= 12 else ""))
+        _NAMES[key] = out
+    return _NAMES[key]
+
+
+def named_paths(con, query: str, flt: Filters) -> list[str]:
+    """Files whose author's family name (as a capitalised word) or short title is in the
+    query: "In Jacobsen's Mark …", "Nel commentario «Marco. Vangelo di una notte» …"."""
+    fq = LS.fold(query)
+    by_title = [p for p, _, t in book_names(con, flt.lib_root) if t and t in fq]
+    if len(by_title) > NAMED_MAX_TITLE_BOOKS:
+        by_title = []
+    by_author = [p for p, fams, _ in book_names(con, flt.lib_root)
+                 if any(re.search(r"\b" + re.escape(f) + r"\b", query) for f in fams)]
+    out = sorted(set(by_title) | set(by_author))
+    allowed = flt.paths(con)
+    return [p for p in out if allowed is None or p in set(allowed)]
+
+
+def rrf(lists: list[list[tuple[int, float]]], k: int, rrf_k: int = RRF_K,
+        weights: list[float] | None = None) -> list[tuple[int, float]]:
+    score: dict[int, float] = {}
+    for n, lst in enumerate(lists):
+        w = weights[n] if weights else 1.0
+        for rank, (cid, _) in enumerate(lst, 1):
+            score[cid] = score.get(cid, 0.0) + w / (rrf_k + rank)
+    return sorted(score.items(), key=lambda x: (-x[1], x[0]))[:k]
+
+
+LEX_WEIGHT = {"strong": 1.0, "weak": 0.5}     # RRF weight of the rg list (semantic: 1.0)
+
+
+def fuse(lex: list[tuple[int, float]], sem: list[tuple[int, float]], k: int, strength: str,
+         foreign: bool = False, named: list[tuple[int, float]] | None = None,
+         ) -> list[tuple[int, float]]:
+    """Hybrid ranking (P6.0f, decision 0031).
+
+    - Foreign query (Vietnamese, or a language filter unlike the question) or no rg terms:
+      the semantic list alone; rg had hit@10 0.00 on Vietnamese questions.
+    - Otherwise weighted RRF (k = 60): rg weight 1.0 when it has a reference, phrase or Greek
+      term ('strong'), 0.5 with plain words only ('weak'); semantic 1.0.
+    - Named books (an author or a title of the library in the query): a semantic search inside
+      those books is fused (RRF, weight 1) with the ranking above."""
+    if foreign or strength == "none" or not lex:
+        base = sem
+    else:
+        base = rrf([lex, sem], max(len(lex), len(sem), k) * 2, weights=[LEX_WEIGHT[strength], 1.0])
+    if named:
+        return rrf([base, named], k)
+    return base[:k]
+
+
+# ---------------------------------------------------------------- FTS5 BM25 lexical leg (P6.3)
+#
+# The default lexical side since P6.3c (decision 0038, accepting 0036); `--lex rg` keeps rg.
+# The FTS table lives in its own file next to the index (`<index>.fts5.sqlite`), so building it
+# never writes the semantic index. When that file is missing or stale the search warns once on
+# stderr and runs rg instead (`fts_fallback`); it never fails for want of the table.
+
+LEX_DEFAULT = "fts5"
+LEX_CHOICES = ("rg", "fts5")
+FTS_VERSION = "fts5-fold-1"
+_FTS_MAP = str.maketrans({"đ": "d", "Đ": "d", "ς": "σ", "ø": "o", "Ø": "o", "ł": "l", "Ł": "l",
+                          "ß": "ss", "æ": "ae", "Æ": "ae", "œ": "oe", "Œ": "oe"})
+FTS_TOK = re.compile(r"\w+", re.U)
+
+
+def fts_fold(s: str) -> str:
+    """Accent and case fold for the FTS table and its queries: NFD, combining marks dropped
+    (polytonic Greek breathings and accents, Hebrew points, Latin accents), lower case, final
+    sigma to σ, đ to d. FTS5's own `remove_diacritics` leaves Greek, Hebrew and đ alone."""
+    s = unicodedata.normalize("NFD", s.translate(_FTS_MAP))
+    return "".join(ch for ch in s if not unicodedata.combining(ch)).lower().translate(_FTS_MAP)
+
+
+def fts_path(db: Path | str) -> Path:
+    db = Path(db)
+    return db.with_name(db.stem + ".fts5.sqlite")
+
+
+def _index_stamp(con) -> dict:
+    n, mx = con.execute("select count(*), coalesce(max(id), 0) from chunks").fetchone()
+    return {"chunks": n, "max_id": mx}
+
+
+def build_fts(src: Path, out: Path | None = None, log=_log) -> dict:
+    """Contentless FTS5 table `fts(body)` with rowid = chunk id, over the folded chunk text of
+    the index `src` (opened read-only). Written to a temporary file, then renamed over `out`."""
+    out = fts_path(src) if out is None else Path(out)
+    if out.resolve() == Path(src).resolve():
+        raise SystemExit("refusing to write the FTS table into the semantic index")
+    s = sqlite3.connect(ro_uri(src), uri=True)
+    stamp = _index_stamp(s)
+    tmp = out.with_name(out.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    d = sqlite3.connect(tmp)
+    d.execute("pragma journal_mode=off")
+    d.execute("pragma synchronous=off")
+    # columnsize=0 and detail=full as measured in P6.0k (bm25 without a stored doc length)
+    d.execute("create virtual table fts using fts5(body, content='', columnsize=0, detail=full, "
+              "tokenize='unicode61')")
+    d.execute("create table meta(k text primary key, v text)")
+    t0 = time.perf_counter()
+    batch, n = [], 0
+    for cid, text in s.execute("select id, text from chunks order by id"):
+        batch.append((cid, fts_fold(text)))
+        n += 1
+        if len(batch) == 5000:
+            d.executemany("insert into fts(rowid, body) values (?, ?)", batch)
+            batch = []
+            if n % 50000 == 0:
+                log(f"fts: {n} chunks, {time.perf_counter() - t0:.0f} s")
+    if batch:
+        d.executemany("insert into fts(rowid, body) values (?, ?)", batch)
+    d.commit()
+    t1 = time.perf_counter()
+    d.execute("insert into fts(fts) values ('optimize')")
+    meta = stamp | {"version": FTS_VERSION, "src": str(src),
+                    "built_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    d.executemany("insert into meta values (?, ?)", [(k, json.dumps(v)) for k, v in meta.items()])
+    d.commit()
+    d.close()
+    s.close()
+    os.replace(tmp, out)
+    return meta | {"out": str(out), "insert_s": round(t1 - t0, 1),
+                   "optimize_s": round(time.perf_counter() - t1, 1),
+                   "mb": round(out.stat().st_size / 1e6, 1)}
+
+
+class FtsMissing(RuntimeError):
+    pass
+
+
+_FTS_WARNED: set[str] = set()
+
+
+def fts_fallback(err: Exception) -> None:
+    """Warn on stderr (once per message per process) that the fts5 side runs rg instead."""
+    msg = f"semsearch: {err}; falling back to rg for the lexical side"
+    if msg not in _FTS_WARNED:
+        _FTS_WARNED.add(msg)
+        print(msg, file=sys.stderr, flush=True)
+
+
+def fts_connect(db_file: str) -> sqlite3.Connection:
+    """Read-only connection to the FTS file of the index `db_file`, with the index attached
+    as `m`. Raises FtsMissing when the file is absent, of another version, or stale (the
+    index's chunk count or largest id differ from the build)."""
+    if not db_file:
+        raise FtsMissing("no FTS table for an in-memory index")
+    f = fts_path(db_file)
+    if not f.exists():
+        raise FtsMissing(f"no FTS table {f}; build it with `semsearch.py fts-index --db {db_file}`")
+    c = sqlite3.connect(ro_uri(f), uri=True, check_same_thread=False)
+    c.execute("attach database ? as m", (ro_uri(db_file),))
+    meta = {k: json.loads(v) for k, v in c.execute("select k, v from meta")}
+    now = _index_stamp(_AttachedChunks(c))
+    if meta.get("version") != FTS_VERSION or any(meta.get(k) != now[k] for k in now):
+        c.close()
+        raise FtsMissing(f"FTS table {f} is stale ({ {k: meta.get(k) for k in now} } vs {now}); "
+                         f"rebuild it with `semsearch.py fts-index --db {db_file}`")
+    return c
+
+
+class _AttachedChunks:
+    """`_index_stamp` over the attached index (`m.chunks`)."""
+
+    def __init__(self, c):
+        self.c = c
+
+    def execute(self, sql, *a):
+        return self.c.execute(sql.replace(" from chunks", " from m.chunks"), *a)
+
+
+# ---------------------------------------------------------------- Greek/Hebrew lemmas (P7.3)
+#
+# `tools/lemmas.py` builds `<index>.lemmas.sqlite` (corpus forms -> lemma, from MorphGNT, the
+# CLTK Morpheus table and OSHB; decision 0048) as the last step of `fts-index`. Besides the
+# form table it holds `lfts(lem)`: per chunk the lemma key of every Greek and Hebrew word, so
+# bm25 counts all forms of a lemma as one term (OR-ing the forms into the body query instead
+# ranked grammar tables first: a rare form's idf outweighs the passage). A Greek or Hebrew
+# query word with a known lemma gets a second bm25 list on `lfts`, RRF-fused with the body
+# list (weight LEMMA_WEIGHT for a word lookup, LEMMA_WEIGHT_MIXED inside a longer question),
+# so the exact form still ranks first and inflected forms follow.
+# A lemma found in more than LEMMA_DF_MAX of the chunks (ὁ, εἰμί, αὐτός, καί) is not expanded.
+# `lemma=False` turns it off; without the lemma file the search runs as before (one warning).
+
+LEMMA_DEFAULT = True
+LEMMA_DF_MAX = 0.02                # of the chunks, summed over the lemma's forms
+LEMMA_MAX_FORMS = 200              # most frequent corpus forms kept per lemma (hit notes)
+LEMMA_WEIGHT = 1.0                 # RRF weight of the lemma list when the query is only the word(s)
+LEMMA_WEIGHT_MIXED = 0.1           # ... and inside a longer question (qrels.v2 sweep, P7.3)
+
+
+def lemma_df_cap(n_chunks: int) -> float:
+    """Chunks a lemma may be found in and still be expanded (small test indexes keep all)."""
+    return max(DF_MIN, LEMMA_DF_MAX * n_chunks)
+
+
+def lemma_expansions(db_file: str, plan: list[Term], lemma: bool | None = None) -> dict:
+    """{term label: {"lemmas": [display], "gloss": [...], "forms": {folded form: lemma
+    display}}} for the plan's single-word Greek and Hebrew terms whose lemma is known and not
+    too common. Empty when lemma is off or the lemma file is missing or stale."""
+    if not (LEMMA_DEFAULT if lemma is None else lemma) or not db_file:
+        return {}
+    terms = [t for t in plan if t.kind == "greek" and len(FTS_TOK.findall(fts_fold(t.label))) == 1]
+    if not terms:
+        return {}
+    import lemmas as LM
+    lm = LM.open_for(db_file)
+    if lm is None:
+        return {}
+    n = (lm.meta.get("fts") or {}).get("chunks") or 1
+    out = {}
+    for t in terms:
+        x = lm.expand(t.label)
+        keep = [l for l in x["lemmas"] if (l.get("doc") or 0) <= lemma_df_cap(n)]
+        if not keep:
+            continue
+        forms: dict[str, str] = {}
+        for l in keep:
+            for f in lm.top_forms(l["lemma"], LEMMA_MAX_FORMS):
+                forms.setdefault(f, l["display"])
+        out[t.label] = {"lemmas": [l["display"] for l in keep], "keys": [l["lemma"] for l in keep],
+                        "gloss": [l.get("gloss") for l in keep], "forms": forms}
+    return out
+
+
+def lemma_weight(plan: list[Term], exp: dict) -> float:
+    """LEMMA_WEIGHT when every searched term is an expanded Greek/Hebrew word (a word lookup);
+    LEMMA_WEIGHT_MIXED when the query also has other words, phrases or names: in a question
+    the lemma list is one cue among many (weight 1.0 there cost 0.004 nDCG@10 on qrels.v2)."""
+    rest = [t for t in plan if t.kind not in ("ref", "common") and t.label not in exp]
+    return LEMMA_WEIGHT_MIXED if rest else LEMMA_WEIGHT
+
+
+def lemma_matches(text: str, exp: dict) -> list[dict]:
+    """"matched as lemma of X": the words of a hit's text that matched through a lemma, not as
+    the query's own form. [{form, lemma, query}] in text order, one per folded form."""
+    if not exp:
+        return []
+    import lemmas as LM
+    out = []
+    for label, e in exp.items():
+        own = {fts_fold(label)}
+        for m in LM.matched_forms(text, e["forms"], skip=own):
+            out.append(m | {"query": label})
+    return out
+
+
+def fts_match(plan: list[Term]) -> tuple[str, bool]:
+    """The FTS5 MATCH string for a lexical plan: every searched term that is not a Bible
+    reference becomes one folded phrase, OR-ed (common words, which rg also skips, stay out:
+    an uncapped OR query has 2-3 s tails, P6.0k). Second value: a phrase or Greek term.
+    """
+    parts, strong = [], False
+    for t in plan:
+        if t.kind in ("ref", "common"):
+            continue
+        toks = FTS_TOK.findall(fts_fold(t.label))
+        if not toks:
+            continue
+        parts.append('"' + " ".join(toks) + '"')
+        strong |= t.kind in ("phrase", "greek")
+    return " OR ".join(dict.fromkeys(parts)), strong
+
+
+def lemma_search(fc, db_file: str, exp: dict, paths: list[str] | None,
+                 n: int) -> list[tuple[int, float]]:
+    """Chunks by bm25 on the lemma column `lfts` for the expanded terms' lemma keys (OR)."""
+    import lemmas as LM
+    keys = dict.fromkeys(LM.lemma_key_token(k) for e in exp.values() for k in e["keys"])
+    if not keys or (paths is not None and not paths):
+        return []
+    if "lm" not in {r[1] for r in fc.execute("pragma database_list")}:
+        fc.execute("attach database ? as lm", (ro_uri(LM.corpus_path(db_file)),))
+    q = " OR ".join('"' + k + '"' for k in keys)
+    sql, args = "select rowid, bm25(lfts) from lm.lfts where lfts match ?", [q]
+    if paths is not None:
+        sql += f" and +rowid in (select id from m.chunks where path in ({','.join('?' * len(paths))}))"
+        args += list(paths)
+    sql += " order by bm25(lfts) limit ?"
+    return [(c, -s) for c, s in fc.execute(sql, args + [n]).fetchall()]
+
+
+def bm25_search(fc, plan: list[Term], paths: list[str] | None, n: int) -> list[tuple[int, float]]:
+    """Chunks by FTS5 bm25 for the plan's non-reference terms; `paths` limits the files."""
+    q, _ = fts_match(plan)
+    if not q or (paths is not None and not paths):
+        return []
+    sql, args = "select rowid, bm25(fts) from fts where fts match ?", [q]
+    if paths is not None:
+        # `+rowid`: a bare rowid IN (...) is pushed into FTS5 as one lookup per allowed chunk
+        # (5-9 s with a year or genre filter); `+` keeps it a filter on the matches (6-18 ms)
+        sql += f" and +rowid in (select id from m.chunks where path in ({','.join('?' * len(paths))}))"
+        args += list(paths)
+    sql += " order by bm25(fts) limit ?"
+    return [(c, -s) for c, s in fc.execute(sql, args + [n]).fetchall()]
+
+
+def lexical_fts(con, plan: list[Term], flt: Filters, n: int, timing: dict | None = None,
+                fc=None, paths: list[str] | None | bool = False,
+                lemma: bool | None = None) -> list[tuple[int, float]]:
+    """The fts5 lexical leg: bm25 over the words, phrases, names and Greek terms. A query
+    with a Bible reference also runs today's rg side on the whole plan (references, words,
+    common-word rescoring) and RRF-fuses it with the bm25 list, equal weights, as measured in
+    P6.0k: rg on the reference terms alone lost 0.025 nDCG@10 on qrels.v2 (P6.3).
+    Greek and Hebrew terms are expanded to their lemma's forms (P7.3) unless `lemma` is False."""
+    if paths is False:
+        paths = flt.paths(con)
+    t0 = time.perf_counter()
+    own = fc is None
+    fc = fts_connect(_db_file(con)) if own else fc
+    try:
+        bm = bm25_search(fc, plan, paths, n)
+        exp = lemma_expansions(_db_file(con), plan, lemma)
+        if exp:
+            t0 = _add(timing, "bm25", t0)
+            try:
+                lb = lemma_search(fc, _db_file(con), exp, paths, n)
+            except sqlite3.Error as e:                   # a lemma file of an older layout
+                lb = []
+                fts_fallback(FtsMissing(f"lemma search failed ({e})"))
+            if lb:
+                bm = rrf([bm, lb], n, weights=[1.0, lemma_weight(plan, exp)]) if bm else lb
+            t0 = _add(timing, "lemma", t0)
+    finally:
+        if own:
+            fc.close()
+    t0 = _add(timing, "bm25", t0)
+    rg = []
+    if any(t.kind == "ref" for t in plan):
+        files = lexical_files(con, plan, flt)
+        if files:
+            found = lexical_grep(plan, files)
+            t0 = _add(timing, "rg", t0)
+            rg = lexical_score(con, plan, found, n)
+            _add(timing, "rg_score", t0)
+    if rg and bm:
+        return rrf([rg, bm], 2 * n)
+    return rg or bm
+
+
+QCACHE_MAX = 512                   # query vectors kept per embedder (P6.0h)
+
+
+def query_vector(emb, query: str):
+    """The query's embedding, from a small LRU cache kept on the embedder (a repeated or
+    re-ranked query skips the encode). An embedder that takes no attributes is not cached."""
+    from collections import OrderedDict
+    cache = getattr(emb, "_qcache", None)
+    if cache is None:
+        cache = OrderedDict()
+        try:
+            emb._qcache = cache
+        except AttributeError:
+            return emb.encode([query])[0]
+    if query in cache:
+        cache.move_to_end(query)
+        return cache[query]
+    v = emb.encode([query])[0]
+    cache[query] = v
+    while len(cache) > QCACHE_MAX:
+        cache.popitem(last=False)
+    return v
+
+
+def clear_query_cache(emb) -> None:
+    c = getattr(emb, "_qcache", None)
+    if c is not None:
+        c.clear()
+
+
+PARALLEL = True                    # hybrid: rg in a thread while the semantic side runs
+
+
+def _add(timing: dict | None, stage: str, t0: float) -> float:
+    t = time.perf_counter()
+    if timing is not None:
+        timing[stage] = timing.get(stage, 0.0) + t - t0
+    return t
+
+
+def run_search(con, emb, query: str, k: int, flt: Filters, mode: str, pool: int = 100,
+               reranker=None, timing: dict | None = None, parallel: bool | None = None,
+               lex: str | None = None, lemma: bool | None = None):
+    """mode semantic | rg | bm25 | hybrid | rerank (hybrid, then the first RERANK_DEPTH chunks
+    re-ordered by the cross-encoder; `reranker` defaults to a shared lazy `Reranker`).
+
+    `lex` picks the hybrid's lexical side: "fts5" (default since P6.3c, decision 0038: FTS5
+    bm25 on folded text, references still by rg; needs `fts-index`, else falls back to rg
+    with a stderr warning) or "rg" (decision 0031). Mode `bm25` is the fts5 lexical leg alone
+    (rg mode when the table is missing or stale).
+
+    `timing`, when given, receives seconds per stage (P6.0h): plan (query terms, df, named
+    books), encode, knn, knn_named, rg (rg processes, wall), rg_score (lines to chunks),
+    rg_wait (time the semantic side waited for the rg side), fuse, rerank, total. In hybrid
+    the rg side runs in a thread while the query is encoded and the KNN runs (`parallel`,
+    default PARALLEL; an in-memory index stays serial); the ranking is the same either way.
+    The fts5 side adds the stage bm25 (and lemma, P7.3: Greek and Hebrew words expanded to
+    every corpus form of their lemma; `lemma=False` turns it off, None = LEMMA_DEFAULT)."""
+    t_start = time.perf_counter()
+    lex = lex or LEX_DEFAULT
+    if lex not in LEX_CHOICES:
+        raise ValueError(f"lex must be one of {LEX_CHOICES}")
+    if mode == "rerank":
+        ranked = run_search(con, emb, query, max(k, RERANK_DEPTH), flt, "hybrid", pool,
+                            timing=timing, parallel=parallel, lex=lex, lemma=lemma)
+        t0 = time.perf_counter()
+        out = rerank(con, reranker or default_reranker(), query, ranked)[:k]
+        _add(timing, "rerank", t0)
+        if timing is not None:
+            timing["total"] = time.perf_counter() - t_start
+        return out
+    if mode == "semantic":
+        t0 = time.perf_counter()
+        qv = query_vector(emb, query)
+        t0 = _add(timing, "encode", t0)
+        out = semantic(con, emb, query, k, flt, qv=qv)
+        _add(timing, "knn", t0)
+    elif mode == "rg":
+        t0 = time.perf_counter()
+        plan = exact_plan(lexical_plan(con, query, flt))
+        _add(timing, "plan", t0)
+        out = lexical(con, query, k, flt, plan=plan, timing=timing)
+    elif mode == "bm25":
+        t0 = time.perf_counter()
+        plan = lexical_plan(con, query, flt)
+        _add(timing, "plan", t0)
+        try:
+            out = lexical_fts(con, plan, flt, k, timing, lemma=lemma)[:k] if plan else []
+        except FtsMissing as e:                          # P6.3c: never fail, run rg instead
+            fts_fallback(e)
+            out = lexical(con, query, k, flt, plan=plan, timing=timing)
+    else:
+        out = _hybrid(con, emb, query, max(pool, k), k, flt, timing,
+                      PARALLEL if parallel is None else parallel, lex, lemma)
+    if timing is not None:
+        timing["total"] = time.perf_counter() - t_start
+    return out
+
+
+def _db_file(con) -> str:
+    return next((r[2] for r in con.execute("pragma database_list") if r[1] == "main"), "") or ""
+
+
+def _hybrid(con, emb, query: str, n: int, k: int, flt: Filters, timing: dict | None,
+            parallel: bool, lex_kind: str = "rg", lemma: bool | None = None) -> list[tuple[int, float]]:
+    t0 = time.perf_counter()
+    plan = lexical_plan(con, query, flt)
+    foreign = foreign_query(query, flt)
+    files = lexical_files(con, plan, flt) if plan and not foreign else []
+    paths = named_paths(con, query, flt)
+    fpaths = flt.paths(con) if files and lex_kind == "fts5" else None
+    db = _db_file(con) if files and parallel else ""
+    t0 = _add(timing, "plan", t0)
+    lt: dict = {}
+
+    def lex_side(c) -> list[tuple[int, float]]:
+        if lex_kind == "fts5":
+            try:
+                return lexical_fts(c, plan, flt, n, lt, paths=fpaths, lemma=lemma)
+            except FtsMissing as e:                      # P6.3c: never fail, run rg instead
+                fts_fallback(e)
+        t = time.perf_counter()
+        found = lexical_grep(plan, files)
+        t = _add(lt, "rg", t)
+        out = lexical_score(c, plan, found, n)
+        _add(lt, "rg_score", t)
+        return out
+
+    def lex_thread() -> list[tuple[int, float]]:
+        # its own read-only connection: a sqlite3 connection is not shared across threads
+        c = sqlite3.connect(ro_uri(db), uri=True)
+        try:
+            return lex_side(c)
+        finally:
+            c.close()
+
+    fut = ex = None
+    lex: list[tuple[int, float]] = []
+    if db:
+        from concurrent.futures import ThreadPoolExecutor
+        ex = ThreadPoolExecutor(1)
+        fut = ex.submit(lex_thread)                      # rg + scoring while the query is encoded
+    elif files:
+        lex = lex_side(con)
+        t0 = time.perf_counter()
+    qv = query_vector(emb, query)
+    t0 = _add(timing, "encode", t0)
+    sem = semantic(con, emb, query, n, flt, qv=qv)
+    t0 = _add(timing, "knn", t0)
+    named = semantic(con, emb, query, n, flt, qv=qv, paths=paths) if paths else None
+    t0 = _add(timing, "knn_named", t0)
+    if fut is not None:
+        try:
+            lex = fut.result()
+        finally:
+            ex.shutdown()
+        t0 = _add(timing, "rg_wait", t0)
+    if timing is not None:
+        for st_, v in lt.items():
+            timing[st_] = timing.get(st_, 0.0) + v
+    out = fuse(lex, sem, k, lexical_strength(plan), foreign, named)
+    _add(timing, "fuse", t0)
+    return out
+
+
+def fmt_hit(con, cid: int, score: float) -> str:
+    path, ls, pdf, pr, text = con.execute(
+        "select path, line_start, pdf_start, printed_start, text from chunks where id = ?",
+        (cid,)).fetchone()
+    snip = re.sub(r"\s+", " ", text)[:160]
+    page = f"p. {pr or '?'} (pdf {pdf})" if pdf else "no page"
+    return f"{path}:{ls} | {page} | {score:.3f} | {snip}"
+
+
+# ---------------------------------------------------------------- eval
+
+def chunk_hits(con, cid: int) -> tuple[str, set[int]]:
+    book, pages = con.execute("select book_id, pages from chunks where id = ?", (cid,)).fetchone()
+    return book, {p for p, _ in json.loads(pages)}
+
+
+def score_question(q: dict, ranked: list[int], con, k: int, books: set[str]) -> dict | None:
+    """README 'Scoring': hit when same book_id and the chunk's pages hold pdf_page; recall@k
+    weights relevance 2 as 1 and 1 as 0.5, over min(n, k) entries. Only expected entries in
+    indexed `books` count (a partial index)."""
+    exp = [e for e in q["expected"] if e["book_id"] in books]
+    if not exp:
+        return None
+    w = {(e["book_id"], int(e["pdf_page"])): (1.0 if e.get("relevance") == 2 else 0.5) for e in exp}
+    denom = sum(sorted(w.values(), reverse=True)[:min(len(w), k)])
+    got, first = set(), None
+    for rank, cid in enumerate(ranked[:k], 1):
+        b, pages = chunk_hits(con, cid)
+        hit = {key for key in w if key[0] == b and key[1] in pages}
+        if hit and first is None:
+            first = rank
+        got |= hit
+    return {"recall": sum(w[x] for x in got) / denom, "mrr": 1.0 / first if first else 0.0,
+            "hit": 1.0 if got else 0.0}
+
+
+def q_filters(q: dict) -> Filters:
+    f = q.get("filters") or {}
+    yr = None
+    if f.get("year_from") or f.get("year_to"):
+        yr = f"{f.get('year_from') or ''}-{f.get('year_to') or ''}"
+    return Filters(lang=f.get("lang"), author=f.get("author"), year=yr)
+
+
+# ---------------------------------------------------------------- commands
+
+def pick_files(a) -> list[Path]:
+    files = [Path(f) for f in a.files]
+    if a.book_id:
+        want = set(a.book_id)
+        files += [p for p in LS.lib_files(ROOT / "library") if LS.front(p).get("book_id") in want]
+    if a.all:
+        files = LS.lib_files(ROOT / "library")
+    out, seen = [], set()
+    for f in files:
+        if f.suffix == ".md" and f.name != "INDEX.md" and f not in seen:
+            seen.add(f)
+            out.append(f)
+    return out
+
+
+def cmd_index(a) -> int:
+    files = pick_files(a)
+    if not files and not a.prune:
+        raise SystemExit("no files (give FILES, --book-id or --all)")
+    emb = LazyEmbedder(a.device, a.fp16, a.threads)
+    con = connect(a.db)
+    check_model(con, emb)
+    t0 = time.perf_counter()
+    st = index_files(con, files, emb, a.batch)
+    if a.all or a.prune:
+        present = {rel(p) for p in LS.lib_files(ROOT / "library")}
+        st["dropped"] += prune(con, present)
+    st["wall_s"] = round(time.perf_counter() - t0, 1)
+    st["chunks_per_s"] = round(st["embedded"] / st["embed_s"], 2) if st["embed_s"] else None
+    st["device"] = f"{emb.device} {emb.dtype}"
+    print(json.dumps(st))
+    return 0
+
+
+def cmd_fts_index(a) -> int:
+    print(json.dumps(build_fts(a.db, a.out)))
+    if a.out is None and not getattr(a, "no_lemmas", False):
+        print(json.dumps(build_lemmas(a.db), ensure_ascii=False))
+    return 0
+
+
+def build_lemmas(db: Path | str) -> dict:
+    """P7.3: `<index>.lemmas.sqlite` from the fresh FTS table (lemmas.py `corpus`, ~3 s);
+    builds the lemma map first when only the downloads are there. Never fails the FTS build."""
+    import lemmas as LM
+    try:
+        if not LM.LEMMA_DB.exists():
+            if not all((LM.RAW / s["file"]).exists() for s in LM.SOURCES):
+                return {"lemmas": "skipped: run `uv run tools/lemmas.py fetch` first"}
+            LM.build()
+        return LM.build_corpus(db)
+    except Exception as e:                               # the FTS table is still good
+        return {"lemmas": f"failed: {e}"}
+
+
+def cmd_search(a) -> int:
+    con = connect(a.db)
+    flt = Filters(a.gospel, a.lang, a.author, a.year, a.genre)
+    emb = None if a.mode in ("rg", "bm25") else LazyEmbedder(a.device, a.fp16, a.threads)
+    exp = lemma_expansions(str(a.db), lexical_plan(con, a.query, flt), a.lemma)
+    for w, e in exp.items():
+        print(f"# {w}: lemma {', '.join(e['lemmas'])}, {len(e['forms'])} corpus forms")
+    for cid, s in run_search(con, emb, a.query, a.k, flt, a.mode, lex=a.lex, lemma=a.lemma):
+        print(fmt_hit(con, cid, s))
+        if exp:
+            (text,) = con.execute("select text from chunks where id = ?", (cid,)).fetchone()
+            for m in lemma_matches(text, exp):
+                print(f"    matched {m['form']} as lemma of {m['lemma']}")
+    return 0
+
+
+def cmd_eval(a) -> int:
+    con = connect(a.db)
+    books = {b for (b,) in con.execute("select distinct book_id from files")}
+    qs = [json.loads(l) for l in Path(a.questions).read_text(encoding="utf-8").splitlines() if l.strip()]
+    qs = [q for q in qs if any(e["book_id"] in books for e in q["expected"])]
+    emb = LazyEmbedder(a.device, a.fp16, a.threads)
+    parallel = not a.serial
+    if a.warm:                                   # load the models before the clock starts
+        emb.encode(["warm up"])
+        if "rerank" in a.modes:
+            default_reranker().score("warm up", ["warm up"])
+    res = {m: [] for m in a.modes}
+    rows = []
+    t = {m: 0.0 for m in a.modes}
+    stages = {m: {} for m in a.modes}            # mode -> stage -> [seconds per run]
+    for q in qs:
+        flt = q_filters(q)
+        row = {"id": q["id"], "lang": q["question_lang"], "kind": q["kind"]}
+        for m in a.modes:
+            runs = []
+            for _ in range(max(1, a.repeat)):
+                clear_query_cache(emb)           # every run encodes its query (honest timing)
+                tm: dict = {}
+                t0 = time.perf_counter()
+                ranked = [c for c, _ in run_search(con, emb, q["question"], a.k, flt, m,
+                                                   timing=tm, parallel=parallel, lex=a.lex,
+                                                   lemma=a.lemma)]
+                dt = time.perf_counter() - t0
+                t[m] += dt
+                for st_, v in tm.items():
+                    stages[m].setdefault(st_, []).append(v)
+                runs.append((dt, ranked, tm))
+            if any(r[1] != runs[0][1] for r in runs):
+                print(f"warning: {q['id']} {m}: ranking changed between repeats", file=sys.stderr)
+            s = score_question(q, runs[0][1], con, a.k, books)
+            res[m].append(s)
+            row[m] = s | {"s": [round(r[0], 3) for r in runs] if a.repeat > 1 else round(runs[0][0], 3),
+                          "stages": {k_: round(v, 4) for k_, v in runs[-1][2].items()}}
+            if a.ranks:
+                row[m]["ranked"] = runs[0][1]
+        rows.append(row)
+    print(f"{len(qs)} questions with an expected book in the index ({len(books)} books), k = {a.k}, "
+          f"{'serial' if a.serial else 'parallel'} hybrid, lexical side {a.lex}, "
+          f"{max(1, a.repeat)} run(s) per question")
+    print(f"| mode | recall@{a.k} | MRR | hit@{a.k} | s/query | p50 s | p95 s |")
+    print("|---|---|---|---|---|---|---|")
+    summary = {}
+
+    def pct(xs, f):
+        xs = sorted(xs)
+        return xs[min(len(xs) - 1, int(f * len(xs)))] if xs else 0.0
+
+    for m in a.modes:
+        ss = res[m]
+        n = len(ss) or 1
+        summary[m] = {x: round(sum(s[x] for s in ss) / n, 3) for x in ("recall", "mrr", "hit")}
+        ts = stages[m].get("total", [])
+        p50, p95 = round(pct(ts, 0.5), 3), round(pct(ts, 0.95), 3)
+        nr = n * max(1, a.repeat)
+        summary[m] |= {"s_mean": round(t[m] / nr, 3), "s_p50": p50, "s_p95": p95,
+                       "stages": {st_: {"p50": round(pct(v, 0.5), 4), "p95": round(pct(v, 0.95), 4)}
+                                  for st_, v in stages[m].items()}}
+        print(f"| {m} | {summary[m]['recall']:.3f} | {summary[m]['mrr']:.3f} | "
+              f"{summary[m]['hit']:.3f} | {t[m] / nr:.2f} | {p50:.2f} | {p95:.2f} |")
+    order = ["plan", "encode", "knn", "knn_named", "bm25", "rg", "rg_wait", "rg_score", "fuse", "rerank", "total"]
+    print("\nper stage, seconds p50 / p95 (rg is wall time of the rg processes; in parallel "
+          "hybrid it overlaps encode + knn, rg_wait is what was left to wait for)")
+    print("| mode | " + " | ".join(order) + " |")
+    print("|---|" + "---|" * len(order))
+    for m in a.modes:
+        sg = summary[m]["stages"]
+        print(f"| {m} | " + " | ".join(f"{sg[x]['p50']:.3f} / {sg[x]['p95']:.3f}" if x in sg else "–"
+                                       for x in order) + " |")
+    if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(json.dumps({"summary": summary, "questions": rows}, indent=1))
+    return 0
+
+
+def cmd_chunks(a) -> int:
+    meta, chunks = chunk_file(Path(a.file))
+    for c in chunks:
+        pg = ",".join(f"{p}/{x or '-'}" for p, x in c.pages)
+        print(f"{c.line_start}-{c.line_end} tok={c.tokens} pages={pg} | {c.text[:100]!r}")
+    print(f"# {len(chunks)} chunks, {header(meta)}", file=sys.stderr)
+    return 0
+
+
+def cmd_stats(a) -> int:
+    con = connect(a.db)
+    n = con.execute("select count(*) from chunks").fetchone()[0]
+    nf = con.execute("select count(*) from files").fetchone()[0]
+    toks = sorted(t for (t,) in con.execute("select tokens from chunks"))
+    size = a.db.stat().st_size
+    q = lambda f: toks[int(f * (len(toks) - 1))] if toks else 0  # noqa: E731
+    inside = sum(1 for t in toks if TMIN <= t <= TMAX)
+    print(json.dumps({"files": nf, "chunks": n, "db_mb": round(size / 1e6, 1),
+                      "mb_per_1k_chunks": round(size / 1e6 / max(n, 1) * 1000, 2),
+                      "tokens_p10_p50_p90": [q(.1), q(.5), q(.9)],
+                      "share_300_600": round(inside / max(n, 1), 3),
+                      "meta": dict(con.execute("select k, v from meta"))}))
+    return 0
+
+
+def cmd_precision(a) -> int:
+    """MPS fp16 vs CPU fp32 (reference) on `n` indexed chunks and the eval questions."""
+    import numpy as np
+    con = connect(a.db)
+    texts = [t for (t,) in con.execute("select text from chunks order by id limit ?", (a.n,))]
+    qs = [json.loads(l)["question"] for l in QUESTIONS.read_text(encoding="utf-8").splitlines()[:a.q]]
+    out = {}
+    ref = Embedder("cpu", False, a.threads)
+    t0 = time.perf_counter()
+    R = ref.encode(texts, a.batch)
+    out["cpu_fp32_chunks_per_s"] = round(len(texts) / (time.perf_counter() - t0), 2)
+    RQ = ref.encode(qs, a.batch)
+    del ref
+    for dev, fp16 in (("mps", True), ("mps", False)):
+        e = Embedder(dev, fp16, a.threads)
+        e.encode(texts[:4], a.batch)                       # warm-up
+        t0 = time.perf_counter()
+        X = e.encode(texts, a.batch)
+        rate = len(texts) / (time.perf_counter() - t0)
+        XQ = e.encode(qs, a.batch)
+        cos = (R * X).sum(1)
+        top_ref = np.argsort(-(RQ @ R.T), axis=1)[:, :10]
+        top_x = np.argsort(-(XQ @ X.T), axis=1)[:, :10]
+        overlap = np.mean([len(set(a_) & set(b_)) / 10 for a_, b_ in zip(top_ref, top_x)])
+        out[f"{dev}_{e.dtype}"] = {"chunks_per_s": round(rate, 2), "cos_min": round(float(cos.min()), 5),
+                                   "cos_median": round(float(np.median(cos)), 5),
+                                   "top10_overlap": round(float(overlap), 3)}
+        del e
+    print(json.dumps(out, indent=1))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def model_args(s):
+        s.add_argument("--db", type=Path, default=DEFAULT_DB)
+        s.add_argument("--device", default="auto", choices=["auto", "mps", "cpu"])
+        s.add_argument("--fp16", action=argparse.BooleanOptionalAction, default=None,
+                       help="default: fp16 on MPS, fp32 on CPU")
+        s.add_argument("--threads", type=int, default=2)
+        s.add_argument("--batch", type=int, default=8)
+
+    i = sub.add_parser("index")
+    i.add_argument("files", nargs="*")
+    i.add_argument("--book-id", action="append")
+    i.add_argument("--all", action="store_true", help="every library file; drops removed files")
+    i.add_argument("--prune", action="store_true", help="drop chunks of files no longer on disk")
+    model_args(i)
+    s = sub.add_parser("search")
+    s.add_argument("query")
+    s.add_argument("-k", type=int, default=20)
+    s.add_argument("--gospel")
+    s.add_argument("--lang")
+    s.add_argument("--author")
+    s.add_argument("--year", help="1980 or 1980-1999")
+    s.add_argument("--genre", help="front matter genre, e.g. patristic (Fathers), translator; comma = any")
+    s.add_argument("--mode", default="hybrid", choices=["semantic", "rg", "bm25", "hybrid", "rerank"])
+    s.add_argument("--lex", default=LEX_DEFAULT, choices=LEX_CHOICES,
+                   help="hybrid lexical side: fts5 (default, P6.3c; falls back to rg without a fresh fts-index) or rg")
+    s.add_argument("--lemma", action=argparse.BooleanOptionalAction, default=None,
+                   help="expand Greek/Hebrew words to every corpus form of their lemma (P7.3; default on)")
+    model_args(s)
+    e = sub.add_parser("eval", aliases=["score"])
+    e.add_argument("--questions", default=str(QUESTIONS))
+    e.add_argument("-k", type=int, default=10)
+    e.add_argument("--modes", nargs="+", default=["rg", "semantic", "hybrid"])
+    e.add_argument("--out", help="per-question JSON")
+    e.add_argument("--repeat", type=int, default=1, help="runs per question and mode (timing)")
+    e.add_argument("--serial", action="store_true", help="hybrid: rg, then semantic (P6.0f order)")
+    e.add_argument("--warm", action=argparse.BooleanOptionalAction, default=True,
+                   help="load the models before timing (default on)")
+    e.add_argument("--ranks", action="store_true", help="keep each question's ranked chunk ids in --out")
+    e.add_argument("--lex", default=LEX_DEFAULT, choices=LEX_CHOICES,
+                   help="hybrid lexical side: fts5 (default, P6.3c) or rg")
+    e.add_argument("--lemma", action=argparse.BooleanOptionalAction, default=None,
+                   help="expand Greek/Hebrew words to every corpus form of their lemma (P7.3; default on)")
+    model_args(e)
+    fi = sub.add_parser("fts-index", help="build the FTS5 table <index>.fts5.sqlite (P6.3)")
+    fi.add_argument("--db", type=Path, default=DEFAULT_DB)
+    fi.add_argument("--out", type=Path, help="default: next to the index")
+    fi.add_argument("--no-lemmas", action="store_true",
+                    help="skip the P7.3 lemma table <index>.lemmas.sqlite (built by default)")
+    c = sub.add_parser("chunks")
+    c.add_argument("file")
+    st = sub.add_parser("stats")
+    st.add_argument("--db", type=Path, default=DEFAULT_DB)
+    p = sub.add_parser("precision")
+    p.add_argument("-n", type=int, default=96)
+    p.add_argument("-q", type=int, default=20)
+    model_args(p)
+    a = ap.parse_args(argv)
+    return {"index": cmd_index, "fts-index": cmd_fts_index, "search": cmd_search, "eval": cmd_eval, "score": cmd_eval, "chunks": cmd_chunks,
+            "stats": cmd_stats, "precision": cmd_precision}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

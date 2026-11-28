@@ -1,0 +1,195 @@
+/* Biblica web UI: Vietnamese interface labels (P8.3f). Keys are the English strings the modules pass
+   to tr(); {name} placeholders are filled by tr(). Interface chrome only: book text, authors, titles
+   and Bible text are never translated. A missing key falls back to the English. */
+import { LS } from './state.js';
+
+/** @type {Record<string, string>} */
+export const VI = {
+  // sidebar and shared
+  'Main': 'Điều hướng chính', 'Search': 'Tìm kiếm', 'Verse workspace': 'Không gian câu Kinh Thánh', 'Reader': 'Trình đọc',
+  'Ask': 'Hỏi', 'Settings': 'Cài đặt', 'Language': 'Ngôn ngữ', 'Light': 'Sáng', 'Dark': 'Tối', 'Device': 'Theo thiết bị', 'Theme: {now} (click for {next})': 'Giao diện: {now} (bấm để chọn {next})', 'Connecting…': 'Đang kết nối…', 'Ready': 'Sẵn sàng',
+  'Loading models…': 'Đang tải mô hình…', '{n} books': '{n} sách', 'Sign out': 'Đăng xuất', 'Report an error': 'Báo lỗi',
+  'Search results': 'Kết quả tìm kiếm', 'Loading…': 'Đang tải…', 'Close': 'Đóng', 'Open': 'Mở', 'Cite': 'Trích dẫn',
+  'p.': 'tr.', 'n.d.': 'k.r.n.', 'no printed page': 'không có số trang in', 'Citation copied': 'Đã sao chép trích dẫn',
+  'Copied: this source has no page numbers': 'Đã sao chép: nguồn này không có số trang', 'Cite failed: ': 'Không trích dẫn được: ',
+
+  // languages, kinds, modes
+  'English': 'Tiếng Anh', 'Italiano': 'Tiếng Ý', 'Français': 'Tiếng Pháp', 'Español': 'Tiếng Tây Ban Nha', 'Deutsch': 'Tiếng Đức',
+  'Tiếng Việt': 'Tiếng Việt', 'Latin': 'Tiếng Latinh', 'Greek': 'Tiếng Hy Lạp', 'Hebrew': 'Tiếng Hípri',
+  'commentary': 'chú giải', 'footnote': 'cước chú', 'quoted scripture': 'Kinh Thánh được trích', 'heading': 'tiêu đề',
+  'bibliography / index': 'thư mục / chỉ mục', 'body': 'thân bài', 'paragraph': 'đoạn văn', 'title': 'tựa',
+  'Auto': 'Tự động', 'Hybrid (words + meaning)': 'Kết hợp (từ ngữ + ý nghĩa)', 'Exact words': 'Đúng từ ngữ',
+  'Meaning only': 'Chỉ theo ý nghĩa', 'Hybrid + reranker (slower)': 'Kết hợp + xếp hạng lại (chậm hơn)',
+
+  // genres (catalog values, shown translated)
+  'exegetical': 'chú giải', "translator's handbook": 'cẩm nang cho người dịch', 'patristic': 'giáo phụ',
+  'background': 'bối cảnh', 'homiletic': 'giảng thuyết', 'devotional': 'linh đạo', 'other': 'khác', 'bible text': 'bản văn Kinh Thánh',
+  'patristic catena': 'tuyển tập giáo phụ', 'theological': 'thần học', 'introduction': 'nhập môn', 'reference': 'tra cứu',
+
+  // Search
+  'Search the library': 'Tìm trong thư viện',
+  'Mc 4,26-34 · αὐτομάτη · regno di Dio · a question in any language': 'Mc 4,26-34 · αὐτομάτη · regno di Dio · một câu hỏi bằng bất kỳ ngôn ngữ nào',
+  'Search mode': 'Cách tìm', 'How to search': 'Cách tìm', 'Try:': 'Thử:', 'Filters': 'Bộ lọc', 'on': 'đang bật',
+  'Search in': 'Tìm trong', 'Commentary text': 'Bản văn chú giải', 'Footnotes': 'Cước chú', 'Quoted scripture': 'Kinh Thánh được trích',
+  'Pericope headings': 'Tiêu đề đoạn văn', 'Bibliography and index': 'Thư mục và chỉ mục',
+  'Gospel': 'Tin Mừng', 'Any': 'Tất cả', 'Mark': 'Máccô', 'Matthew': 'Mátthêu', 'Genre': 'Thể loại', 'Author': 'Tác giả',
+  'family name, e.g. Marcus': 'họ tác giả, ví dụ Marcus', 'Year': 'Năm', 'from': 'từ', 'to': 'đến', 'Year from': 'Từ năm', 'Year to': 'Đến năm',
+  'Results': 'Kết quả', 'Clear filters': 'Xoá bộ lọc', 'Group': 'Nhóm', 'List': 'Danh sách', 'By book': 'Theo sách', 'By verse': 'Theo câu',
+  'Sort': 'Sắp xếp', 'Relevance': 'Liên quan nhất', 'Oldest': 'Cũ nhất', 'Newest': 'Mới nhất',
+  'One box for every kind of query.': 'Một ô cho mọi kiểu tìm kiếm.',
+  'A Bible reference in any style: {ex}. Add words to search inside the passages that cite it.': 'Một câu Kinh Thánh theo bất kỳ cách viết nào: {ex}. Thêm từ ngữ để tìm trong các đoạn trích dẫn câu đó.',
+  'Greek or Hebrew, with or without accents: {ex}.': 'Tiếng Hy Lạp hoặc Hípri, có hay không có dấu: {ex}.',
+  "An exact phrase in quotes, a topic, an author's idea, or a question in Vietnamese, Italian, English…": 'Một cụm từ chính xác trong ngoặc kép, một chủ đề, ý tưởng của một tác giả, hoặc một câu hỏi bằng tiếng Việt, tiếng Ý, tiếng Anh…',
+  'Searching…': 'Đang tìm…', '(the model is still loading, about 20 s)': '(mô hình vẫn đang tải, khoảng 20 giây)',
+  'Loading the search models (about 20 s after start)… the search runs as soon as they are ready.': 'Đang tải mô hình tìm kiếm (khoảng 20 giây sau khi khởi động)… việc tìm sẽ chạy ngay khi mô hình sẵn sàng.',
+  'Bible reference': 'Câu Kinh Thánh', 'Open verse workspace →': 'Mở không gian câu Kinh Thánh →',
+  'searching “{q}” in the passages that cite it': 'tìm “{q}” trong các đoạn trích dẫn câu này',
+  'passages that cite or comment it, best first': 'các đoạn trích dẫn hoặc chú giải câu này, phù hợp nhất trước',
+  'Greek · accents and breathings ignored': 'Hy Lạp · bỏ qua dấu và hơi thở', 'Exact phrase': 'Cụm từ chính xác',
+  'all forms of {w} · {n} in the library': 'mọi dạng của {w} · {n} trong thư viện', 'only {w}': 'chỉ {w}',
+  '{n} passages': '{n} đoạn', '{n} passage': '{n} đoạn', 'in {n} books': 'trong {n} sách', 'mode': 'chế độ',
+  'Not found in the library. Try other words, another language, or the mode “Meaning only”.': 'Không tìm thấy trong thư viện. Hãy thử từ ngữ khác, ngôn ngữ khác, hoặc chế độ “Chỉ theo ý nghĩa”.',
+  'No reference found in the passage': 'Không thấy câu Kinh Thánh nào trong đoạn', 'Open the verse workspace': 'Mở không gian câu Kinh Thánh',
+  'no page numbers (DOCX)': 'không có số trang (DOCX)', 'Copy the SBL footnote': 'Sao chép cước chú SBL', 'at line': 'tại dòng',
+
+  // Reader
+  'Open a passage from Search or the Verse workspace to read it here in the original PDF.': 'Mở một đoạn từ Tìm kiếm hoặc Không gian câu Kinh Thánh để đọc tại đây trong bản PDF gốc.',
+  '← Back to search': '← Quay lại tìm kiếm', 'Last page you read →': 'Trang bạn đọc gần nhất →', 'Opening the book…': 'Đang mở sách…',
+  'This book has no PDF here: its text is shown instead.': 'Sách này không có PDF ở đây: hiển thị bản văn thay thế.',
+  'Pages': 'Trang', 'Previous page (←)': 'Trang trước (←)', 'Previous page': 'Trang trước', 'Printed page': 'Số trang in', 'PDF page': 'Trang PDF',
+  'Next page (→)': 'Trang sau (→)', 'Next page': 'Trang sau', 'Zoom out (−)': 'Thu nhỏ (−)', 'Zoom out': 'Thu nhỏ', 'Fit width': 'Vừa chiều ngang',
+  'Zoom in (+)': 'Phóng to (+)', 'Zoom in': 'Phóng to', 'Back to the passage found by the search': 'Quay lại đoạn tìm được',
+  'Passage': 'Đoạn', 'The text of this page (OCR or text layer), to copy or report a word': 'Bản văn của trang này (OCR hoặc lớp chữ), để sao chép hoặc báo lỗi một từ',
+  'Text': 'Bản văn', 'SBL citation of this page': 'Trích dẫn SBL của trang này', 'Report an error in this page': 'Báo lỗi trong trang này', 'Report': 'Báo lỗi',
+  'The whole PDF in a new tab': 'Cả bản PDF trong thẻ mới', 'PDF pages': 'Các trang PDF', 'Page tools': 'Công cụ trang',
+  'SBL citation': 'Trích dẫn SBL', 'Text of this page': 'Bản văn của trang này',
+  'Show the blocks the pipeline found (click one to report it)': 'Hiện các khối hệ thống nhận ra (bấm vào một khối để báo lỗi)',
+  'No printed page {v} in this book': 'Sách này không có trang in số {v}', 'Report an error on {pg}': 'Báo lỗi ở {pg}',
+  'Downloading the PDF from the shared folder: {a} of {b}': 'Đang tải PDF từ thư mục chia sẻ: {a} / {b}',
+  'Once only: the book is kept in the PDF cache.': 'Chỉ một lần: sách được giữ trong bộ nhớ đệm PDF.',
+  'The PDF of this book cannot be shown here ({why}). Its text is shown instead.': 'Không thể hiển thị PDF của sách này ở đây ({why}). Hiển thị bản văn thay thế.',
+  'not found': 'không tìm thấy',
+  'Large book ({mb}): pages are read from the shared folder as you turn them.': 'Sách lớn ({mb}): các trang được đọc từ thư mục chia sẻ khi bạn lật trang.',
+  'This page could not be shown.': 'Không thể hiển thị trang này.', 'Try again': 'Thử lại',
+  'No block positions for this page.': 'Trang này không có vị trí khối.', 'Block positions do not match this page (rotated).': 'Vị trí khối không khớp với trang này (trang bị xoay).',
+  'The passage found by the search': 'Đoạn tìm được', 'click to report an error in it': 'bấm để báo lỗi trong khối này',
+  'This source is a {k} file without page numbers': 'Nguồn này là tệp {k} không có số trang', 'No page numbers': 'Không có số trang',
+  'Previous lines (←)': 'Các dòng trước (←)', '‹ Prev': '‹ Trước', 'lines {a}–{z} of {n}': 'dòng {a}–{z} / {n}', 'Next lines (→)': 'Các dòng sau (→)', 'Next ›': 'Sau ›',
+  'No PDF page to show: this source is a {k} file.': 'Không có trang PDF để hiển thị: nguồn này là tệp {k}.',
+  'Original text layer': 'Lớp chữ gốc', 'OCR': 'OCR', 'OCR + Claude': 'OCR + Claude', 'Digital text (DOCX)': 'Văn bản số (DOCX)',
+  'Text source unknown': 'Không rõ nguồn bản văn', 'OCR checked by Claude': 'OCR được Claude kiểm tra',
+  'This page was flagged for review ({why}): check the PDF before quoting': 'Trang này được đánh dấu cần xem lại ({why}): hãy kiểm tra PDF trước khi trích dẫn',
+  'check against the PDF': 'đối chiếu với PDF',
+  'Text read by {src}: OCR can misread words, accents and verse numbers. Check the PDF before quoting.': 'Bản văn do {src} đọc: OCR có thể đọc sai từ, dấu và số câu. Hãy kiểm tra PDF trước khi trích dẫn.',
+  'Publisher': 'Nhà xuất bản', 'Edition': 'Ấn bản', 'Page flags': 'Đánh dấu trang', 'Source': 'Nguồn',
+  '{n} pdf pages, {p} with a printed number': '{n} trang pdf, {p} trang có số in',
+  'Full note': 'Cước chú đầy đủ', 'Short note': 'Cước chú rút gọn', 'Copy full': 'Sao chép bản đầy đủ', 'Copy short': 'Sao chép bản rút gọn',
+  'Bibliography entry': 'Mục thư mục', 'Copy bibliography': 'Sao chép mục thư mục', 'Missing in the catalog:': 'Thiếu trong danh mục:',
+  'This page has no text (blank page, image, or not read yet).': 'Trang này không có chữ (trang trắng, hình ảnh, hoặc chưa được đọc).',
+  'Footnote': 'Cước chú', 'Pericope': 'Đoạn Tin Mừng', 'Bibliography': 'Thư mục', 'Index': 'Chỉ mục', 'Contents': 'Mục lục', 'Caption': 'Chú thích hình', 'Table': 'Bảng',
+
+  // error report
+  'Report a text error': 'Báo lỗi bản văn',
+  'Select words in the text (Text), or tick “Show the blocks” and click one on the page, then report. Or report the whole page.': 'Chọn từ trong bản văn (Bản văn), hoặc đánh dấu “Hiện các khối” rồi bấm vào một khối trên trang, sau đó báo lỗi. Hoặc báo lỗi cả trang.',
+  'Selected text': 'Đoạn đã chọn', 'What is wrong': 'Lỗi gì', 'Correction (optional)': 'Sửa lại (không bắt buộc)', 'What the PDF says': 'Bản PDF ghi gì',
+  'Note (optional)': 'Ghi chú (không bắt buộc)', 'Send report': 'Gửi báo lỗi', 'Cancel': 'Huỷ',
+  'Saved on this Mac in {f}, with at most 200 characters of the selected text.': 'Lưu trên máy Mac này trong {f}, kèm tối đa 200 ký tự của đoạn đã chọn.',
+  'Report an error on this page': 'Báo lỗi ở trang này', '(no text selected: the report is for the whole page)': '(chưa chọn đoạn nào: báo lỗi cho cả trang)',
+  'Report saved in ': 'Đã lưu báo lỗi trong ', 'Report failed: ': 'Không gửi được báo lỗi: ', 'Report an error in this block ({t})': 'Báo lỗi trong khối này ({t})',
+  'Wrong word or accent': 'Sai từ hoặc dấu', 'Verse number missing': 'Thiếu số câu', 'Wrong reading order': 'Sai thứ tự đọc',
+  'Wrong type (footnote, heading, quote…)': 'Sai loại (cước chú, tiêu đề, trích dẫn…)', 'Other': 'Khác',
+
+  // PDF source labels and Settings
+  'PDF: local book folder': 'PDF: thư mục sách trên máy', 'PDF: cached from the shared folder': 'PDF: bản đệm từ thư mục chia sẻ',
+  'PDF: shared folder': 'PDF: thư mục chia sẻ', 'PDF: shared folder, read in parts (large book)': 'PDF: thư mục chia sẻ, đọc từng phần (sách lớn)',
+  'Loading settings…': 'Đang tải cài đặt…', 'Settings are available only on the Mac that runs Biblica.': 'Cài đặt chỉ dùng được trên máy Mac chạy Biblica.',
+  'PDF source': 'Nguồn PDF',
+  "The Reader shows the original PDF page. It reads the PDF from the local book folders when they are on this Mac{found}{off}, otherwise from <b>one shared OneDrive or SharePoint folder</b>. Paste the folder's link, shared as <i>Anyone with the link can view</i>. A book is fetched only when you open it.": 'Trình đọc hiển thị trang PDF gốc. Nó đọc PDF từ các thư mục sách trên máy Mac này nếu có{found}{off}, nếu không thì từ <b>một thư mục OneDrive hoặc SharePoint được chia sẻ</b>. Dán liên kết của thư mục, được chia sẻ ở chế độ <i>Bất kỳ ai có liên kết đều xem được</i>. Mỗi sách chỉ được tải khi bạn mở nó.',
+  'found:': 'tìm thấy:', 'none found': 'không tìm thấy', 'switched off by BIBLICA_NO_LOCAL_PDFS': 'đã tắt bởi BIBLICA_NO_LOCAL_PDFS',
+  'Folder link': 'Liên kết thư mục', 'Saved: {l} (paste a new link to replace it)': 'Đã lưu: {l} (dán liên kết mới để thay)',
+  'Test': 'Kiểm tra', 'Save': 'Lưu', 'Remove link': 'Xoá liên kết',
+  'The link gives access to the folder: it is kept only in {f} on this Mac, never in the repo or the logs.': 'Liên kết cho phép truy cập thư mục: nó chỉ được giữ trong {f} trên máy Mac này, không bao giờ trong kho mã hay nhật ký.',
+  'Use': 'Dùng', 'Local book folders first, then the shared folder': 'Thư mục sách trên máy trước, sau đó thư mục chia sẻ',
+  'The shared folder only (test)': 'Chỉ thư mục chia sẻ (thử nghiệm)', 'Local book folders only': 'Chỉ thư mục sách trên máy', 'Last error:': 'Lỗi gần nhất:',
+  'PDF cache': 'Bộ nhớ đệm PDF',
+  'Books below {n} MB are downloaded whole once; bigger books are read in parts (HTTP Range) as you turn the pages. The least recently used books are removed above the cap.': 'Sách dưới {n} MB được tải trọn một lần; sách lớn hơn được đọc từng phần (HTTP Range) khi bạn lật trang. Khi vượt giới hạn, các sách lâu không dùng nhất sẽ bị xoá.',
+  'Folder': 'Thư mục', 'Used': 'Đã dùng', '{a} of {b} GB': '{a} / {b} GB', 'Cap (GB)': 'Giới hạn (GB)', 'Save cap': 'Lưu giới hạn',
+  'Opening the link and listing the folder…': 'Đang mở liên kết và liệt kê thư mục…', 'Settings saved': 'Đã lưu cài đặt', 'Link removed': 'Đã xoá liên kết', 'Cap saved': 'Đã lưu giới hạn',
+  'The link works.': 'Liên kết hoạt động.', 'The link opened, but no PDF matches a library book.': 'Liên kết mở được, nhưng không có PDF nào khớp với sách trong thư viện.',
+  'listed in {s} s': 'liệt kê trong {s} giây', 'Files': 'Tệp', '{n} ({p} PDFs) in {f} subfolders': '{n} ({p} PDF) trong {f} thư mục con',
+  'Matched to library books': 'Khớp với sách trong thư viện', '{n} by file name only': '{n} chỉ theo tên tệp',
+  'Library books not in the folder': 'Sách thư viện không có trong thư mục', 'PDFs not in the library': 'PDF không có trong thư viện', 'so far': 'cho đến giờ',
+  'Same name, different size': 'Cùng tên, khác kích thước',
+  'Listing stopped once every library book was found ({n} folders listed, commentary folders first); the rest of the folder was not read.': 'Ngừng liệt kê khi đã tìm thấy mọi sách của thư viện ({n} thư mục đã liệt kê, thư mục chú giải trước); phần còn lại của thư mục chưa được đọc.',
+
+  // Verse workspace
+  'Type a verse or a pericope (any style: {ex}) to see the Greek, Latin and English texts side by side and every book that discusses it.': 'Gõ một câu hoặc một đoạn Kinh Thánh (cách viết nào cũng được: {ex}) để xem song song bản Hy Lạp, Latinh, Anh và mọi sách bàn về đoạn đó.',
+  '{n} books cite or comment it': '{n} sách trích dẫn hoặc chú giải', '(first 200)': '(200 sách đầu)',
+  'Books by genre': 'Sách theo thể loại', 'By year': 'Theo năm', 'Positions': 'Quan điểm', 'Search all passages →': 'Tìm mọi đoạn →',
+  'Compare': 'So sánh', 'Compare · {n} chosen': 'So sánh · đã chọn {n}', 'Compare takes at most 4 books': 'So sánh tối đa 4 sách',
+  'Bible text not found for this reference.': 'Không tìm thấy bản văn Kinh Thánh cho câu này.', 'Bible texts': 'Các bản văn Kinh Thánh',
+  '(click a word for its lemma and passages)': '(bấm vào một từ để xem từ gốc và các đoạn)', 'Versions:': 'Bản dịch:',
+  'matched {f} as lemma of {l}': 'khớp {f} là dạng của từ gốc {l}', 'Word study of {w}…': 'Đang tra từ {w}…', 'Word study': 'Tra cứu từ',
+  '{c} occurrences in {p} passages · {f} forms': '{c} lần xuất hiện trong {p} đoạn · {f} dạng',
+  'No lemma known for {w}: passages match this form, accents ignored.': 'Chưa biết từ gốc của {w}: các đoạn khớp với dạng này, bỏ qua dấu.',
+  '{c} occurrences in {p} passages: search this form only': '{c} lần xuất hiện trong {p} đoạn: chỉ tìm dạng này',
+  'no page': 'không có trang', 'Forms in the library': 'Các dạng trong thư viện', '(top {n} of {t})': '({n} dạng đầu trong {t})',
+  'No passages.': 'Không có đoạn nào.', 'Search all passages for {w} →': 'Tìm mọi đoạn về {w} →', 'line': 'dòng',
+  'Choose for Compare (2 to 4 books)': 'Chọn để so sánh (2 đến 4 sách)', '{n} refs': '{n} lần trích',
+  'Tick 2 to 4 books in {a} or {b} (the box before each title), then come back here to read their passages on {ref} side by side.': 'Đánh dấu 2 đến 4 sách trong {a} hoặc {b} (ô trước mỗi tựa sách), rồi quay lại đây để đọc song song các đoạn của chúng về {ref}.',
+  'Chosen:': 'Đã chọn:', 'Loading {n} books…': 'Đang tải {n} sách…',
+  'The passages of each book that cite or comment {ref} (verse index), best first, shown in reading order; bibliography and index pages are left out.': 'Các đoạn của mỗi sách trích dẫn hoặc chú giải {ref} (theo chỉ mục câu), phù hợp nhất trước, hiển thị theo thứ tự đọc; bỏ qua các trang thư mục và chỉ mục.',
+  '{n} passages cite it': '{n} đoạn trích dẫn', 'Remove': 'Bỏ',
+  'No passage of this book cites {ref} outside its bibliography and index.': 'Không có đoạn nào của sách này trích dẫn {ref} ngoài phần thư mục và chỉ mục.',
+  'Chosen in Positions': 'Đã chọn trong Quan điểm', 'no page numbers': 'không có số trang', 'Open in Reader': 'Mở trong Trình đọc',
+  'Claim or idea on {ref}': 'Luận điểm hay ý tưởng về {ref}', "e.g. the seed grows by itself, without the farmer's work": 'ví dụ: hạt giống tự mọc lên, không do công người gieo',
+  'Claim': 'Luận điểm', 'Authors': 'Tác giả', '{n} authors': '{n} tác giả', 'Find positions': 'Tìm quan điểm',
+  'One passage per author: first those that comment this passage, then those that cite it, then citations in passing; passages from outside the range only when too few authors treat it (each is marked). The rank is relevance to the claim, not agreement: read each passage to see who holds, qualifies or rejects it. For a classified answer (agree / disagree / different reading), use Ask.': 'Mỗi tác giả một đoạn: trước hết các đoạn chú giải đoạn này, rồi các đoạn trích dẫn nó, rồi những trích dẫn thoáng qua; chỉ lấy đoạn ngoài phạm vi khi quá ít tác giả bàn đến (có đánh dấu). Thứ hạng là mức liên quan đến luận điểm, không phải mức đồng ý: hãy đọc từng đoạn để biết ai giữ, điều chỉnh hay bác bỏ luận điểm. Để có câu trả lời phân loại (đồng ý / không đồng ý / cách đọc khác), hãy dùng Hỏi.',
+  'Finding one passage per author…': 'Đang tìm mỗi tác giả một đoạn…', 'Loading the search models…': 'Đang tải mô hình tìm kiếm…',
+  'comments this passage': 'chú giải đoạn này', 'cites it': 'trích dẫn', 'cites it in passing': 'trích dẫn thoáng qua', 'outside the range': 'ngoài phạm vi',
+  'Added because too few authors cite or comment this range': 'Được thêm vì quá ít tác giả trích dẫn hoặc chú giải phạm vi này', 'Matched:': 'Khớp:',
+  'Not found in the library: no passage citing {ref} matches this claim. Try other words or another language.': 'Không tìm thấy trong thư viện: không có đoạn nào trích dẫn {ref} khớp với luận điểm này. Hãy thử từ ngữ hoặc ngôn ngữ khác.',
+  'Compare chosen ({n}) →': 'So sánh các sách đã chọn ({n}) →', 'The pericope this passage comments': 'Đoạn Tin Mừng mà đoạn này chú giải', 'on {ref}': 'về {ref}',
+  'No book in the library cites this passage.': 'Không có sách nào trong thư viện trích dẫn đoạn này.', 'No dated books.': 'Không có sách nào ghi năm.',
+  'Timeline · {n} dated books': 'Dòng thời gian · {n} sách có ghi năm', 'Books from {a} to {b}': 'Sách từ {a} đến {b}',
+
+  // Ask fallback
+  'The Ask chatbot did not load. Reload the page; if it stays like this, ask in Claude Desktop through the Biblica MCP server, then open any page it cites here with the Reader.': 'Trợ lý Hỏi chưa tải được. Hãy tải lại trang; nếu vẫn vậy, hãy hỏi trong Claude Desktop qua máy chủ Biblica MCP, rồi mở các trang được trích dẫn tại đây bằng Trình đọc.',
+
+  // P8.3g layout: workspace, panels, filters popup, spread view, drawer
+  'Show the menu': 'Hiện menu', 'Hide the menu': 'Ẩn menu', 'Leave focus mode (Esc)': 'Thoát chế độ tập trung (Esc)',
+  'Focus: only the book (F)': 'Tập trung: chỉ hiện sách (F)', 'Ask Biblica': 'Hỏi Biblica', 'Show Ask Biblica': 'Hiện Hỏi Biblica',
+  'Panes': 'Các khung', 'Book': 'Sách', 'Drag to resize the results': 'Kéo để đổi độ rộng khung kết quả',
+  'Drag to resize (double-click: default width)': 'Kéo để đổi độ rộng (bấm đúp: độ rộng mặc định)', 'nothing': 'không có gì',
+  '{n} results': '{n} kết quả', 'Hide the results (the book takes the space)': 'Ẩn kết quả (sách chiếm chỗ)', 'Hide the results': 'Ẩn kết quả',
+  'Search mode, where to search, Gospel, language, genre, author, year': 'Cách tìm, tìm ở đâu, Tin Mừng, ngôn ngữ, thể loại, tác giả, năm',
+  '{n} active': '{n} đang bật', 'Apply': 'Áp dụng', 'Show or hide the results': 'Hiện hoặc ẩn kết quả', 'Focus mode': 'Chế độ tập trung',
+  'Show or hide Ask Biblica': 'Hiện hoặc ẩn Hỏi Biblica', 'Close the book': 'Đóng sách', 'Close (Esc)': 'Đóng (Esc)',
+  'Select words to report an error in them.': 'Chọn chữ để báo lỗi trong đó.', 'Book details': 'Thông tin sách',
+  'Click a result to read its page here, in the original PDF.': 'Bấm vào một kết quả để đọc trang đó ngay tại đây, trong bản PDF gốc.',
+  'Two pages side by side (click: one page)': 'Hai trang cạnh nhau (bấm: một trang)', 'One page (click: two pages side by side)': 'Một trang (bấm: hai trang cạnh nhau)',
+  'Citation, text of this page, report an error, book details': 'Trích dẫn, bản văn của trang, báo lỗi, thông tin sách',
+  'Citation, report an error, book details': 'Trích dẫn, báo lỗi, thông tin sách', 'Open the whole PDF': 'Mở cả file PDF',
+  'Load more passages': 'Xem thêm kết quả', 'End of the results ({n} passages).': 'Hết kết quả ({n} đoạn).',
+  'Refine the query or the filters to see others.': 'Hãy thu hẹp câu tìm hoặc bộ lọc để xem các đoạn khác.',
+};
+
+/* ---------- interface language (P8.3f) ----------
+   VI or EN for the interface only (never book text, authors, titles or Bible text). Vietnamese when
+   the browser says vi-*, else English; the choice is kept under the key the chat first used (biblica.chat.lang), so one
+   toggle drives every page. tr('English text {n}', { n }) looks up the Vietnamese in VI (above). */
+export const LS_LANG = 'biblica.chat.lang';
+/** @type {'vi' | 'en'} */
+export let UILANG = (() => { const v = LS.get(LS_LANG); return v === 'vi' || v === 'en' ? v : ((navigator.language || '').toLowerCase().startsWith('vi') ? 'vi' : 'en'); })();
+/** set the interface language and keep it for this browser */
+export function setLang(/** @type {'vi' | 'en'} */ l) { UILANG = l; LS.set(LS_LANG, l); }
+/**
+ * The label in the interface language, with {name} placeholders filled.
+ * @param {string} src the English label (the key of VI)
+ * @param {Record<string, string | number>} [a]
+ */
+export function tr(src, a) {
+  let o = (UILANG === 'vi' && VI[src]) || src;
+  if (a) o = o.replace(/\{(\w+)\}/g, (m, k) => (k in a ? String(a[k]) : m));
+  return o;
+}

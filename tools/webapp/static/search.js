@@ -1,0 +1,283 @@
+/* The results pane of the Search workspace: the search form, running a search (with the tab
+   cache), result cards, grouping and sorting, more results as the list scrolls (P8.3h). */
+import { api, apiCached, cachePut, cachedNow } from './api.js';
+import { loadStatus } from './chrome.js';
+import { $, $$, closest, esc, toast } from './dom.js';
+import { EXAMPLES, FLABEL, WHERE, activeFilters, filterFields } from './filters.js';
+import { UILANG, tr } from './i18n.js';
+import { MQ } from './layout.js';
+import { route } from './router.js';
+import { STATE } from './state.js';
+import { KIND, LANG, MODE, cleanSnippet, copyRich, genreChips, highlight, lemmaNote, osisLabel, osisOverlap, pageLabel } from './text.js';
+import { READ_KEYS, SEARCH_KEYS, WS, hashParams, markOpenHit, openHref, pick, restoreResScroll, wsSync } from './workspace.js';
+
+export function SearchPane(p) {
+  const sc = $('#res-sc');
+  const act = activeFilters(p);
+  sc.innerHTML = `
+  <form id="sf" autocomplete="off" class="sf">
+    <div class="res-head"><label for="q" class="label">${tr('Search the library')}</label><span class="grow"></span>
+      <button type="button" class="btn icon sm2" data-tg="res" title="${tr('Hide the results (the book takes the space)')}" aria-label="${tr('Hide the results')}">«</button></div>
+    <div class="qbar2">
+      <input id="q" name="q" type="search" value="${esc(p.q || '')}" placeholder="${tr('Mc 4,26-34 · αὐτομάτη · regno di Dio · a question in any language')}" aria-label="${tr('Search')}">
+      <button type="button" class="btn fbtn" id="fbtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="fpop" title="${tr('Search mode, where to search, Gospel, language, genre, author, year')}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M6 10h8M8.5 15h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="fl">${tr('Filters')}</span>${act.length ? `<span class="badge" aria-label="${tr('{n} active', { n: act.length })}">${act.length}</span>` : ''}</button>
+      <button class="btn primary" id="qgo">${tr('Search')}</button>
+    </div>
+    ${act.length ? `<div class="fchips">${act.map(([k, v]) => `<span class="chip pill fchip">${esc(tr(FLABEL[k]))}: ${esc(v)}<button type="button" data-unf="${k}" aria-label="${tr('Remove')}" title="${tr('Remove')}">×</button></span>`).join('')}<button type="button" class="reset" id="reset">${tr('Clear filters')}</button></div>` : ''}
+    <div class="fpop" id="fpop" role="dialog" aria-modal="false" aria-label="${tr('Filters')}" hidden>
+      <div class="fpop-h"><strong>${tr('Filters')}</strong><span class="grow"></span><button type="button" class="btn icon sm2" id="fx" aria-label="${tr('Close')}">×</button></div>
+      <div class="fpop-b filters" id="fpop-b">${filterFields(p)}</div>
+      <div class="fpop-f"><button type="button" class="reset" id="freset">${tr('Clear filters')}</button><span class="grow"></span><button type="button" class="btn" id="fcancel">${tr('Cancel')}</button><button type="submit" class="btn primary" id="fapply">${tr('Apply')}</button></div>
+    </div>
+    ${p.q ? '' : `<div class="examples">${tr('Try:')} ${EXAMPLES.map(([e, c]) => `<button type="button" class="${c}" data-ex="${esc(e)}">${esc(e)}</button>`).join('')}</div>`}
+    <div class="detect" id="detect"></div>
+  </form>
+  <section aria-label="${tr('Results')}">
+    <div class="rbar" id="rbar" hidden>
+      <p style="margin:0" id="rcount"></p>
+      <div class="rsel">
+        <select id="grp" aria-label="${tr('Group')}"><option value="">${tr('List')}</option><option value="book">${tr('By book')}</option><option value="verse">${tr('By verse')}</option></select>
+        <select id="srt" aria-label="${tr('Sort')}"><option value="">${tr('Relevance')}</option><option value="old">${tr('Oldest')}</option><option value="new">${tr('Newest')}</option></select>
+      </div>
+    </div>
+    <div class="results" id="results">${p.q ? '' : intro()}</div>
+  </section>`;
+  const f = $('#sf');
+  const view_ = { g: p.group || '', s: p.sort || '' };
+  $('#grp').value = view_.g; $('#srt').value = view_.s;
+  const params = () => {
+    const fd = new FormData(/** @type {HTMLFormElement} */ (/** @type {unknown} */ (f))), o = {};
+    for (const [k, v] of fd) if (k !== 'where' && v) o[k] = v;
+    const w = fd.getAll('where'); const def = WHERE.filter(x => x[2]).map(x => x[0]);
+    if (w.join(',') !== def.join(',')) o.where = w.join(',') || 'none';
+    if (o.mode === 'auto') delete o.mode;
+    if (o.k === '20') delete o.k;
+    if (p.lemma && o.q === p.q) o.lemma = p.lemma;
+    if (view_.g) o.group = view_.g;
+    if (view_.s) o.sort = view_.s;
+    return o;
+  };
+  const rpNow = () => pick(hashParams(location.hash), READ_KEYS);
+  const nav = o => { const h = '#/search?' + new URLSearchParams({ ...o, ...rpNow() }); if (location.hash === h) { WS.sKey = null; route(); } else location.hash = h; };
+  const go = () => { closePop(false); const o = params(); nav(o); };
+  const pop = $('#fpop'), fbtn = $('#fbtn');
+  const placePop = () => {
+    if (MQ.narrow.matches) { pop.style.left = pop.style.top = ''; return; }        // a bottom sheet (CSS)
+    const r = fbtn.getBoundingClientRect(), left0 = $('#ws-res').getBoundingClientRect().left + 8;
+    pop.style.top = Math.round(r.bottom + 6) + 'px';
+    pop.style.left = Math.round(Math.max(8, Math.min(left0, window.innerWidth - pop.offsetWidth - 8))) + 'px';
+  };
+  const openPop = () => { pop.hidden = false; placePop(); fbtn.setAttribute('aria-expanded', 'true'); const x = $('select, input', pop); if (x) x.focus(); };
+  const closePop = reset => {
+    if (pop.hidden) return;
+    pop.hidden = true; fbtn.setAttribute('aria-expanded', 'false');
+    if (reset) $('#fpop-b').innerHTML = filterFields(p);        // Cancel: back to the filters in the URL
+  };
+  fbtn.onclick = () => (pop.hidden ? openPop() : closePop(true));
+  $('#fx').onclick = () => { closePop(true); fbtn.focus(); };
+  $('#fcancel').onclick = () => { closePop(true); fbtn.focus(); };
+  $('#freset').onclick = () => { $('#fpop-b').innerHTML = filterFields({}); };
+  pop.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closePop(true); fbtn.focus(); } });
+  document.addEventListener('pointerdown', function out(e) {
+    if (!pop.isConnected) { document.removeEventListener('pointerdown', out); return; }
+    if (!pop.hidden && !pop.contains(/** @type {Node} */ (e.target)) && !fbtn.contains(/** @type {Node} */ (e.target))) closePop(true);
+  });
+  f.addEventListener('submit', e => { e.preventDefault(); go(); });
+  $$('[data-ex]', f).forEach(b => b.addEventListener('click', () => { $('#q').value = b.dataset.ex; go(); }));
+  $$('[data-unf]', f).forEach(b => b.addEventListener('click', () => {
+    const o = { ...p }; const k = b.dataset.unf;
+    if (k === 'year') { delete o.year_from; delete o.year_to; } else delete o[k];
+    nav(o);
+  }));
+  if ($('#reset')) $('#reset').addEventListener('click', () => nav(pick({ q: p.q, group: p.group, sort: p.sort }, SEARCH_KEYS)));
+  const setView = () => {
+    const o = { ...p }; if (view_.g) o.group = view_.g; else delete o.group; if (view_.s) o.sort = view_.s; else delete o.sort;
+    WS.sp = pick(o, SEARCH_KEYS); WS.sKey = JSON.stringify(WS.sp); p = o;
+    history.replaceState(null, '', '#/search?' + new URLSearchParams({ ...WS.sp, ...rpNow() }));
+    wsSync(); renderResults(view_); markOpenHit();
+  };
+  $('#grp').onchange = () => { view_.g = $('#grp').value; setView(); };
+  $('#srt').onchange = () => { view_.s = $('#srt').value; setView(); };
+  if (p.q) runSearch(p, view_); else { restoreResScroll(); if (!MQ.narrow.matches && !WS.rp.book) $('#q').focus(); }
+}
+
+/* a click anywhere on a result card (not on its links or buttons) opens its page */
+document.addEventListener('click', e => {
+  const c = closest(e, '#results .hit'); if (!c || closest(e, 'a, button, input, label, select, summary')) return;
+  if (String(window.getSelection() || '').trim()) return;          // selecting text, not opening
+  const a = $('a.open', c); if (a) location.hash = a.getAttribute('href');
+});
+
+export function intro() {
+  return `<div class="card empty" style="text-align:left;padding:22px 24px">
+    <p style="margin:0 0 8px;color:var(--ink)"><strong>${tr('One box for every kind of query.')}</strong></p>
+    <ul style="margin:0;padding-left:18px;color:var(--ink2);line-height:1.8">
+      <li>${tr('A Bible reference in any style: {ex}. Add words to search inside the passages that cite it.', { ex: '<code>Mc 4,26-34</code>, <code>Mk 4:26</code>, <code>Marc 4, 26</code>, <code>Mt 2,13</code>' })}</li>
+      <li>${tr('Greek or Hebrew, with or without accents: {ex}.', { ex: '<span class="serif">αὐτομάτη</span> = <span class="serif">αυτοματη</span>' })}</li>
+      <li>${tr("An exact phrase in quotes, a topic, an author's idea, or a question in Vietnamese, Italian, English…")}</li>
+    </ul></div>`;
+}
+export let searchSeq = 0;
+export async function runSearch(p, v) {
+  const my = ++searchSeq;
+  const res = $('#results'), det = $('#detect');
+  const q0 = { ...p }; delete q0.group; delete q0.sort; if (q0.where === 'none') q0.where = '';
+  const hit = cachedNow('/api/search', q0);
+  if (hit) {                                   // Back, Forward, reload: the answer is in this tab
+    STATE.search = { r: hit, p, ms: (hit.api_s || 0) * 1000 };
+    det.innerHTML = detectChips(hit);
+    renderResults(v || { g: p.group || '', s: p.sort || '' });
+    markOpenHit(); restoreResScroll();
+    return;
+  }
+  res.innerHTML = `<div class="card empty"><span class="spinner"></span>${tr('Searching…')}${STATE.status && !STATE.status.models_ready ? ' ' + tr('(the model is still loading, about 20 s)') : ''}</div>`;
+  $('#rbar').hidden = true;
+  const t0 = performance.now();
+  try {
+    const r = await apiCached('/api/search', q0);
+    if (my !== searchSeq || !$('#results')) return;
+    STATE.search = { r, p, ms: performance.now() - t0 };
+    det.innerHTML = detectChips(r);
+    renderResults(v || { g: p.group || '', s: p.sort || '' });
+    markOpenHit(); restoreResScroll();
+  } catch (e) {
+    if (my !== searchSeq || !$('#results')) return;
+    if (e.status === 503 && e.data && e.data.status === 'loading') {
+      // the server is still loading the models: say so and try again
+      res.innerHTML = `<div class="card empty"><span class="spinner"></span>${tr('Loading the search models (about 20 s after start)… the search runs as soon as they are ready.')}</div>`;
+      loadStatus();
+      setTimeout(() => { if (my === searchSeq) runSearch(p, v); }, (e.data.retry_after_s || 2) * 1000);
+      return;
+    }
+    res.innerHTML = `<div class="card empty err">${esc(e.message)}</div>`;
+  }
+}
+
+export function detectChips(r) {
+  const d = r.detected || {}, out = [];
+  if (r.ref) {
+    out.push(`<span class="chip pill acc">${tr('Bible reference')} · ${esc(osisLabel(r.ref))}</span>`);
+    out.push(`<a class="chip pill" href="#/verse?ref=${encodeURIComponent(r.ref)}">${tr('Open verse workspace →')}</a>`);
+    if (r.text_query) out.push(`<span class="chip pill">${tr('searching “{q}” in the passages that cite it', { q: esc(r.text_query) })}</span>`);
+    else out.push(`<span class="chip pill">${tr('passages that cite or comment it, best first')}</span>`);
+  }
+  const k = d.also || d.kind;
+  if (k === 'greek') out.push(`<span class="chip pill">${tr('Greek · accents and breathings ignored')}</span>`);
+  if (k === 'hebrew') out.push(`<span class="chip pill">${tr('Hebrew')}</span>`);
+  if (k === 'phrase') out.push(`<span class="chip pill">${tr('Exact phrase')}</span>`);
+  for (const [w, e] of Object.entries(r.lemma || {})) {
+    const off = new URLSearchParams({ ...(STATE.search?.p || {}), q: r.query || w, lemma: '0' });
+    out.push(`<span class="chip pill acc">${tr('all forms of {w} · {n} in the library', { w: `<span class="serif">${esc(e.lemmas.join(', '))}</span>`, n: e.forms })}</span><a class="chip pill" href="#/search?${off}">${tr('only {w}', { w: `<span class="serif">${esc(w)}</span>` })}</a>`);
+  }
+  return out.join('');
+}
+
+
+export function sortHits(hits, s) {
+  const y = h => parseInt(String(String(h.year || '').match(/\d{4}/)?.[0] || (s === 'old' ? 9999 : 0)), 10);
+  if (s === 'old') return [...hits].sort((a, b) => y(a) - y(b));
+  if (s === 'new') return [...hits].sort((a, b) => y(b) - y(a));
+  return hits;
+}
+
+export function renderResults(v) {
+  const st = STATE.search; if (!st) return;
+  const { r, ms } = st;
+  const res = $('#results');
+  const hits = sortHits(r.hits || [], v.s);
+  const nb = new Set(hits.map(h => h.book_id || h.path)).size;
+  $('#rbar').hidden = false;
+  $('#rcount').innerHTML = `<strong>${tr('{n} passages', { n: hits.length + (r.end ? '' : '+') })}</strong> ${tr('in {n} books', { n: nb })} · ${(ms / 1000).toFixed(2)} s <span class="mute small">· ${tr('mode')} ${esc(tr(MODE[r.mode] || r.mode))}${r.note && UILANG === 'en' && !/^ref filter/.test(r.note) ? ' · ' + esc(r.note) : ''}</span>`;
+  if (!hits.length) { res.innerHTML = `<div class="card empty">${tr('Not found in the library. Try other words, another language, or the mode “Meaning only”.')}</div>`; return; }
+  const hq = [r.text_query || '', (r.detected || {}).ref_text ? '' : ''].join(' ');
+  if (v.g === 'book') {
+    const groups = new Map();
+    for (const h of hits) { const k = h.book_id || h.path; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(h); }
+    res.innerHTML = [...groups.values()].map(hs => `<div class="group"><h3 class="group-h">${esc(hs[0].author || '')}${hs[0].author ? ', ' : ''}<i>${esc(hs[0].title || hs[0].path)}</i> <span class="mute">${esc(hs[0].year || tr('n.d.'))} · ${tr(hs.length > 1 ? '{n} passages' : '{n} passage', { n: hs.length })}</span></h3>${hs.map(h => card(h, hq, true)).join('')}</div>`).join('');
+  } else if (v.g === 'verse') {
+    const groups = new Map();
+    for (const h of hits) {
+      // with a reference search every hit cites it: group by the first ref inside it, else by it
+      const inside = r.ref ? (h.refs || []).find(o => osisOverlap(o, r.ref)) : null;
+      const ks = r.ref ? [inside || r.ref] : (h.refs || []).length ? [h.refs[0]] : ['—'];
+      for (const k of ks) { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(h); }
+    }
+    const key = k => { if (k === '—') return [1e9]; const [b, c, vv] = k.split('-')[0].split('.'); return [b, +c, +(vv || 0)]; };
+    const sorted = [...groups.entries()].sort((a, b) => { const A = key(a[0]), B = key(b[0]); return A[0] < B[0] ? -1 : A[0] > B[0] ? 1 : (A[1] - B[1]) || (A[2] - B[2]); });
+    res.innerHTML = sorted.map(([k, hs]) => `<div class="group"><h3 class="group-h">${k === '—' ? tr('No reference found in the passage') : `<a href="#/verse?ref=${encodeURIComponent(k)}">${esc(osisLabel(k))}</a>`} <span class="mute">${tr(hs.length > 1 ? '{n} passages' : '{n} passage', { n: hs.length })}</span></h3>${hs.map(h => card(h, hq, false)).join('')}</div>`).join('');
+  } else {
+    res.innerHTML = hits.map(h => card(h, hq, false)).join('');
+  }
+  moreFooter();
+}
+
+/* P8.3h: more results. The first page is the "Results" number of the filters (20 by default);
+   the next pages come as the user scrolls to the end of the list (or clicks Load more): the same
+   search without the passages already shown (`after`), up to MAX_AFTER on the server. */
+export const MORE_MAX = 450;
+export function moreFooter() {
+  const st = STATE.search, res = $('#results'); if (!st || !res) return;
+  const n = (st.r.hits || []).length;
+  if (!n) return;
+  const done = st.r.end || n >= MORE_MAX;
+  res.insertAdjacentHTML('beforeend', `<div class="more" id="more">${done
+    ? `<span class="mute small">${tr('End of the results ({n} passages).', { n })}${n >= MORE_MAX ? ' ' + tr('Refine the query or the filters to see others.') : ''}</span>`
+    : `<button type="button" class="btn" id="more-b">${tr('Load more passages')}</button>`}</div>`);
+  if (done) return;
+  $('#more-b').onclick = loadMore;
+  if (WS.moreIo) WS.moreIo.disconnect();
+  WS.moreIo = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadMore(); }, { root: $('#res-sc'), rootMargin: '0px 0px 400px 0px' });
+  WS.moreIo.observe($('#more'));
+}
+export async function loadMore() {
+  const st = STATE.search; if (!st || st.loading || st.r.end) return;
+  const my = searchSeq, b = $('#more-b');
+  st.loading = true;
+  if (b) { b.disabled = true; b.innerHTML = `<span class="spinner"></span>${tr('Loading…')}`; }
+  const q0 = { ...st.p }; delete q0.group; delete q0.sort; if (q0.where === 'none') q0.where = '';
+  const seen = new Set((st.r.hits || []).map(h => h.chunk_id).filter(x => x != null));
+  try {
+    const j = await api('/api/search', { ...q0, after: [...seen].join(',') });
+    if (my !== searchSeq || STATE.search !== st) return;
+    const add = (j.hits || []).filter(h => h.chunk_id == null || !seen.has(h.chunk_id));
+    st.r = { ...st.r, hits: [...st.r.hits, ...add], end: !!j.end || !add.length || j.error != null };
+    cachePut('/api/search', q0, st.r);              // Back and reload keep the pages loaded
+  } catch (e) {
+    if (my !== searchSeq) return;
+    toast(e.message);
+    st.r = { ...st.r, end: true };
+  } finally { st.loading = false; }
+  const sc = $('#res-sc'), y = sc ? sc.scrollTop : 0;
+  renderResults({ g: st.p.group || '', s: st.p.sort || '' });
+  markOpenHit();
+  if (sc) sc.scrollTop = y;
+}
+
+
+export function card(h, q, inGroup) {
+  const href = openHref(h.book_id || h.path, h.pdf_page, h.snippet, h.line);
+  const title = `${esc(h.author || '')}${h.author ? ', ' : ''}<i>${esc(h.title || h.path)}</i>`;
+  const refs = (h.refs || []).slice(0, 6).map(o => `<a class="ref" href="#/verse?ref=${encodeURIComponent(o)}" title="${tr('Open the verse workspace')}">${esc(osisLabel(o))}</a>`).join('');
+  const hq = q || STATE.search?.p?.q || '';
+  return `<article class="card hit" data-book="${esc(h.book_id || h.path)}" data-pdf="${esc(h.pdf_page || '')}" data-line="${esc(h.pdf_page ? '' : h.line || '')}">
+    ${inGroup ? '' : `<div class="hit-h"><a class="hit-t" href="${href}">${title}</a><span class="chip">${esc(h.year || tr('n.d.'))}</span>${genreChips(h.genre)}</div>`}
+    <p class="hit-s">${highlight(cleanSnippet(h.snippet), hq)}</p>${lemmaNote(h)}
+    <div class="hit-f"><span class="tab">${h.pdf_page ? pageLabel(h.printed_page, h.pdf_page) : `<span style="color:var(--warn);font-weight:600">${tr('no page numbers (DOCX)')}</span>`}</span>
+      <span>${esc(tr(LANG[h.lang] || h.lang || ''))}</span><span class="kind">${esc(tr(KIND[h.kind] || h.kind || ''))}</span>
+      ${refs ? `<span class="refs">${refs}</span>` : ''}
+      <span class="grow"></span>
+      <button type="button" class="btn" style="height:26px;font-size:12px;padding:0 9px" data-cite="${esc(h.book_id || h.path)}|${esc(h.printed_page || '')}|${esc(h.pdf_page || '')}" title="${tr('Copy the SBL footnote')}">${tr('Cite')}</button>
+      <a class="open" href="${href}">${tr('Open')} ${h.printed_page ? tr('p.') + ' ' + esc(h.printed_page) : h.pdf_page ? 'pdf ' + esc(h.pdf_page) : tr('at line') + ' ' + esc(h.line)}</a></div>
+  </article>`;
+}
+
+document.addEventListener('click', async e => {
+  const b = closest(e, '[data-cite]'); if (!b) return;
+  e.preventDefault();
+  const [book, printed, pdf] = b.dataset.cite.split('|');
+  try {
+    const c = await api('/api/cite', { book, printed, pdf });
+    await copyRich(c.sbl ? c.sbl.full_note : c.short);
+    if (c.pageless) setTimeout(() => toast(tr('Copied: this source has no page numbers')), 300);
+  } catch (err) { toast(tr('Cite failed: ') + err.message); }
+});

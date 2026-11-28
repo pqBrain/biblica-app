@@ -1,0 +1,499 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pytest>=8", "playwright>=1.49"]
+# ///
+"""End-to-end journeys of the Biblica web UI (P8.3j).
+
+    tools/webapp/e2e/run.sh                      # starts a test server from this checkout
+    E2E_BASE=http://127.0.0.1:8771 tools/webapp/e2e/run.sh   # an already running server
+
+Each test opens a fresh browser context (empty localStorage and sessionStorage) and fails on
+any console error. The chat tests use the fake CLI (fake_claude.py).
+"""
+from __future__ import annotations
+
+import re
+from urllib.parse import quote
+
+import pytest
+from conftest import DESKTOP, PHONE
+from playwright.sync_api import expect
+
+BOOK = "bed0d911bd2d"          # Geddert, Mark: the fake chat's citation, pdf 99 = p. 98
+
+
+def need_library(server):
+    if not server["library"]:
+        pytest.skip("needs the library and index (build/, the book folders)")
+
+
+def ready(page, p):
+    page.wait_for_selector("#side-status .dot.ok" if p.library else "#side-status .dot", state="attached")
+
+
+def search(page, q):
+    page.fill("#q", q)
+    page.press("#q", "Enter")
+    page.wait_for_selector("#results .hit", timeout=60000)
+
+
+def no_hscroll(page):
+    w = page.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")
+    assert w[0] <= w[1], f"horizontal scroll: {w}"
+
+
+# ---------------------------------------------------------------- search
+
+def test_search_ref_text_greek(open_page, server):
+    need_library(server)
+    p = open_page()
+    page = p.go()
+    search(page, "mc 4,13")
+    expect(page.locator("#detect")).to_contain_text("Mark 4:13")
+    expect(page.locator("#detect a[href^='#/verse?ref=']")).to_have_count(1)
+    assert page.locator("#results .hit").count() >= 5
+    p.shot("search-ref")
+    search(page, "messianic secret")
+    expect(page.locator("#results .hit mark").first).to_be_visible()
+    search(page, "αὐτομάτη")
+    expect(page.locator("#detect")).to_contain_text("Greek")
+    expect(page.locator("#detect")).to_contain_text("all forms of")
+    assert "q=" in page.url
+
+
+def test_filters_popup_badge(open_page, server):
+    need_library(server)
+    p = open_page()
+    page = p.go()
+    search(page, "messianic secret")
+    expect(page.locator("#fbtn .badge")).to_have_count(0)
+    page.click("#fbtn")
+    expect(page.locator("#fpop")).to_be_visible()
+    p.shot("filters-popup")
+    page.select_option("#fpop select[name=lang]", "it")
+    page.click("#fapply")
+    page.wait_for_url(re.compile(r"lang=it"))
+    page.wait_for_selector("#results .hit, #results .empty", timeout=60000)
+    expect(page.locator("#fpop")).to_be_hidden()
+    expect(page.locator("#fbtn .badge")).to_have_text("1")
+    expect(page.locator(".fchip")).to_have_count(1)
+    page.click(".fchip [data-unf=lang]")
+    page.wait_for_url(lambda u: "lang=" not in u)
+    expect(page.locator("#fbtn .badge")).to_have_count(0)
+    # Escape and Cancel close the popup without searching
+    page.click("#fbtn")
+    page.keyboard.press("Escape")
+    expect(page.locator("#fpop")).to_be_hidden()
+
+
+# ---------------------------------------------------------------- reader (middle PDF pane)
+
+def open_first(page):
+    page.locator("#results .hit .hit-s").first.click()
+    page.wait_for_url(re.compile(r"book="))
+    page.wait_for_selector("#strip .pg[data-state=on] img", timeout=60000)
+
+
+def test_open_result_in_pdf_pane(open_page, server):
+    need_library(server)
+    p = open_page()
+    page = p.go()
+    search(page, "mc 4,13")
+    open_first(page)
+    expect(page.locator("#results .hit.on")).to_have_count(1)
+    expect(page.locator("#strip .bb.hl").first).to_be_visible(timeout=30000)
+    p.shot("reader-open")
+    pdf0 = int(page.input_value("#jpdf"))
+    page.click("#next")
+    expect(page.locator("#jpdf")).to_have_value(str(pdf0 + 1), timeout=10000)
+    page.wait_for_url(re.compile(rf"at={pdf0 + 1}"))
+    page.click("#prev")
+    expect(page.locator("#jpdf")).to_have_value(str(pdf0), timeout=10000)
+    # keyboard: right arrow, then jump to a printed page
+    page.locator("#strip").click(position={"x": 5, "y": 5})
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#jpdf")).to_have_value(str(pdf0 + 1), timeout=10000)
+    printed = page.input_value("#jp")
+    page.fill("#jpdf", str(pdf0 + 5))
+    page.press("#jpdf", "Enter")
+    page.locator("#jpdf").dispatch_event("change")
+    expect(page.locator("#jpdf")).to_have_value(str(pdf0 + 5), timeout=10000)
+    if printed.isdigit():
+        page.fill("#jp", printed)
+        page.press("#jp", "Enter")
+        expect(page.locator("#jpdf")).to_have_value(str(pdf0 + 1), timeout=10000)
+    # zoom
+    expect(page.locator("#zfit")).to_have_text("100%")
+    page.click("#zin")
+    expect(page.locator("#zfit")).to_have_text("110%")
+    page.click("#zout")
+    page.click("#zout")
+    expect(page.locator("#zfit")).to_have_text("90%")
+    page.click("#zfit")
+    expect(page.locator("#zfit")).to_have_text("100%")
+    # two-page view, remembered
+    page.click("#b-spread")
+    expect(page.locator("#strip")).to_have_class(re.compile(r"\bspread\b"))
+    assert page.locator("#rows .prow.sp").count() > 1
+    page.wait_for_selector("#strip .pg[data-state=on] img")
+    p.shot("reader-spread")
+    page.reload()
+    page.wait_for_selector("#strip .pg[data-state=on] img", timeout=60000)
+    expect(page.locator("#strip")).to_have_class(re.compile(r"\bspread\b"))
+    page.click("#b-spread")
+    expect(page.locator("#strip")).not_to_have_class(re.compile(r"\bspread\b"))
+    # focus mode: only the book; Esc leaves it
+    page.click("#rd [data-tg=focus]")
+    expect(page.locator("#shell")).to_have_class(re.compile(r"\bfocus\b"))
+    expect(page.locator(".ws-res")).to_be_hidden()
+    page.locator("#strip").click(position={"x": 5, "y": 5})
+    page.keyboard.press("Escape")
+    expect(page.locator("#shell")).not_to_have_class(re.compile(r"\bfocus\b"))
+    # page tools drawer
+    page.click("[data-drw]")
+    expect(page.locator("#raside")).to_have_class(re.compile(r"\bopen\b"))
+    expect(page.locator("#cite #c-full")).to_be_visible(timeout=15000)
+    page.click("#rclose")
+    expect(page.locator("#raside")).not_to_have_class(re.compile(r"\bopen\b"))
+
+
+def test_back_forward_keep_results_and_scroll(open_page, server):
+    need_library(server)
+    p = open_page()
+    page = p.go()
+    calls = []
+    page.on("request", lambda r: "/api/search" in r.url and calls.append(r.url))
+    page.goto(p.base + "/#/search?q=" + quote("regno di Dio") + "&k=50")
+    page.wait_for_selector("#results .hit", timeout=60000)
+    n = page.locator("#results .hit").count()
+    page.evaluate("document.getElementById('res-sc').scrollTop = 1500")
+    page.wait_for_timeout(400)
+    y0 = page.evaluate("document.getElementById('res-sc').scrollTop")
+    assert y0 > 500
+    # open a result (the book in the middle), then Back: same results, same scroll
+    page.locator("#results .hit .hit-s").nth(6).click()
+    page.wait_for_url(re.compile(r"book="))
+    page.go_back()
+    page.wait_for_url(lambda u: "book=" not in u)
+    assert page.locator("#results .hit").count() == n
+    # leave the workspace, then Back: the results come from the tab cache, scrolled
+    page.click("[data-nav=verse]")
+    page.wait_for_selector("#vf")
+    page.go_back()
+    page.wait_for_selector("#results .hit")
+    assert page.locator("#results .hit").count() == n
+    page.wait_for_timeout(300)
+    y1 = page.evaluate("document.getElementById('res-sc').scrollTop")
+    assert abs(y1 - y0) < 40, (y0, y1)
+    page.go_forward()
+    page.wait_for_selector("#vf")
+    page.reload()
+    page.go_back()
+    page.wait_for_selector("#results .hit")
+    searches = [c for c in calls if "after=" not in c]
+    assert len(searches) == 1, searches
+
+
+# ---------------------------------------------------------------- verse workspace
+
+def test_verse_compare_positions(open_page, server):
+    need_library(server)
+    p = open_page()
+    page = p.go("#/verse?ref=" + quote("Mc 4,26-29"))
+    page.wait_for_selector(".bt-grid", timeout=60000)
+    expect(page.locator("#vtitle")).to_have_text(re.compile(r"Mark 4:26"))
+    page.wait_for_selector(".vbook")
+    p.shot("verse")
+    # word study
+    page.locator(".bt-grid .gk .w").nth(3).click()
+    expect(page.locator("#wstudy .ws")).to_be_visible()
+    page.wait_for_selector("#wstudy #ws-close", timeout=60000)
+    page.click("#ws-close")
+    # compare two books
+    boxes = page.locator("[data-cmp]")
+    boxes.nth(0).check()
+    boxes.nth(1).check()
+    expect(page.locator("#cmp-tab")).to_contain_text("2")
+    page.click("#cmp-tab")
+    page.wait_for_selector(".cmp-col", timeout=60000)
+    expect(page.locator(".cmp-col")).to_have_count(2)
+    assert "cmp=" in page.url and "tab=compare" in page.url
+    p.shot("compare")
+    # positions
+    page.click("[data-t=positions]")
+    page.fill("#pos-claim", "the seed grows by itself")
+    page.press("#pos-claim", "Enter")
+    page.wait_for_selector("#pos-out .hit", timeout=90000)
+    assert page.locator("#pos-out .hit").count() >= 3
+    assert "claim=" in page.url
+
+
+# ---------------------------------------------------------------- Ask Biblica panel
+
+def need_fake(server):
+    if not server["fake_chat"]:
+        pytest.skip("the chat tests need the fake CLI (no E2E_BASE)")
+
+
+def ask(page, text):
+    page.fill("#chat-input", text)
+    page.press("#chat-input", "Enter")
+
+
+def test_assets_versioned(open_page):
+    """Cloudflare keeps .js and .css a year: every asset and module import carries ?v=, the same
+    version everywhere (one instance of each module)."""
+    p = open_page()
+    page = p.go()
+    urls = page.evaluate("performance.getEntriesByType('resource').map(e => e.name)"
+                         ".filter(u => /\\.(js|css)(\\?|$)/.test(u) && u.startsWith(location.origin))")
+    mods = [u for u in urls if u.endswith(".js") or ".js?" in u]
+    assert len(mods) >= 20, urls
+    bad = [u for u in urls if "?v=" not in u]
+    assert not bad, bad
+    assert len({u.split("?v=")[1] for u in urls}) == 1, urls
+    assert len({u.split("?")[0] for u in mods}) == len(mods), "a module loaded twice"
+
+
+def test_chat_panel_show_hide_persist(open_page):
+    p = open_page()
+    page = p.go()
+    expect(page.locator("#chat-root")).to_be_visible()
+    expect(page.locator("#shell")).to_have_class(re.compile(r"\bchat-on\b"))
+    page.click("#chat-hide")
+    expect(page.locator("#shell")).not_to_have_class(re.compile(r"\bchat-on\b"))
+    expect(page.locator("#dock-fab")).to_be_visible()
+    page.reload()
+    ready(page, p)
+    expect(page.locator("#shell")).not_to_have_class(re.compile(r"\bchat-on\b"))
+    page.click("#dock-fab")
+    expect(page.locator("#chat-root")).to_be_visible()
+    # the same panel on the verse page and full width on #/ask
+    page.fill("#chat-input", "draft kept")
+    page.click("[data-nav=verse]")
+    page.wait_for_selector("#vf")
+    expect(page.locator("#chat-input")).to_have_value("draft kept")
+    page.click("#chat-full")
+    expect(page.locator("#shell")).to_have_class(re.compile(r"\bask-full\b"))
+    expect(page.locator("#chat-back")).to_be_visible()
+
+
+def test_chat_turn_and_citation_opens_pdf(open_page, server):
+    need_fake(server)
+    need_library(server)
+    p = open_page()
+    page = p.go()
+    ask(page, "What is the secret of the kingdom in Mk 4,13?")
+    expect(page.locator(".msg.asst .cite-chip")).to_have_count(1, timeout=30000)
+    expect(page.locator(".msg.asst .md")).to_contain_text("segreto")
+    expect(page.locator(".msg.asst [data-copy]")).to_be_visible(timeout=15000)
+    expect(page.locator(".msg.asst .msg-steps")).to_contain_text("1")
+    p.shot("chat-answer")
+    page.click(".cite-chip")
+    page.wait_for_url(re.compile(rf"book={BOOK}"))
+    page.wait_for_selector("#strip .pg[data-state=on] img", timeout=60000)
+    expect(page.locator("#jp")).to_have_value("98")
+    # the conversation stays across a reload
+    page.reload()
+    ready(page, p)
+    expect(page.locator(".msg.asst .cite-chip")).to_have_count(1)
+    # on the verse page a chip opens the preview in the panel
+    page.click("[data-nav=verse]")
+    page.wait_for_selector("#vf")
+    page.click(".cite-chip")
+    page.wait_for_selector("#chat-preview #pv-img", state="attached", timeout=30000)
+    expect(page.locator("#chat-preview")).to_contain_text("Geddert")
+
+
+def test_chat_reconnect_after_dropped_stream(open_page, server):
+    need_fake(server)
+    p = open_page()
+    page = p.go()
+    streams = []
+    page.on("request", lambda r: "/api/chat/stream" in r.url and streams.append(r.url))
+
+    def cut(route):
+        # the first answer's stream ends after its first events, as if the connection dropped
+        resp = route.fetch()
+        body = resp.body().split(b"\n\n")
+        route.fulfill(response=resp, body=b"\n\n".join(body[:3]) + b"\n\n")
+        page.unroute("**/api/chat", cut)
+    page.route("**/api/chat", cut)
+    ask(page, "slow question one")
+    expect(page.locator(".msg.asst [data-copy]")).to_be_visible(timeout=60000)
+    expect(page.locator(".msg.asst .md")).to_contain_text("segreto del regno")
+    expect(page.locator(".msg.asst .msg-err")).to_have_count(0)
+    assert streams, "no reconnect to /api/chat/stream"
+    assert page.locator(".msg.asst .md").inner_text().count("segreto") == 1   # each event once
+    # a reload while the answer is still coming picks it up again
+    ask(page, "slow question two")
+    expect(page.locator(".msg.asst").nth(1).locator(".msg-status")).to_be_visible(timeout=15000)
+    page.wait_for_timeout(1500)
+    page.reload()
+    expect(page.locator(".msg.asst").nth(1).locator("[data-copy]")).to_be_visible(timeout=60000)
+    expect(page.locator(".msg.asst").nth(1).locator(".md")).to_contain_text("fine.")
+    # a question sent while an answer runs waits under it, then goes out
+    ask(page, "slow question three")
+    expect(page.locator(".msg.asst").nth(2).locator(".msg-status")).to_be_visible(timeout=15000)
+    ask(page, "quick question four")
+    expect(page.locator(".msg.user.queued")).to_have_count(1)
+    expect(page.locator(".msg.asst")).to_have_count(4, timeout=60000)
+    expect(page.locator(".msg.asst").nth(3).locator("[data-copy]")).to_be_visible(timeout=60000)
+
+
+# ---------------------------------------------------------------- language, theme
+
+def test_language_toggle(open_page):
+    p = open_page()
+    page = p.go()
+    page.click("[data-uilang=vi]")
+    expect(page.locator("html")).to_have_attribute("lang", "vi")
+    expect(page.locator("[data-nav=search] .nl")).to_have_text("Tìm kiếm")
+    expect(page.locator("#chat-root h2")).to_have_text("Hỏi Biblica")
+    expect(page.locator("#qgo")).to_have_text("Tìm kiếm")             # P8.3k: without a reload
+    page.reload()
+    ready(page, p)
+    expect(page.locator("[data-nav=search] .nl")).to_have_text("Tìm kiếm")
+    expect(page.locator("#qgo")).to_have_text("Tìm kiếm")
+    p.shot("search-vi")
+    page.click("[data-uilang=en]")
+    expect(page.locator("[data-nav=search] .nl")).to_have_text("Search")
+    expect(page.locator("#chat-root h2")).to_have_text("Ask Biblica")
+
+
+def test_language_switch_relabels_open_workspace(open_page, server):
+    """P8.3k: VI/EN while results and a book are on screen relabels the whole workspace at once,
+    without a reload and without searching again; the results keep their scroll, the book its
+    page, and an unsent query stays in the box."""
+    need_library(server)
+    p = open_page()
+    page = p.go()
+    calls = []
+    page.on("request", lambda r: "/api/search" in r.url and calls.append(r.url))
+    page.goto(p.base + "/#/search?q=" + quote("regno di Dio") + "&k=50")
+    page.wait_for_selector("#results .hit", timeout=60000)
+    n = page.locator("#results .hit").count()
+    page.locator("#results .hit .hit-s").nth(2).click()
+    page.wait_for_url(re.compile(r"book="))
+    page.wait_for_selector("#strip .pg[data-state=on] img", timeout=60000)
+    page.click("#next")
+    page.wait_for_url(re.compile(r"at="))
+    url, pdf = page.url, page.input_value("#jpdf")
+    page.fill("#q", "draft not sent")
+    page.evaluate("document.getElementById('res-sc').scrollTop = 900")
+    page.wait_for_timeout(300)
+    y0 = page.evaluate("document.getElementById('res-sc').scrollTop")
+    assert y0 > 500
+    expect(page.locator("#qgo")).to_have_text("Search")
+    page.click("[data-uilang=vi]")
+    expect(page.locator("#qgo")).to_have_text("Tìm kiếm")
+    expect(page.locator("#fbtn .fl")).to_have_text("Bộ lọc")
+    expect(page.locator("[data-wtab=res]")).to_have_text("Kết quả")
+    expect(page.locator("#grp option").first).to_have_text("Danh sách")
+    expect(page.locator("[data-drw] .tl")).to_have_text("Công cụ trang", timeout=30000)
+    expect(page.locator("#results .hit .open").first).to_contain_text("Mở")
+    assert page.locator("#results .hit").count() == n
+    assert page.input_value("#q") == "draft not sent"
+    assert page.url == url
+    expect(page.locator("#jpdf")).to_have_value(pdf, timeout=30000)
+    assert abs(page.evaluate("document.getElementById('res-sc').scrollTop") - y0) < 40
+    expect(page.locator("#results .hit.on")).to_have_count(1)
+    page.click("[data-uilang=en]")
+    expect(page.locator("#qgo")).to_have_text("Search")
+    expect(page.locator("[data-drw] .tl")).to_have_text("Page tools", timeout=30000)
+    assert len([c for c in calls if "after=" not in c]) == 1, calls
+
+
+def test_language_switch_phone_keeps_tab(open_page, server):
+    """P8.3k on a phone: the workspace tab on screen stays (Results, though a book is open)."""
+    need_library(server)
+    p = open_page(PHONE)
+    page = p.go()
+    search(page, "mc 4,13")
+    page.locator("#results .hit .hit-s").first.click()
+    expect(page.locator("#ws")).to_have_attribute("data-tab", "book")
+    page.click("[data-wtab=res]")
+    expect(page.locator("#ws")).to_have_attribute("data-tab", "res")
+    page.click("[data-uilang=vi]")
+    expect(page.locator("[data-wtab=res]")).to_have_text("Kết quả")
+    expect(page.locator("#ws")).to_have_attribute("data-tab", "res")
+    no_hscroll(page)
+
+
+def test_theme_light_dark_system(open_page):
+    p = open_page(color_scheme="dark")
+    page = p.go()
+    html = page.locator("html")
+    expect(html).to_have_attribute("data-theme", "light")          # light by default, even on a dark device
+    page.click("#side-theme")
+    expect(html).to_have_attribute("data-theme", "dark")
+    expect(html).to_have_attribute("data-theme-pref", "dark")
+    p.shot("search-dark")
+    page.click("#side-theme")
+    expect(html).to_have_attribute("data-theme-pref", "system")
+    expect(html).to_have_attribute("data-theme", "dark")
+    page.emulate_media(color_scheme="light")
+    expect(html).to_have_attribute("data-theme", "light")
+    page.reload()
+    expect(html).to_have_attribute("data-theme-pref", "system")
+    page.click("#side-theme")
+    expect(html).to_have_attribute("data-theme-pref", "light")
+    expect(page.locator("#side-theme .nl")).to_have_text("Light")
+
+
+# ---------------------------------------------------------------- viewports
+
+def test_phone_375(open_page, server):
+    need_library(server)
+    p = open_page(PHONE)
+    page = p.go()
+    no_hscroll(page)
+    search(page, "mc 4,13")
+    expect(page.locator(".ws-tabs")).to_be_visible()
+    expect(page.locator("#ws")).to_have_attribute("data-tab", "res")
+    no_hscroll(page)
+    p.shot("phone-results")
+    page.locator("#results .hit .hit-s").first.click()
+    expect(page.locator("#ws")).to_have_attribute("data-tab", "book")
+    page.wait_for_selector("#strip .pg[data-state=on] img", timeout=60000)
+    no_hscroll(page)
+    p.shot("phone-book")
+    page.click("[data-wtab=res]")
+    expect(page.locator("#ws")).to_have_attribute("data-tab", "res")
+    page.click(".ws-tab-ask")
+    expect(page.locator("#shell")).to_have_class(re.compile(r"\bchat-over\b"))
+    expect(page.locator("#chat-input")).to_be_visible()
+    no_hscroll(page)
+    p.shot("phone-chat")
+    page.click("#chat-hide")
+    expect(page.locator("#shell")).not_to_have_class(re.compile(r"\bchat-over\b"))
+    # filters as a bottom sheet
+    page.click("#fbtn")
+    expect(page.locator("#fpop")).to_be_visible()
+    no_hscroll(page)
+    page.click("#fcancel")
+    page.goto(p.base + "/#/verse?ref=" + quote("Mc 4,26-29"))
+    page.wait_for_selector(".bt-grid", timeout=60000)
+    no_hscroll(page)
+
+
+def test_desktop_1440_layout(open_page, server):
+    need_library(server)
+    p = open_page(DESKTOP)
+    page = p.go()
+    search(page, "mc 4,13")
+    for sel in ("nav.side", "#ws-res", "#rd", "#chat-root"):
+        expect(page.locator(sel)).to_be_visible()
+    expect(page.locator(".ws-tabs")).to_be_hidden()
+    no_hscroll(page)
+    # the menu folds to icons and back
+    page.click("#side-tg")
+    mini = "side-mini" in (page.get_attribute("#shell", "class") or "")
+    page.click("#side-tg")
+    assert mini != ("side-mini" in (page.get_attribute("#shell", "class") or ""))
+    # hide the results with «, bring them back
+    page.click("#ws-res [data-tg=res]")
+    expect(page.locator("#shell")).to_have_class(re.compile(r"\bres-off\b"))
+    page.click("#rd [data-tg=res]")
+    expect(page.locator("#shell")).not_to_have_class(re.compile(r"\bres-off\b"))
+    p.shot("desktop-1440")

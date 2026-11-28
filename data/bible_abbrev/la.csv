@@ -1,0 +1,77 @@
+alias,osis,scope,source,example
+Io,John,any,P4.9,
+Apoc,Rev,any,P4.9,
+Reg,@Reg,any,P4.29: 1-2 Reg = 1-2 Kgs as in the corpus (1 Reg. 2,19 Solomon); after LXX = 1-2 Sam
+Deuteronomium,Deut,any,P4.29 corpus (0),
+Iosue,Josh,any,P4.29 corpus (0),
+Ios,Josh,lang,P4.29 corpus (51),"tutto (Ios. 24,31). Da Mosè"
+Iudicum,Judg,any,P4.29 corpus (0),
+Judicum,Judg,any,P4.29 corpus (0),
+Iudc,Judg,any,P4.29 corpus (0),
+Idc,Judg,any,P4.29 corpus (0),
+Iud,Judg,lang,P4.29 corpus (74),"anche in LXX Iud. 19,1 5."
+Regum,@Reg,any,P4.29 corpus (0),
+Paral,{n}Chr,any,P4.29 corpus (0),
+Paralipomenon,{n}Chr,any,P4.29 corpus (0),
+Esdr,@Esdr,only,P4.29 corpus (363),"LXX 1 Esdr. 8,50 (LXX sense = 1 Esdras)"
+Esdr,Ezra,any,P4.29 corpus (36),"di Esdr. 7,1-5. 7. La prima"
+Esdrae,@Esdr,only,P4.29 corpus (0),
+Nehemiae,Neh,any,P4.29 corpus (0),
+Nehem,Neh,any,P4.29 corpus (0),
+Tobiae,Tob,any,P4.29 corpus (0),
+Iudith,Jdt,any,P4.29 corpus (8),"r. 18,16; Iudith 12,19; Zach. 13,7; Ez."
+Idt,Jdt,any,P4.29 corpus (0),
+Iob,Job,any,P4.29 corpus (63),"nna (cfr. Iob 20,26; Is. 34,10; 66,24"
+Psalmus,Ps,any,P4.29 corpus (0),
+Psalmi,Ps,any,P4.29 corpus (0),
+Proverbia,Prov,any,P4.29 corpus (0),
+Eccle,Eccl,any,P4.29 corpus (49),"f power” (Eccle. 8, 4); “By the word of"
+Canticum,Song,any,P4.29 corpus (0),
+Sapientia,Wis,any,P4.29 corpus (0),
+Ecclesiasticus,Sir,any,P4.29 corpus (60),"stated in Ecclesiasticus 40, 20: “Wine a"
+Esaias,Isa,any,P4.29 corpus (0),
+Ier,Jer,any,P4.29 corpus (231),demolish: Ier 28:20-22; God scatters
+Ierem,Jer,any,P4.29 corpus (0),
+Ieremias,Jer,any,P4.29 corpus (0),
+Lamentationes,Lam,any,P4.29 corpus (0),
+Threni,Lam,any,P4.29 corpus (0),
+Thren,Lam,any,P4.29 corpus (0),
+Ioel,Joel,any,P4.29 corpus (21),"Os. 2,23; Ioel 3,5; Zach. 13,9), ma il"
+Ion,Jonah,any,P4.29 corpus (40),"di Giona (Ion. 1,4-16). Anche colà la"
+Ionas,Jonah,any,P4.29 corpus (0),
+Michaeas,Mic,any,P4.29 corpus (0),
+Habac,Hab,any,P4.29 corpus (0),
+Sophonias,Zeph,any,P4.29 corpus (0),
+Aggaeus,Hag,any,P4.29 corpus (0),
+Aggeus,Hag,any,P4.29 corpus (0),
+Zacharias,Zech,any,P4.29 corpus (7),"y that of Zacharias, 11: 12, 13. Why the"
+Malachias,Mal,any,P4.29 corpus (3),"agdalene Malachias, 519, 719 f Malchus, "
+Mach,{n}Macc,any,P4.29 corpus (96),22] Mach. 3:47; 2 Mach. 13:12.
+Machab,{n}Macc,any,P4.29 corpus (0),
+Machabaeorum,{n}Macc,any,P4.29 corpus (0),
+Matthaeus,Matt,any,P4.29 corpus (0),
+Matthaei,Matt,any,P4.29 corpus (10),"vangelium Matthaei 1.10) (PL 26, col 61A"
+Marcus,Mark,only,P4.29 corpus (49),ffer (cf. Marcus 2:613). As the represen
+Marci,Mark,any,P4.29 corpus (4),"vangelium Marci 4,26-29 (PG 123, 5330);"
+Lucae,Luke,any,P4.29 corpus (0),
+Ioan,John,any,P4.29 corpus (0),
+Ioann,John,any,P4.29 corpus (3),"Comm. in Ioann., 1,18,106). Secondo Ori"
+Ioannes,John,any,P4.29 corpus (0),
+Ioannis,John,any,P4.29 corpus (0),
+Joan,John,any,P4.29 corpus (3),μι 13-21; Joan 6:14.) He appears to ha
+Joannes,John,any,P4.29 corpus (0),
+Ioh,John,any,P4.29 corpus (0),
+Io,{n}John,any,P4.29 corpus (52),"1Io. (44 hits), IIo. (8 hits) in it page"
+Ioan,{n}John,any,P4.29 corpus (0),
+Ioannis,{n}John,any,P4.29 corpus (0),
+Actus,Acts,any,P4.29 corpus (0),
+Ephes,Eph,lang,P4.29 corpus (11),who came (Ephes. 19.2-3). Very different
+Philipp,Phil,any,P4.29 corpus (0),
+Coloss,Col,any,P4.29 corpus (0),
+Iac,Jas,any,P4.29 corpus (52),"nel N.T. (Iac. 2,25; Hebr. 11,31), per"
+Iacobi,Jas,any,P4.29 corpus (0),
+Petri,{n}Pet,only,P4.29 corpus (10),"Luomanen, Petri, 10, 168, 290, 291 Lut"
+Iudae,Jude,any,P4.29 corpus (0),
+Apocalypsis,Rev,any,P4.29 corpus (0),
+Par,{n}Chr,lang,P4.29 corpus (123),"LXX 1 Par. 2,3-15 (cfr. Ruth 4,18-22)"
+Jac,Jas,lang,P4.29 corpus (21),"lettico con Jac. 1,2 ss., specialmen-"

@@ -1,0 +1,76 @@
+/* The sidebar: interface language (VI / EN), theme button, server status line. */
+import { api } from './api.js';
+import { mountDock } from './chat/panel.js';
+import { $, $$, closest, esc } from './dom.js';
+import { UILANG, setLang, tr } from './i18n.js';
+import { sideToggleLabel } from './layout.js';
+import { route } from './router.js';
+import { STATE, saveScroll } from './state.js';
+import { WS, wsTabs } from './workspace.js';
+
+export const NAV = { search: 'Search', verse: 'Verse workspace', ask: 'Ask', settings: 'Settings' };
+export function applyChrome() {
+  document.documentElement.lang = UILANG;
+  $$('[data-nav]').forEach(a => {
+    const l = NAV[a.dataset.nav]; if (!l) return;
+    const s = $('.nl', a); if (s) s.textContent = tr(l); else a.textContent = tr(l);
+    a.title = tr(l);
+  });
+  $$('[data-uilang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.uilang === UILANG)));
+  const g = $('.side-lang'); if (g) g.setAttribute('aria-label', tr('Language'));
+  const f = $('#rp-float'); if (f) f.textContent = tr('Report an error');
+  const sb = $('nav.side'); if (sb) sb.setAttribute('aria-label', tr('Main'));
+  const fab = $('#dock-fab'); if (fab) { $('.nl', fab).textContent = tr('Ask Biblica'); fab.title = tr('Show Ask Biblica'); }
+  const dk = $('#dock'); if (dk) dk.setAttribute('aria-label', tr('Ask Biblica'));
+  sideToggleLabel();
+  drawThemeButton();
+}
+/* switch the interface language (the sidebar's VI / EN) */
+export function setUiLang(l) {
+  if (l !== 'vi' && l !== 'en') return;
+  setLang(l);
+  applyChrome();
+  if (STATE.status) drawStatus(STATE.status); else $('#side-status').textContent = tr('Connecting…');
+  // P8.3k: the Search workspace is drawn once and only redrawn for a new search or book, so it
+  // is rebuilt here: the results come from the tab cache (scroll kept), the book reopens at the
+  // page on screen (&at=); the pane on screen (phone tabs) and an unsent query are kept.
+  const ws = $('#ws'), tab = WS.tab, q = $('#q') ? $('#q').value : null;
+  if (ws) { if ($('#res-sc')) saveScroll('res:' + WS.sKey, $('#res-sc').scrollTop); ws.remove(); }
+  route();
+  if (ws && $('#ws')) { WS.tab = tab; wsTabs(); if (q != null && $('#q')) $('#q').value = q; }
+  mountDock();                       // the chat panel's labels
+}
+document.addEventListener('click', e => { const b = closest(e, '[data-uilang]'); if (b) setUiLang(b.dataset.uilang); });
+/* P8.3i: light / dark / follow the device (theme.js); light is the default for everyone */
+export const THEME_ICON = {
+  light: '<circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  dark: '<path d="M15.5 12.3A6.2 6.2 0 0 1 7.7 4.5a6.2 6.2 0 1 0 7.8 7.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+  system: '<rect x="3" y="4" width="14" height="9.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7.5 16.5h5M10 13.5v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+};
+export const THEME_NAME = { light: 'Light', dark: 'Dark', system: 'Device' };
+export function drawThemeButton() {
+  const b = $('#side-theme'), th = window.BiblicaTheme; if (!b || !th) return;
+  const p = th.get(), n = th.next();
+  $('svg', b).innerHTML = THEME_ICON[p];
+  $('.nl', b).textContent = tr(THEME_NAME[p]);
+  const tip = tr('Theme: {now} (click for {next})', { now: tr(THEME_NAME[p]).toLowerCase(), next: tr(THEME_NAME[n]).toLowerCase() });
+  b.title = tip; b.setAttribute('aria-label', tip);
+}
+document.addEventListener('click', e => { if (closest(e, '#side-theme') && window.BiblicaTheme) { window.BiblicaTheme.set(window.BiblicaTheme.next()); drawThemeButton(); } });
+document.addEventListener('biblica-theme', drawThemeButton);
+
+export function drawStatus(s) {
+  $('#side-status').innerHTML = `<span class="dot ${s.models_ready ? 'ok' : 'wait'}"></span>${s.models_ready ? tr('Ready') : tr('Loading models…')}<br>${tr('{n} books', { n: s.books })}${s.signed_in ? ` · <a href="/logout">${tr('Sign out')}</a>` : ''}`;
+}
+export async function loadStatus() {
+  try {
+    const s = await api('/api/status'); STATE.status = s;
+    drawStatus(s);
+    // P8.3c: through the tunnel the Settings page (the OneDrive link) stays on the owner's Mac
+    const st = $('[data-nav="settings"]'); if (st) st.hidden = !!s.public;
+    if (!s.models_ready) setTimeout(loadStatus, 3000);
+    return s;
+  } catch (e) {
+    $('#side-status').innerHTML = `<span class="dot"></span><span class="err">${esc(e.message)}</span>`;
+  }
+}

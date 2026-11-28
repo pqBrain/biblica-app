@@ -1,0 +1,255 @@
+/* Biblica web UI layout (P8.3g): menu | page | Ask Biblica on every page; Search as a workspace
+   (results | PDF strip). Light theme first (owner preference); tokens from app.css. Loaded last. */
+:root { --side-w: 208px; --side-mini: 60px; --res-w: clamp(300px, 25vw, 440px); --chat-w: clamp(320px, 25vw, 460px); --app-h: 100vh; --top-h: 0px }
+@supports (height: 100dvh) { :root { --app-h: 100dvh } }
+
+/* ---------- shell ---------- */
+.shell { display: flex; min-height: var(--app-h) }
+.shell.dragging { user-select: none; cursor: col-resize }
+.shell.dragging img, .shell.dragging .pg { pointer-events: none }
+.side { flex: 0 0 var(--side-w); width: var(--side-w); height: var(--app-h); position: sticky; top: 0; z-index: 30; overflow: hidden auto; padding: 14px 10px }
+.side-top { display: flex; align-items: center; gap: 4px; padding: 0 0 14px }
+.side .brand { flex: 1 1 auto; min-width: 0; padding: 0 6px 0 10px }
+.brand-b { display: none }
+.side-tg { flex: 0 0 auto; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--mute); display: grid; place-items: center; padding: 0 }
+.side-tg:hover { background: #E6E8EC; color: var(--ink) }
+.side-tg svg { width: 18px; height: 18px }
+.side a[data-nav] { display: flex; align-items: center; gap: 10px; white-space: nowrap }
+.side a[data-nav] svg { width: 18px; height: 18px; flex: 0 0 18px }
+.shell.side-mini .side { flex-basis: var(--side-mini); width: var(--side-mini); padding: 14px 8px }
+.shell.side-mini .side .nl, .shell.side-mini .brand-name, .shell.side-mini .brand-v, .shell.side-mini .side-status { display: none }
+.shell.side-mini .side-top { flex-direction: column; gap: 10px }
+.shell.side-mini .side .brand { flex: none; padding: 0 }
+.shell.side-mini .brand-b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--acc); color: #fff; font: 700 19px/1 var(--serif) }
+.shell.side-mini .side-tg svg { transform: rotate(180deg) }
+.shell.side-mini .side a[data-nav] { justify-content: center; padding: 10px 0 }
+.shell.side-mini .side-lang { flex-direction: column; align-self: center; margin: 4px 0 }
+.shell.side-mini .side-lang button { padding: 4px 8px }
+.shell.side-mini .side-lang button + button { border-left: 0; border-top: 1px solid var(--line) }
+main#view { flex: 1 1 auto; min-width: 0 }
+.rp-float { position: fixed; z-index: 60 }
+
+/* ---------- Ask Biblica panel (right of every page) ---------- */
+.dock { display: none; position: sticky; top: 0; z-index: 25; height: var(--app-h); flex: 0 0 var(--chat-w); width: var(--chat-w); min-width: 0;
+  border-left: 1px solid var(--line); background: var(--panel) }
+.shell.chat-on .dock { display: flex }
+.dock-gutter { position: absolute; left: -5px; top: 0; bottom: 0; width: 10px; cursor: col-resize; z-index: 6; touch-action: none }
+.dock-gutter:hover, .shell.dragging .dock-gutter { background: linear-gradient(to right, transparent 4px, var(--acc) 4px, var(--acc) 6px, transparent 6px) }
+#chat-root { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; flex-direction: column }
+#chat-root .chat-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--panel) }
+.chat-head h2 { font-family: var(--serif); font-size: 19px; margin: 0; white-space: nowrap }
+.chat-dock .chat-head { padding: 9px 10px 9px 14px; gap: 6px; flex-wrap: nowrap }
+#chat-new { gap: 4px }
+#chat-new svg { width: 15px; height: 15px }
+.chat-dock #chat-new { width: 28px; padding: 0; justify-content: center }
+.chat-dock #chat-new .cl { display: none }
+.btn.icon2 { width: 28px; padding: 0; justify-content: center }
+.btn.icon2 svg { width: 16px; height: 16px }
+.chat-preview { display: none }
+#chat-root.with-preview .chat-preview { display: flex }
+.chat-dock .chat-preview { flex: 0 0 auto; max-height: 56%; overflow: auto; border-bottom: 1px solid var(--line); padding: 10px 12px; background: var(--bg) }
+.chat-dock .chat-list { padding: 12px; gap: 12px }
+.chat-dock .chat-hello { margin: 10px auto; font-size: 14px }
+.chat-dock .msg.asst .md { font-size: 15px }
+.chat-dock .msg.asst .bubble { padding: 9px 12px }
+.chat-dock .chat-form { padding: 10px 12px 6px }
+.chat-dock .chat-form .btn { padding: 0 12px }
+.chat-dock .chat-foot { padding: 0 12px 8px; font-size: 11px; line-height: 1.4 }
+/* #/ask: the same panel, full width, with the page preview beside the answers */
+.shell.ask-full #view { display: none }
+.shell.ask-full .dock { display: flex; flex: 1 1 auto; width: auto; border-left: 0; background: var(--bg); padding: 16px 20px }
+.shell.ask-full .dock-gutter { display: none }
+.shell.ask-full .chat-main { border: 1px solid var(--line); border-radius: 12px }
+.shell.ask-full #chat-root.with-preview .chat-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 44%); grid-template-rows: auto minmax(0, 1fr) auto auto }
+.shell.ask-full #chat-root.with-preview .chat-head { grid-column: 1 / -1 }
+.shell.ask-full #chat-root.with-preview .chat-preview { grid-column: 2; grid-row: 2 / 5; border-left: 1px solid var(--line2); padding: 12px; overflow-y: auto; flex-direction: column; gap: 8px; min-height: 0 }
+.shell.ask-full #chat-root.with-preview .chat-list { grid-column: 1; grid-row: 2 }
+.shell.ask-full .chat-head h2 { font-size: 22px }
+.chat-preview { flex-direction: column; gap: 8px }
+.dock-fab { position: fixed; right: 18px; bottom: 18px; z-index: 35; height: 44px; padding: 0 18px 0 14px; border: 0; border-radius: 22px; background: var(--acc); color: #fff;
+  font-weight: 600; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 6px 20px rgba(29,51,102,.3) }
+.dock-fab:hover { background: var(--acc-ink) }
+.dock-fab svg { width: 18px; height: 18px }
+
+/* ---------- Search workspace: results | gutter | book ---------- */
+.shell.ws-mode #view { height: var(--app-h); padding: 0; overflow: hidden }
+.wsp { display: grid; grid-template-columns: var(--res-w) 6px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100% }
+.ws-tabs { display: none }
+.ws-res { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); position: relative }
+.res-sc { container-type: inline-size }
+@container (max-width: 360px) { .qbar2 .fbtn .fl { display: none } .qbar2 .fbtn { padding: 0 10px } }
+.res-sc { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px 14px 48px; overscroll-behavior: contain }
+.gutter { cursor: col-resize; background: var(--line2); border-left: 1px solid var(--line); border-right: 1px solid var(--line); touch-action: none }
+.gutter:hover, .shell.dragging .gutter { background: var(--acc-bg) }
+.shell.res-off .wsp { grid-template-columns: minmax(0, 1fr) }
+.shell.res-off .ws-res, .shell.res-off .gutter { display: none }
+.ws-rd { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #EEF0F2 }
+
+/* results pane */
+.sf { position: relative }
+.res-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px }
+.btn.sm2 { width: 28px; height: 28px; padding: 0; font-size: 16px; line-height: 1; color: var(--mute) }
+.qbar2 { display: flex; gap: 6px }
+.qbar2 input[type=search] { flex: 1 1 auto; min-width: 0; height: 42px; padding: 0 12px; border: 1.5px solid var(--acc); border-radius: 10px; font-family: var(--serif); font-size: 17px }
+.qbar2 .btn { height: 42px; border-radius: 10px; padding: 0 12px }
+.fbtn { display: inline-flex; align-items: center; gap: 6px }
+.fbtn svg { width: 16px; height: 16px }
+.fbtn[aria-expanded="true"] { border-color: var(--acc); background: var(--acc-bg2) }
+.badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--acc); color: #fff; font-size: 11px; font-weight: 700 }
+.fchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center }
+.fchip { white-space: normal; background: var(--acc-bg2); border: 1px solid var(--acc-bg); color: var(--acc-ink) }
+.fchip button { border: 0; background: transparent; padding: 0 0 0 4px; font-size: 15px; line-height: 1; color: var(--acc-ink) }
+.fpop { position: fixed; left: 80px; top: 120px; z-index: 50; width: min(580px, calc(100vw - 32px)); max-height: calc(var(--app-h) - 120px);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 14px 36px rgba(27,30,36,.2); display: flex; flex-direction: column }
+.fpop-h, .fpop-f { display: flex; align-items: center; gap: 8px; padding: 10px 14px }
+.fpop-h { border-bottom: 1px solid var(--line2) }
+.fpop-f { border-top: 1px solid var(--line2) }
+.fpop-b.filters { position: static; padding: 14px; overflow: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px }
+.fpop-b fieldset:nth-child(2) { grid-row: span 3 }
+.examples { margin-top: 8px }
+.ws-res .detect:empty { display: none }
+.ws-res .detect { margin-top: 8px }
+.ws-res .detect .chip { white-space: normal }
+.ws-res .rbar { margin: 12px 0 8px; gap: 6px 10px }
+.rsel { display: flex; gap: 6px }
+.rsel select { height: 30px; font-size: 12px; padding: 0 6px }
+.ws-res .results { gap: 10px }
+.ws-res .hit { padding: 12px 14px; gap: 6px; cursor: pointer }
+.ws-res .hit:hover { border-color: #C3CCDD }
+.ws-res .hit.on { border-color: var(--acc); box-shadow: 0 0 0 2px var(--acc-bg) }
+.ws-res .hit-t { font-size: 16px }
+.ws-res .hit-s { font-size: 15px; line-height: 1.55 }
+.ws-res .group-h { font-size: 15px }
+.ws-res .card.empty { padding: 20px }
+
+/* book pane */
+.rd-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--panel); min-height: 46px }
+.rd-title { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px }
+.rd-badge { flex: 0 1 auto; min-width: 0; overflow: hidden }
+.rd-badge .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis }
+.btn.icon { width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; flex: 0 0 auto }
+.btn.icon svg { width: 18px; height: 18px }
+.btn[aria-pressed="true"] { background: var(--acc-bg); color: var(--acc-ink); border-color: #C5D0E8 }
+.rbar2 { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 5px; align-items: center; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--line) }
+.rbar2 .btn { height: 32px; padding: 0 10px }
+.rbar2 .btn.icon { width: 32px; height: 32px; font-size: 20px; line-height: 1 }
+.rbar2 .zlab { min-width: 54px; padding: 0 6px; font-size: 13px }
+.rbar2 .pgbox input { height: 32px; width: 56px }
+.rbar2 .openpdf { white-space: nowrap; padding: 0 4px }
+.rd-why { flex: 1 1 100% }
+.rd-body { position: relative; flex: 1 1 auto; min-height: 0; display: flex }
+.strip { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 14px 12px 60px; outline: none; overscroll-behavior: contain }
+.prow { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px }
+.prow > :first-child { margin-left: auto }
+.prow > :last-child { margin-right: auto }
+.pg { flex: 0 0 auto; width: calc(min(100%, 920px) * var(--pgw, 1)); margin: 0 }
+.strip.spread .pg, .pg-ghost { width: calc(min(50% - 4px, 720px) * var(--pgw, 1)) }
+.pg-ghost { flex: 0 0 auto; visibility: hidden }
+.pdfnote { margin: 0 auto 12px }
+.rd-empty { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--mute); text-align: center; padding: 24px }
+.rd-empty svg { width: 64px; height: 48px; color: #B8BEC9; margin-bottom: 6px }
+.rd-empty p { margin: 0; max-width: 34ch }
+.rd-text { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 14px 12px 40px }
+.rd-text .text { max-height: none; max-width: 860px; margin: 0 auto }
+
+/* the page tools drawer (citation, text, report, book details), closed until asked */
+.raside { position: absolute; top: 0; right: 0; bottom: 0; z-index: 8; width: min(400px, 100%); overflow: auto; padding: 10px 12px 24px;
+  display: flex; flex-direction: column; gap: 10px; background: var(--bg); border-left: 1px solid var(--line); box-shadow: -10px 0 28px rgba(27,30,36,.14);
+  transform: translateX(105%); visibility: hidden; transition: transform .18s ease, visibility .18s }
+.raside.open { transform: none; visibility: visible }
+.rs-head { display: flex; gap: 6px; align-items: center; position: sticky; top: -10px; z-index: 2; background: var(--bg); padding: 4px 0 }
+.rs-head .seg button { padding: 6px 10px }
+.raside [data-sec] { display: none }
+.raside[data-show="cite"] [data-sec="cite"], .raside[data-show="text"] [data-sec="text"], .raside[data-show="report"] [data-sec="report"], .raside[data-show="info"] [data-sec="info"] { display: flex; flex-direction: column; gap: 10px }
+.raside .textcard .text { padding: 8px 0 0; max-height: none; font-size: 15px; border: 0 }
+.raside .report { border-color: #E8C7C2 }
+
+/* focus mode: only the book */
+.shell.focus .side, .shell.focus .dock, .shell.focus .ws-res, .shell.focus .gutter, .shell.focus .ws-tabs, .shell.focus .dock-fab { display: none !important }
+.shell.focus .wsp { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) }
+.shell.focus .ws-rd { display: flex !important }
+.shell.focus .rd-head [data-tg="res"], .shell.focus .rd-head [data-tg="chat"] { display: none }
+
+/* ---------- pages other than Search ---------- */
+main#view { padding: 24px 28px 60px }
+.shell.ws-mode main#view { padding: 0 }
+
+/* ---------- below 1200 px: Ask Biblica is a drawer over the page ---------- */
+@media (max-width: 1199px) {
+  .dock { position: fixed; top: 0; right: 0; bottom: 0; height: auto; width: min(440px, 100vw); z-index: 45; box-shadow: -12px 0 36px rgba(27,30,36,.22) }
+  .dock-gutter { display: none }
+  .shell.ask-full .dock { position: static; width: auto; height: var(--app-h); box-shadow: none; z-index: auto }
+}
+/* ---------- below 900 px: workspace panes are tabs ---------- */
+@media (max-width: 899px) {
+  main#view { padding: 16px }
+  .vbooks { grid-template-columns: 1fr }
+  .wsp, .shell.res-off .wsp { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) }
+  .ws-tabs { display: flex; background: var(--panel); border-bottom: 1px solid var(--line) }
+  .ws-tabs button { flex: 1 1 0; height: 42px; border: 0; border-bottom: 2px solid transparent; background: transparent; font-weight: 600; color: var(--ink2); white-space: nowrap; padding: 0 6px }
+  .ws-tabs [aria-selected="true"] { border-bottom-color: var(--acc); color: var(--acc-ink) }
+  .ws-tabs .ws-tab-ask { color: var(--acc) }
+  .gutter, .shell.res-off .gutter { display: none }
+  .wsp[data-tab="res"] .ws-rd, .wsp[data-tab="book"] .ws-res { display: none }
+  .shell.res-off .wsp[data-tab="res"] .ws-res { display: flex }
+  .rd-head [data-tg="res"], .rd-head .rd-chat { display: none }
+  .res-head [data-tg="res"] { display: none }
+  .fpop { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 82vh; z-index: 50 }
+  .fpop-b.filters { grid-template-columns: 1fr 1fr }
+}
+/* ---------- phone: the menu is a top bar ---------- */
+@media (max-width: 640px) {
+  :root { --top-h: 49px }
+  .shell, .shell.side-mini { flex-direction: column }
+  .side, .shell.side-mini .side { position: sticky; top: 0; z-index: 30; height: var(--top-h); width: auto; flex: 0 0 auto; flex-direction: row; align-items: center; gap: 2px;
+    padding: 6px 8px; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--line) }
+  .side-top, .shell.side-mini .side-top { flex-direction: row; padding: 0; gap: 0 }
+  .side-tg, .side .nl, .side .brand-v, .side-status, .side .grow { display: none }
+  .shell .side .brand, .shell.side-mini .side .brand { flex: none; padding: 0 8px 0 2px }
+  .shell .side .brand-name, .shell.side-mini .side .brand-name { display: inline; font-size: 19px }
+  .shell.side-mini .brand-b { display: none }
+  .side a[data-nav], .shell.side-mini .side a[data-nav] { flex: 0 0 auto; padding: 8px 11px; justify-content: center }
+  .side > a[data-nav] { order: 2 }
+  .side-lang, .shell.side-mini .side-lang { flex: 0 0 auto; flex-direction: row; margin: 0 6px 0 0; order: 1; font-size: 12px }
+  .shell.side-mini .side-lang button + button { border-top: 0; border-left: 1px solid var(--line) }
+  .shell.ws-mode #view { height: calc(var(--app-h) - var(--top-h)) }
+  .shell.focus.ws-mode #view { height: var(--app-h) }
+  main#view { padding: 12px 12px 60px }
+  .dock { width: 100vw; top: 0 }
+  .shell.ask-full .dock { height: calc(var(--app-h) - var(--top-h)); padding: 0 }
+  .shell.ask-full .chat-main { border: 0; border-radius: 0 }
+  .shell.ask-full #chat-root.with-preview .chat-main { display: flex }
+  .shell.ask-full #chat-root.with-preview .chat-preview { max-height: 50%; border-left: 0; border-bottom: 1px solid var(--line) }
+  .res-sc { padding: 10px 10px 40px }
+  .qbar2 .fbtn .fl { display: none }
+  .ws-res .hit-t { font-size: 15px }
+  .rbar2 { gap: 4px; padding: 5px 8px }
+  .rbar2 .sep, #zfit, .rbar2 .openpdf { display: none }
+  .rbar2 .btn { padding: 0 8px; font-size: 13px }
+  .rbar2 .pgbox input { width: 44px }
+  .strip { padding: 8px 6px 40px }
+  .strip.spread .pg, .pg-ghost { width: calc((50% - 3px) * var(--pgw, 1)) }
+  .prow.sp { gap: 6px }
+  .fpop-b.filters { grid-template-columns: 1fr }
+  .fpop-b fieldset:nth-child(2) { grid-row: auto }
+  .vhead input { width: 100% }
+  .bt-grid { min-width: 560px }
+  .hit { padding: 12px 13px } .hit-t { font-size: 16px } .hit-s { font-size: 15px }
+  .dock-fab { right: 12px; bottom: 12px }
+}
+
+/* P8.3h: one Page tools button; load more results */
+.rbar2::-webkit-scrollbar { display: none }
+.rbar2 > * { flex: 0 0 auto }
+.rbar2 .grow { flex: 1 1 auto }
+.btn.tools { display: inline-flex; align-items: center; gap: 6px }
+.btn.tools svg { width: 17px; height: 17px }
+.rs-info .openpdf { align-self: flex-start }
+.rd-why { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0 }
+.ws-res .more { display: flex; justify-content: center; padding: 6px 0 18px }
+.ws-res .more .btn { min-width: 60% }
+@container (max-width: 520px) { .btn.tools .tl { display: none } }
+.ws-rd { container-type: inline-size }
+@media (max-width: 640px) { .btn.tools .tl { display: none } }
+.ws-rd > .rd-head, .ws-rd > .rbar2 { flex: 0 0 auto }
+@media (max-width: 640px) { #b-spread, .rbar2 .pgbox .tab { display: none } }

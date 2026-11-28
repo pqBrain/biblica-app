@@ -1,0 +1,129 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "biblica/book.schema.json",
+ "title": "Biblica book JSON, schema v1 (docs/schema.md)",
+ "type": "object",
+ "required": ["schema_version", "book", "pages"],
+ "additionalProperties": false,
+ "properties": {
+  "schema_version": {"const": 1},
+  "book": {
+   "type": "object",
+   "required": ["id", "source_file", "sha256", "authors", "title", "subtitle", "year", "edition",
+                "series", "lang", "covers", "bible_translation_quoted", "tags", "properties",
+                "refs"],
+   "additionalProperties": false,
+   "properties": {
+    "id": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+    "source_file": {"type": "string", "minLength": 1},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "authors": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "title": {"type": "string", "minLength": 1},
+    "subtitle": {"type": ["string", "null"]},
+    "year": {"type": ["integer", "null"]},
+    "edition": {"type": ["string", "null"]},
+    "series": {"type": ["string", "null"]},
+    "lang": {"type": "array", "items": {"type": "string", "pattern": "^[a-z]{2,3}$"}},
+    "covers": {"type": "array", "items": {"$ref": "#/$defs/osis_book"}},
+    "bible_translation_quoted": {"type": ["string", "null"]},
+    "tags": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "properties": {"type": "object"},
+    "refs": {"type": "array", "items": {"$ref": "#/$defs/osis"}, "uniqueItems": true},
+    "work_id": {"type": "string", "pattern": "^w_[a-z0-9_]+$"},
+    "edition_id": {"type": "string", "pattern": "^e_[0-9a-f]{12}$"},
+    "source_kind": {"enum": ["commentary", "bible_text", "patristic", "pd_commentary"]},
+    "licence": {"type": "object", "required": ["id", "name", "url", "basis"],
+                "additionalProperties": false,
+                "properties": {"id": {"type": "string", "minLength": 1},
+                               "name": {"type": "string"}, "url": {"type": "string"},
+                               "statement": {"type": ["string", "null"]},
+                               "basis": {"type": "string", "minLength": 1},
+                               "attribution": {"type": ["string", "null"]}}},
+    "origin": {"type": "object", "required": ["source_id", "host", "url", "retrieved"],
+               "additionalProperties": false,
+               "properties": {"source_id": {"type": "string"}, "host": {"type": "string"},
+                              "url": {"type": "string"}, "home": {"type": "string"},
+                              "retrieved": {"type": "string",
+                                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+                              "format": {"type": "string"}}}
+   }
+  },
+  "pages": {"type": "array", "items": {"$ref": "#/$defs/page"}}
+ },
+ "$defs": {
+  "osis_book": {"type": "string", "pattern": "^[1-4]?[A-Z][A-Za-z]+$"},
+  "osis": {"type": "string",
+           "pattern": "^[1-4]?[A-Z][A-Za-z]+\\.\\d+(\\.\\d+)?(-[1-4]?[A-Z][A-Za-z]+\\.\\d+(\\.\\d+)?)?$"},
+  "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
+  "ref": {
+   "type": "object",
+   "required": ["osis", "span", "implicit"],
+   "additionalProperties": false,
+   "properties": {
+    "osis": {"$ref": "#/$defs/osis"},
+    "span": {"oneOf": [{"type": "null"},
+                       {"type": "array", "items": {"type": "integer", "minimum": 0},
+                        "minItems": 2, "maxItems": 2}]},
+    "implicit": {"type": "boolean"}
+   }
+  },
+  "page": {
+   "type": "object",
+   "required": ["pdf_page", "printed_page", "printed_page_source", "route", "quality",
+                "escalated", "blocks"],
+   "additionalProperties": false,
+   "properties": {
+    "pdf_page": {"type": "integer", "minimum": 1},
+    "printed_page": {"type": ["string", "null"], "minLength": 1},
+    "printed_page_source": {"enum": ["page", "inferred", "none"]},
+    "route": {"type": "string", "pattern": "^(text_layer|unknown|local:.+|api:[^:]+:.+|import:.+)$"},
+    "locator": {"type": "string", "minLength": 1},
+    "quality": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "escalated": {"type": "boolean"},
+    "width": {"type": "number", "minimum": 1},
+    "height": {"type": "number", "minimum": 1},
+    "rotation": {"enum": [0, 90, 180, 270]},
+    "spread_half": {"enum": [null, "left", "right"]},
+    "blocks": {"type": "array", "items": {"$ref": "#/$defs/block"}}
+   }
+  },
+  "block": {
+   "type": "object",
+   "required": ["id", "type"],
+   "additionalProperties": false,
+   "properties": {
+    "id": {"type": "string", "pattern": "^p\\d+b\\d+$"},
+    "type": {"enum": ["heading", "pericope_heading", "body", "scripture_quote", "footnote",
+                      "study_questions", "running_header", "page_number", "table", "figure",
+                      "caption", "list", "quote", "bibliography", "index", "toc",
+                      "front_matter"]},
+    "text": {"type": "string", "minLength": 1},
+    "level": {"type": "integer", "minimum": 1, "maximum": 6},
+    "marker": {"type": ["string", "null"]},
+    "translation": {"type": ["string", "null"]},
+    "verses": {"type": "array", "minItems": 1, "items": {
+     "type": "object", "required": ["ref", "text"], "additionalProperties": false,
+     "properties": {"ref": {"type": "string", "pattern": "^[1-4]?[A-Z][A-Za-z]+\\.\\d+\\.\\d+$"},
+                    "text": {"type": "string"}}}},
+    "refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}},
+    "footnote_calls": {"type": "array", "items": {"type": "string"}},
+    "bbox": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/bbox"}]},
+    "bbox_source": {"enum": ["text_layer", "tesseract", "neurond", "aligned:tesseract",
+                             "aligned:text_layer"]},
+    "bbox_reason": {"enum": ["no_word_boxes", "not_aligned", "no_words"]},
+    "engine": {"type": "string", "pattern": "^[a-z0-9][a-z0-9.:_-]*(\\+[a-z0-9][a-z0-9.:_-]*)*$"}
+   },
+   "allOf": [
+    {"if": {"properties": {"type": {"const": "heading"}}}, "then": {"required": ["level", "text"]}},
+    {"if": {"properties": {"type": {"const": "footnote"}}}, "then": {"required": ["marker", "text"]}},
+    {"if": {"properties": {"type": {"const": "scripture_quote"}}},
+     "then": {"required": ["translation"], "oneOf": [{"required": ["verses"]}, {"required": ["text"]}]},
+     "else": {"required": ["text"], "not": {"required": ["verses"]}}},
+    {"if": {"required": ["bbox"], "properties": {"bbox": {"type": "array"}}},
+     "then": {"required": ["bbox_source"], "not": {"required": ["bbox_reason"]}}},
+    {"if": {"required": ["bbox"], "properties": {"bbox": {"type": "null"}}},
+     "then": {"required": ["bbox_reason"], "not": {"required": ["bbox_source"]}}}
+   ]
+  }
+ }
+}

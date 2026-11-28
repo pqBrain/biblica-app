@@ -1,0 +1,87 @@
+/* ---------- error report (feature 12) ---------- */
+import { apiPost } from './api.js';
+import { $, $$, esc, toast } from './dom.js';
+import { tr } from './i18n.js';
+import { showDrawer } from './reader.js';
+import { overlap, words } from './text.js';
+
+export const REPORT_KINDS = [['wrong_word', 'Wrong word or accent'], ['missing_verse_number', 'Verse number missing'], ['wrong_order', 'Wrong reading order'], ['wrong_type', 'Wrong type (footnote, heading, quote…)'], ['other', 'Other']];
+export const REPORT = { ctx: null, target: { selected: '', block_id: null } };
+export function reportCard() {
+  return `<div class="card report" id="report">
+    <div class="label" style="color:var(--err)">${tr('Report a text error')}</div>
+    <p class="small mute" id="rp-hint">${tr('Select words in the text (Text), or tick “Show the blocks” and click one on the page, then report. Or report the whole page.')}</p>
+    <form id="rp-form" hidden>
+      <label class="small mute" for="rp-sel">${tr('Selected text')}</label>
+      <div id="rp-sel" class="rp-sel serif"></div>
+      <label class="small mute" for="rp-kind">${tr('What is wrong')}</label>
+      <select id="rp-kind">${REPORT_KINDS.map(([k, l]) => `<option value="${k}">${esc(tr(l))}</option>`).join('')}</select>
+      <label class="small mute" for="rp-corr">${tr('Correction (optional)')}</label>
+      <input id="rp-corr" type="text" maxlength="500" placeholder="${tr('What the PDF says')}" class="serif">
+      <label class="small mute" for="rp-note">${tr('Note (optional)')}</label>
+      <textarea id="rp-note" rows="2" maxlength="500"></textarea>
+      <div class="row"><button class="btn danger" type="submit" id="rp-send">${tr('Send report')}</button><button class="btn" type="button" id="rp-cancel">${tr('Cancel')}</button></div>
+      <p class="small mute" style="margin:0">${tr('Saved on this Mac in {f}, with at most 200 characters of the selected text.', { f: '<code>feedback/user-reports.jsonl</code>' })}</p>
+    </form>
+    <button class="btn" type="button" id="rp-open">${tr('Report an error on this page')}</button>
+  </div>`;
+}
+export function setupReport(r, ctx) {
+  REPORT.ctx = ctx; REPORT.r = r; REPORT.target = { selected: '', block_id: null };
+  const form = /** @type {HTMLFormElement} */ (/** @type {unknown} */ ($('#rp-form'))), fl = $('#rp-float');   // fl lives in index.html, outside the views
+  fl.hidden = true;
+  const open = () => {
+    $('#rp-sel').textContent = REPORT.target.selected ? REPORT.target.selected : tr('(no text selected: the report is for the whole page)');
+    form.hidden = false; $('#rp-open').hidden = true; $('#rp-hint').hidden = true; fl.hidden = true;
+    showDrawer('report', true); $('#rp-kind').focus();
+  };
+  const close = () => { form.hidden = true; $('#rp-open').hidden = false; $('#rp-hint').hidden = false; form.reset(); };
+  REPORT.open = open;
+  $('#rp-open').onclick = () => {
+    const sel = window.getSelection(), t = (sel.toString() || '').replace(/\s+/g, ' ').trim();
+    if (t && sel.rangeCount && $('#text').contains(sel.anchorNode)) REPORT.target = { selected: t.slice(0, 200), block_id: blockIdFor(sel.anchorNode) };
+    open();                                          // else: the block clicked on the PDF, or the whole page
+  };
+  $('#rp-cancel').onclick = close;
+  fl.onmousedown = e => e.preventDefault();          // keep the selection
+  fl.onclick = open;
+  $('#text').addEventListener('mouseup', () => setTimeout(() => {
+    const sel = window.getSelection(), t = (sel.toString() || '').replace(/\s+/g, ' ').trim();
+    if (!t || !sel.rangeCount || !$('#text').contains(sel.anchorNode)) { fl.hidden = true; return; }
+    REPORT.target = { selected: t.slice(0, 200), block_id: blockIdFor(sel.anchorNode) };
+    const rc = sel.getRangeAt(0).getBoundingClientRect();
+    fl.style.left = Math.max(8, Math.min(window.innerWidth - 170, rc.left)) + 'px';
+    fl.style.top = Math.min(window.innerHeight - 40, rc.bottom + 6) + 'px';
+    fl.hidden = false;
+  }, 0));
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const body = { ...REPORT.ctx, kind: $('#rp-kind').value, selected: REPORT.target.selected, block_id: REPORT.target.block_id,
+      correction: $('#rp-corr').value, note: $('#rp-note').value };
+    $('#rp-send').disabled = true;
+    try { const res = await apiPost('/api/report', body); toast(tr('Report saved in ') + res.saved_to); close(); }
+    catch (err) { toast(tr('Report failed: ') + err.message); }
+    finally { $('#rp-send').disabled = false; }
+  };
+}
+/* the book-JSON block id of the text block a node is in (best word overlap) */
+export function blockIdFor(node) {
+  const el = node && (node.nodeType === 1 ? node : node.parentElement)?.closest('.blk');
+  const blocks = (REPORT.r && REPORT.r.blocks) || [];
+  if (!el || !blocks.length) return null;
+  const want = new Set(words(el.textContent)); let best = null, sc = 0;
+  for (const b of blocks) { const s2 = overlap(words(b.text), want); if (s2 > sc) { sc = s2; best = b.id; } }
+  return sc > 0.3 ? best : null;
+}
+
+export function selectBlock(b, d) {
+  $$('.bb.hl').forEach(x => x.classList.remove('hl')); d.classList.add('hl');
+  window.getSelection().removeAllRanges();
+  if ($('#rp-float')) $('#rp-float').hidden = true;
+  REPORT.target = { selected: (b.text || '').replace(/\s+/g, ' ').trim().slice(0, 200), block_id: b.id };
+  if ($('#rp-open')) { $('#rp-open').textContent = tr('Report an error in this block ({t})', { t: tr(b.type) }); }
+  const want = new Set(words(b.text)); let best = null, sc = 0;
+  for (const el of $$('#text .blk')) { const s = overlap(words(el.textContent), want); if (s > sc) { sc = s; best = el; } }
+  $$('#text .blk.hl').forEach(x => x.classList.remove('hl'));
+  if (best && sc > 0.2) { best.classList.add('hl'); best.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+}

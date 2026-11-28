@@ -1,0 +1,145 @@
+"""Fixtures of the web UI end-to-end tests (P8.3j).
+
+A test server is started from this checkout (tools/webapp/server.py, so the static files under
+test are the ones next to it) on a free port, with the real local index and the fake chat CLI
+(fake_claude.py). `E2E_BASE=http://127.0.0.1:8771` tests an already running server instead (its
+chat then uses whatever CLI it was started with, so the chat tests are skipped unless
+E2E_FAKE_CHAT=1 says that server runs with BIBLICA_CHAT_CLAUDE=fake_claude.py).
+
+Without the library and index (CI: a fresh checkout has no build/ and no books), the server is
+started with --no-preload and the tests that need them skip themselves (`need_library`); the
+shell, theme, language and chat tests still run.
+
+Every page records console errors and uncaught exceptions; a test fails if there is any.
+Screenshots go to build/e2e/<E2E_LABEL>/ (default label "run"), for before/after comparison
+(compare_shots.py).
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+SHOTS = ROOT / "build" / "e2e" / os.environ.get("E2E_LABEL", "run")
+DESKTOP = {"width": 1440, "height": 900}
+PHONE = {"width": 375, "height": 812}
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _status(base: str) -> dict | None:
+    try:
+        with urllib.request.urlopen(base + "/api/status", timeout=5) as r:
+            return json.load(r)
+    except Exception:  # noqa: BLE001  not up yet
+        return None
+
+
+@pytest.fixture(scope="session")
+def server(tmp_path_factory):
+    """The base URL of the server under test; `fake_chat` says whether its chat is the fake."""
+    if os.environ.get("E2E_BASE"):
+        base = os.environ["E2E_BASE"].rstrip("/")
+        assert _status(base), f"no server at {base}"
+        yield {"base": base, "fake_chat": os.environ.get("E2E_FAKE_CHAT") == "1",
+               "library": bool(_status(base).get("index"))}
+        return
+    tmp = tmp_path_factory.mktemp("e2e")
+    port = _free_port()
+    fake = HERE / "fake_claude.py"
+    fake.chmod(0o755)
+    env = {**os.environ, "BIBLICA_CHAT_CLAUDE": str(fake), "BIBLICA_CHAT_LOG": str(tmp / "chat.jsonl"),
+           "BIBLICA_WEB_CONFIG": str(tmp / "web.json")}
+    log = open(tmp / "server.log", "w")
+    uv = os.environ.get("UV", "uv")
+    library = (ROOT / "build").exists() and os.environ.get("E2E_NO_LIBRARY") != "1"
+    argv = [uv, "run", "tools/webapp/server.py", "--port", str(port)] + ([] if library else ["--no-preload"])
+    proc = subprocess.Popen(argv, cwd=ROOT,
+                            env=env, stdout=log, stderr=subprocess.STDOUT)
+    base = f"http://127.0.0.1:{port}"
+    try:
+        t0 = time.time()
+        while time.time() - t0 < 240:
+            s = _status(base)
+            if s and (s.get("models_ready") or not s.get("index")):
+                break
+            if proc.poll() is not None:
+                raise RuntimeError("server exited: " + (tmp / "server.log").read_text()[-2000:])
+            time.sleep(1)
+        else:
+            raise RuntimeError("server not ready in 240 s")
+        yield {"base": base, "fake_chat": True, "library": bool(s.get("index"))}
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        log.close()
+
+
+@pytest.fixture(scope="session")
+def browser():
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        yield b
+        b.close()
+
+
+class Page:
+    """A page in a fresh browser context, with console errors recorded."""
+
+    def __init__(self, browser, server, viewport, color_scheme="light"):
+        self.base, self.library = server["base"], server["library"]
+        self.ctx = browser.new_context(viewport=viewport, color_scheme=color_scheme,
+                                       permissions=["clipboard-read", "clipboard-write"])
+        self.page = self.ctx.new_page()
+        self.errors: list[str] = []
+        self.page.on("console", lambda m: m.type == "error" and self.errors.append(f"console: {m.text} @ {m.location}"))
+        self.page.on("pageerror", lambda e: self.errors.append(f"pageerror: {e}"))
+
+    def go(self, hash_="#/search"):
+        self.page.goto(self.base + "/" + hash_)
+        self.page.wait_for_selector("#side-status .dot.ok" if self.library else "#side-status .dot",
+                                    state="attached", timeout=30000)
+        return self.page
+
+    def shot(self, name):
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        # hide numbers that change from run to run (timings, chat seconds) so shots compare
+        self.page.add_style_tag(content="#rcount, .msg-tools .small, .msg-status .el { visibility: hidden !important }"
+                                        " * { caret-color: transparent !important; transition: none !important; animation: none !important }")
+        self.page.screenshot(path=str(SHOTS / f"{name}.png"))
+
+
+@pytest.fixture
+def open_page(browser, server):
+    made = []
+
+    def make(viewport=None, color_scheme="light"):
+        p = Page(browser, server, viewport or DESKTOP, color_scheme)
+        made.append(p)
+        return p
+    yield make
+    errs = [e for p in made for e in p.errors]
+    for p in made:
+        p.ctx.close()
+    assert not errs, "console errors:\n" + "\n".join(errs)
+
+
+def pytest_configure(config):
+    sys.path.insert(0, str(HERE))

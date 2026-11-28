@@ -1,0 +1,181 @@
+alias,osis,scope,lang,source,example
+Le,Luke,any,it,P4.29,Lc read as Le (Tesseract): Le 5
+Le.,Luke,any,it,P4.29,Lc. read as Le.
+Me,Mark|Matt,any,it,P4.29,Mc read as Me: Me 10 ; Mt or Mc: the commented Gospel when it is one of them
+Me.,Mark|Matt,any,it,P4.29 corpus (1077),"Me. 1,1-17 (Mt, Schniewind) / Me 1, 3 (Mc, Mello)"
+Μι,Matt,any,it,P4.29,Mt read as Greek Mu iota
+Μt,Matt,any,it,P4.29,Mt with Greek Mu
+Μτ,Matt,any,it,P4.29,Mt in Greek letters
+Μο,Mark,any,it,P4.29,Mc read as Greek Mu omicron
+Μc,Mark,any,it,P4.29,Mc with Greek Mu
+Με,Mark|Matt,any,it,P4.29,Mc read as Greek Mu epsilon ; Mt or Mc: the commented Gospel when it is one of them
+Μὲ,Matt|Mark,any,it,P4.29,Mc read as Greek Mu epsilon grave ; Mt or Mc: the commented Gospel when it is one of them
+ΜῈ,Matt|Mark,any,it,P4.29,Mt read as Greek capitals (Mu Epsilon grave) ; Mt or Mc: the commented Gospel when it is one of them
+ΕΖ,Ezek,any,it,P4.29,Ez read as Greek Epsilon Zeta
+Εz,Ezek,any,it,P4.29,Ez with Greek Epsilon
+ΜΚ,Mark,any,en,P4.29,Mk read as Greek Mu Kappa
+Μk,Mark,any,en,P4.29,Mk with Greek Mu
+Μκ,Mark,any,de,P4.29 corpus (3),"186 11 Μκ 4,28 Εἰς Cato Maior"
+Din,Deut,only,de,P4.29 corpus (49),"uspannen (Din 22,10; vgl. Lev 19,19)"
+zuMk,Mark,only,de,P4.29 corpus (37),"45,29 5. zuMk 4,35-41 Nr. 16... ΑΘ] V"
+zuMt,Matt,only,de,P4.29 corpus (12),"174 zu 5. zuMt 12,1-14 Nr. 2 und Joh 1"
+Fx,Exod,only,de,P4.29 corpus (4),"konnten (Fx 13,21f.). Vielleicht ab"
+oh,John,only,de,P4.29 corpus (3),"09a 5. zu oh 1,9 Nr. 7.......... 11"
+ls,Isa,any,es,P4.29 corpus (86),"o hebreo de ls 7,14 (hatal'máh) trad"
+1s,Isa,lang,es,P4.29 corpus (18),"f. Ex 4,11; 1s 43,8). Parménides emp"
+Lo,Luke,only,es,P4.29 corpus (32),"= Mc 6,46; Lo 9,28, junto a Mc 9,2,"
+Mo,Mark,lang,es,P4.29 corpus (16),"ncuentra en Mo 9,50, tomado casi sin"
+Mec,Mark,lang,es,P4.29 corpus (14),"7.25.34-39; Mec 13,11-13). La alegría"
+Mig,Mic,any,es,P4.29 corpus (45),"o tardío de Mig 5,1. Sin embargo, las"
+Di,Deut,only,es,P4.29 corpus (4),"ivorcio. En Di 24,155 se permite el"
+In,John,only,es,P4.29 corpus (6),"del cielo (In 6,31ss), o en el pan,"
+1k,Luke,lang,es,P4.29 corpus (3),"t 6, 22-23; 1k 11, 34- 36)», NTS 33"
+Gor,{n}Cor,lang,es,P4.29 corpus (3),"de nuevo (1 Gor 7,12-15), de una form"
+Éf,Eph,any,es,P4.29 corpus (4),"s en el NT; Éf 6,16; 1Jn 2,135; 3,12"
+Mattháus,Matt,any,es,P4.29 corpus (7),"slegung von Mattháus 28,16-20 (1945). Cf"
+ἔχ,Exod,lang,es,P4.29 corpus (27),"s hermanos (ἔχ 15,175; Sal 145). Alg"
+Ἐχ,Exod,lang,es,P4.29 corpus (5),"c 11,9. 24, Ἐχ 15,18; Jer 10,10-16;"
+Μς,Mark,lang,es,P4.29 corpus (3),"en ni oyen -Μς 4,12-— corresponde aq"
+Μία,Mic,only,es,P4.29 corpus (6),"interpreta Μία 5,1 y 2 Sm 5,2 —que b"
+Τοῦ,Tob,only,es,P4.29 corpus (4),"πάη]; Job; Τοῦ 12,14-15; Eclo 2,1-18"
+ΜΙ,Mal,only,fr,P4.29 corpus (10),"citation de ΜΙ 3,1 en Mc 1,2"
+Mr,Matt|Mark,only,fr,P4.29 corpus (6),"(Mr 21, 28-32) ; Mt or Mc: the commented Gospel when it is one of them"
+Je,Jas,only,fr,P4.29 corpus (14),"(voir Je 5, 12)"
+ΤΌ,Tob,any,fr,P4.29 corpus (12),"(voir ΤΌ 12, 8)"
+IS,Isa,only,fr,P4.29 corpus (7),"(voir IS 30, 27-28)"
+LR,1Kgs,only,fr,P4.29 corpus (4),"(voir LR 19, 19-21)"
+MATTIIEU,Matt,any,fr,P4.29 corpus (3),"SELON SAINT MATTIIEU, 1, 2"
+Mf,Matt,any,it,P4.29 corpus (150),Mt read as Mf
+Mr,Matt,only,fr,P4.29 corpus (6),"(Mr 21, 28-32)"
+Moe,Mark,only,it,P4.29 corpus (97),"ntimo; cfr. Moe 2,8). Men"
+Matco,Mark,only,it,P4.29 corpus (3),"Matco 2,1-29  r"
+Marcò,Mark,only,it,P4.29 corpus (3),"Marcò 2,113  8  L"
+Mz,Matt,only,it,P4.29 corpus (96),"influsso di Mz. 8,34. Nel"
+MZ,Matt,only,it,P4.29 corpus (8),"(/s. 10,3; MZ. 3,7b).' r"
+ΜΙ,Matt,only,it,P4.29 corpus (258),"ιγόπιστος). ΜΙ. 14,22- 33 h"
+Μί,Matt,only,it,P4.29 corpus (11),"retazione a Μί. 25,31 ss.,"
+ΜΗ,Matt,only,it,P4.29 corpus (4),"atto che in ΜΗ. 5,22 Sì pa"
+ΜΈ,Matt,only,it,P4.29 corpus (28),"arallelo di ΜΈ. 21,22.  c."
+Matieo,Matt,only,it,P4.29 corpus (7),"half L --> Matieo 5, 21-48 13"
+Maiteo,Matt,only,it,P4.29 corpus (3),"f R --> 295 Maiteo 13, 1-9  so"
+Gu,John,only,it,P4.29 corpus (22),". Lc. 9,43; Gu. 6,1 5) in"
+Gy,John,only,it,P4.29 corpus (23),"46; 14,41; Gy 1,21). Cos"
+Jobn,John,any,it,P4.29 corpus (7),"15, 13 (and Jobn 18, 40), in"
+Gex,Gen,only,it,P4.29 corpus (14),"mbo di Lia (Gex. 29,31), Reb"
+Gew,Gen,only,it,P4.29 corpus (4),"i ricorre a Gew. 1,27c per"
+Nur,Num,only,it,P4.29 corpus (47),"n Israele» (Nur. 24,17). Nel"
+Dewt,Deut,only,it,P4.29 corpus (27),"on forza in Dewt. 15,7-11. Q"
+Deus,Deut,only,it,P4.29 corpus (23),"mandamenti (Deus. 8,2). Res"
+Dent,Deut,only,it,P4.29 corpus (18),"alla legge (Dent. 22,20 s.),"
+Deur,Deut,only,it,P4.29 corpus (13),"passi come Deur. 20,1: aJah"
+Dezt,Deut,only,it,P4.29 corpus (3),"ra- sto con Dezt. 24,1 ss.,"
+Dez,Deut,only,it,P4.29 corpus (3),"il deserto (Dez. 1,8.21.39"
+Dext,Deut,only,it,P4.29 corpus (9),"mandamento (Dext. 5,6 s.),"
+Dex,Deut,only,it,P4.29 corpus (5),"Rispetto a Dex. 6,13/10,20"
+Det,Deut,only,it,P4.29 corpus (25),"o ricordare Det. 10,14: «Ecc"
+Df,Deut,only,it,P4.29 corpus (7),"all’altra» (Df 4,32; 30.4"
+De,Deut,only,it,P4.29 corpus (51),"teo  ! Cfr. De 11, 26-28; 3"
+Gde,Judg,only,it,P4.29 corpus (60),"Melchizedek Gde 13,18, del"
+Gdce,Judg,only,it,P4.29 corpus (3),"ca (Dt 8,8; Gdce 10.11; Sal"
+Sar,{n}Sam,only,it,P4.29 corpus (52),"itazione di 2 Sar. 5,2, che"
+Sars,{n}Sam,only,it,P4.29 corpus (3),"confrontare 1 Sars. 15,28, una"
+Sazz,{n}Sam,only,it,P4.29 corpus (4),"o pa- dre» (2 Sazz. 14,9), non"
+Sarx,{n}Sam,only,it,P4.29 corpus (8),"rrenze: cf. 2 Sarx 5, 11, 1 Re"
+Nee,Neh,only,it,P4.29 corpus (7),"3,2.8; 5,2; Nee 12,1; Agg"
+Estb,Esth,only,it,P4.29 corpus (3),"ssa del re (Estb. 5,3; 7,2:"
+Macb,{n}Macc,only,it,P4.29 corpus (12),"attesa. In 2 Macb. 15,14 si pa"
+Ge,Jas,only,it,P4.29 corpus (107),"e perché in Ge 1,13 è scr"
+Gm,Jas,only,it,P4.29 corpus (7),legge (vd. Gm 2:10). Poi
+Isc,Jas,only,it,P4.29 corpus (3),"e. 1,528. e Isc. 2, 6 (κατα"
+Gr,Jer,only,it,P4.29 corpus (195),",  Tali GEL Gr 22,10: visi"
+Zs,Isa,only,it,P4.29 corpus (22),"--> na. In Zs 41,13 si di"
+Ia,Isa,only,it,P4.29 corpus (4),"15-16; cfr. Ia 30,27-28.30"
+Ls,Isa,only,it,P4.29 corpus (7),"2; Dt 5,14; Ls 56,46; ΕΣ 2"
+Fz,Ezek,only,it,P4.29 corpus (5),"rdi, È vedi Fz 34,16), col"
+Dar,Dan,only,it,P4.29 corpus (76),"successivi (Dar. 20,8) la l"
+Daw,Dan,only,it,P4.29 corpus (6),"a rabbinica Daw. 2,44 s. vi"
+Dax,Dan,only,it,P4.29 corpus (7),"(LXX Theod. Dax. 12,2), non"
+Dr,Dan,only,it,P4.29 corpus (168),"ittico (cf. Dr 12, 4.9) es"
+GI,Joel,only,it,P4.29 corpus (46),"trabbinico (GI 3,1 5.) e"
+ΟἹ,Joel,only,it,P4.29 corpus (172),"o accade in ΟἹ, 4,13; la d"
+Ze,Zech,only,it,P4.29 corpus (156),"Signore in Ze 13,9). Il"
+Ζο,Zech,only,it,P4.29 corpus (49),": Is 62,11; Ζο 9,9  il p"
+Ζς,Zech,only,it,P4.29 corpus (14),"49,11 e in Ζς 9,9. L'ip"
+Ζε,Zech,only,it,P4.29 corpus (9),"t 13,2- 12; Ζε 13,2-5). F"
+Zacb,Zech,only,it,P4.29 corpus (7),"analogo di Zacb. 9,9, riga"
+Micb,Mic,only,it,P4.29 corpus (5),"urrà pace» (Micb. 5,3 s.; c"
+Sopb,Zeph,only,it,P4.29 corpus (10),"vato che in Sopb. 3,15 Jahvé"
+Nab,Nah,only,it,P4.29 corpus (3),",3 s.; cfr. Nab. 2,1). «Co"
+Μαί,Mal,only,it,P4.29 corpus (9),"Ex. 23,20 e Μαί. 3,1, pos-"
+ΤΡ,Tob,only,it,P4.29 corpus (17),"#8 Dit  #° ΤΡ, 14,5; 4 Es"
+Sîr,Sir,any,it,P4.29 corpus (8),"paralleli (Sîr. 13,17 5: 4Q"
+Eceli,Sir,only,it,P4.29 corpus (3),"loro Padre (Eceli. 23,1; Sal."
+ΕΣ,Exod,only,it,P4.29 corpus (26),"nte di Dio (ΕΣ 3,20: 7,5;"
+Ea,Exod,only,it,P4.29 corpus (4),"biblico di Ea 24,8 così:"
+Ly,Lev,only,it,P4.29 corpus (4),"l prossimo (Ly 5,43 ss.;"
+Ar,Acts,only,it,P4.29 corpus (87),"cammina!» (Ar 3,6). Se"
+Af,Acts,only,it,P4.29 corpus (6),"omigliante, Af 4, 10: «nel"
+Afti,Acts,only,it,P4.29 corpus (6),"ccezione in Afti 19,35.  3]."
+Acz,Acts,only,it,P4.29 corpus (7),"che Teuda (Acz. 5,36) vo-"
+Rorz,Rom,only,it,P4.29 corpus (42),"ita eterna (Rorz. 2,7); «ci"
+Rozz,Rom,only,it,P4.29 corpus (22),"ὐχαριστεῖν (Rozz. 14,6; 1 Co"
+Row,Rom,only,it,P4.29 corpus (18),"conferma in Row. 4,13 ss. L"
+Rorr,Rom,only,it,P4.29 corpus (4),"es. Paolo (Rorr. 1,9; 9,1"
+Roms,Rom,only,it,P4.29 corpus (4),"h. 2,14 s.; Roms. 5,1 ss.:"
+Rx,Rom,only,it,P4.29 corpus (13),"; Go 1, 17; Rx 1, 1; ecc."
+Rw,Rom,only,it,P4.29 corpus (13),"i 7, 19 con Rw 14, 20: «Non"
+Rrx,Rom,only,it,P4.29 corpus (7),"le Lettere (Rrx 1, 1.2; 15"
+Κορ,Rom,only,it,P4.29 corpus (21),"ormulato in Κορ. 8,28.  17."
+Gdl,Gal,only,it,P4.29 corpus (44),"a quelli di Gdl. 1,15 s., l"
+Epb,Eph,only,it,P4.29 corpus (44),", i pagani (Epb. 2,12.17; A"
+Epbh,Eph,only,it,P4.29 corpus (3),". 3,8, cfr. Epbh. 6,13); l'«"
+ΕΓ,Eph,only,it,P4.29 corpus (48),".4; Rm 6,4; ΕΓ 4,5; 1Pt"
+Fi,Phil,only,it,P4.29 corpus (13),"2; Gc 1,27; Fi 4,18; Eb 1"
+Tbess,{n}Thess,only,it,P4.29 corpus (3),"gio (ad es. 1 Tbess. 1,5-8; Ro"
+ΕΡ,Heb,only,it,P4.29 corpus (7),"(Sa/ 91,11; ΕΡ 1,14). Se"
+ΤΡῚ,1Pet,only,it,P4.29 corpus (9),"7,21; 9,9; ΤΡῚ 5,7. Nell"
+Mathew,Matt,any,en,P4.29 corpus (15),"tation, Mathew 4:11 shows that the angel"
+Mate,Matt,lang,en,P4.29 corpus (55),"did in Mate 21:9, where he was followin"
+Mart,Matt,lang,en,P4.29 corpus (35),"belly (Mart. 12:39, 40; 16:4). ‘When m"
+Mait,Matt,any,en,P4.29 corpus (7),- ets” (Mait 22:40; cf. Sipra Lev. §195
+Matr,Matt,any,en,P4.29 corpus (11),k 8:15; Matr 16:6. From “the face of the
+MattHew,Matt,any,en,P4.29 corpus (17),MattHew 2:13-23 2. This Calls for Perso
+Mattuew,Matt,any,en,P4.29 corpus (10),Mattuew 7:1-29 f. It is absolutely cert
+Maithew,Matt,any,en,P4.29 corpus (8),E KING Maithew 1:1-17 This is the reco
+Marthew,Matt,any,en,P4.29 corpus (8),"Israel (Marthew 21:33-22:14)"" Bb 47: 1-4"
+Matthdus,Matt,any,en,P4.29 corpus (86),slogion Matthdus 10.23: Geschichte seine
+Matthius,Matt,any,en,P4.29 corpus (22),st. 16 “Matthius 10:23.” Studia Theologi
+Matthéus,Matt,any,en,P4.29 corpus (15),"gie von Matthéus, 1,1-17,” in Tradition"
+Matthàus,Matt,any,en,P4.29 corpus (9),"AYTOY? (Matthàus 17:27),"" NTS 38 (1992):"
+Με,Matt|Mark,only,en,P4.29 corpus (38),found: (Με. 9:11; Lk. 7:36-50) 3. Negle
+Matk,Mark,any,en,P4.29 corpus (21),allels: Matk 4:35-41; Luke 8:22-25) 75
+Marx,Mark,lang,en,P4.29 corpus (31),106 Marx 10:32-34 Form/Structure/Settin
+Mare,Mark,any,en,P4.29 corpus (31),"95 Ado. Mare, 4. 34. De Disciplina, 6. E"
+MarK,Mark,any,en,P4.29 corpus (15),CALL? MarK 1:16-20 Surrounded by stud
+Oohn,John,any,en,P4.29 corpus (26),ld them Oohn 14:26). This dynamic guaran
+Qohn,John,any,en,P4.29 corpus (16),ter...” Qohn 19:25). [2] (20:22-23) Gre
+Uohn,John,any,en,P4.29 corpus (9),light” Uohn 12:36; Eph. 5:8) and “child
+Gohn,John,any,en,P4.29 corpus (6),"servant Gohn 18:10), with Mark simply re"
+Joba,John,any,en,P4.29 corpus (21),"; 28:1; Joba 19:25; 25:11-18., precise i"
+Luxe,Luke,lang,en,P4.29 corpus (38),(§ 11) (Luxe 1:26-38) (See also the Bib
+Lake,Luke,lang,en,P4.29 corpus (22),tion in Lake 2:52: “And Jesus made progr
+Lute,Luke,any,en,P4.29 corpus (8),"ched | (Lute 9: 28; au 12: 3), probably"
+Aets,Acts,any,en,P4.29 corpus (7),oned in Aets 1:14 (along with his mother
+Proy,Prov,lang,en,P4.29 corpus (12),"ek out (Proy 2:2-4), which the Lord give"
+Ley,Lev,lang,en,P4.29 corpus (52),"Abihu (Ley. 10:1, 2) who also de- parte"
+Ezck,Ezek,any,en,P4.29 corpus (10),36; cf. Ezck. 22:27; Zeph. 3:3; and Acts
+Mie,Mic,any,en,P4.29 corpus (7),text of Mie 5:1. Itis a mixed quo- tatio
+MI,Mal,lang,en,P4.29 corpus (31),"iah, e. MI 3:1. 55"
+Mace,{n}Macc,any,en,P4.29 corpus (556),f palm (2 Mace 10:7). Not only does John
+Phip,Phil,any,en,P4.29 corpus (12),25 (cf. Phip 1:1-18 3.1.1. Mk 14:1-11 (c
+ML,Matt,only,vi,P4.29 corpus (1),"Le 3,7; ML 3,7). Dai s6ng cda ho trai ng"
+Mr,Matt|Mark,only,en,P4.29 corpus (73),Remorse Mr 26:57-27:10 a. Peter follows
+Mec,Mark,only,fr,P4.29 corpus (13),Mec 9. 14-29 raconte
+In,John,only,fr,P4.29 corpus (14),"(voir Me 3, 30; In 10, 19)"
+Mo,Mark,only,it,P4.29 corpus (93),"usa ἐσθίω. Mo 4,8 la qu"
+Mec,Mark,only,it,P4.29 corpus (218),"Vorwurfs in Mec 10,5 ZNW 6"
+Μς,Mark,lang,it,P4.29 corpus (87),"6-72; Le di Μς 14,67. 22,5"
+Mr,Matt|Mark,only,it,P4.29 corpus (291),"fferenza di Mr. 3,16s.; Le"
+Lo,Luke,only,it,P4.29 corpus (96),".  15° Cfr. Lo. 24,16.195."
+Di,Deut,only,it,P4.29 corpus (38),"6,4 omesso, Di 6,5: ἐν i"
+Dent,Deut,any,en,P4.29 corpus (15),e Shema Dent 6:4-5); despite how commonl

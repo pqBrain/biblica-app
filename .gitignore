@@ -1,0 +1,24 @@
+# Data and local config never belong in this repository (see README)
+/build
+/library
+/library-archive
+/experiments
+/Commentari - Marco
+/01.Matteo-Commentari
+/dist
+*.pdf
+*.docx
+*.epub
+*.sqlite
+*.parquet
+web.json
+web-token
+chat_about*.md
+*.pem
+!tools/release/signing.pub.pem
+.env*
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+.DS_Store

@@ -1,0 +1,191 @@
+/* ---------- streaming (P8.3i: answers survive a dropped connection) ----------
+   The server keeps every event of a turn (numbered: SSE `id:`) for 30 minutes and runs the
+   answer to the end whether or not this page is listening. So when the stream drops (iOS
+   Safari, a locked phone, the tunnel), the page reconnects to GET /api/chat/stream?turn=…&after=N
+   with backoff and gets what it missed, once. After a reload the unfinished answer is resumed
+   from the start of its events. A message sent while an answer is running waits in this page
+   (shown as "will be sent") and goes out when the answer ends; the server also queues a second
+   question of a conversation behind the first instead of refusing it. */
+import { apiPost } from '../api.js';
+import { renderList, renderMsg, setBusyUi } from './panel.js';
+import { S, persist } from './store.js';
+import { t } from './strings.js';
+import { $, toast } from '../dom.js';
+
+export const rid = n => { const b = new Uint8Array(n); crypto.getRandomValues(b); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+export const STALL_MS = 20000, GIVE_UP_MS = 8 * 60 * 1000;
+export let live = null;            // the running stream: { a, ctrl, last, stopped }
+export let wake = null;            // resolves the backoff wait early (page visible again, online)
+export const nap = ms => new Promise(res => { const id = setTimeout(() => { wake = null; res(); }, ms); wake = () => { clearTimeout(id); wake = null; res(); }; });
+
+export async function send(text) {
+  text = String(text || '').trim();
+  if (!text) return;
+  const ta = $('#chat-input'); if (ta) { ta.value = ''; ta.style.height = ''; }
+  if (S.busy) {             // queue it behind the running answer (not an error any more)
+    S.messages.push({ role: 'user', text, queued: true });
+    renderList(); persist(); toast(t('queuedToast'));
+    return;
+  }
+  begin({ role: 'user', text });
+}
+
+export function begin(u) {
+  if (!S.conv) S.conv = rid(18);
+  let i = S.messages.indexOf(u);
+  if (i < 0) { S.messages.push(u); i = S.messages.length - 1; }
+  u.queued = false;
+  /** @type {import('../types').ChatMessage} */
+  const a = { role: 'asst', text: '', live: true, pending: true, status: t('starting'), steps: [], cmid: rid(12), seq: 0, q: u.text, t0: Date.now() };
+  S.messages.splice(i + 1, 0, a);
+  S.busy = true; setBusyUi(); renderList(); persist();
+  run(a, true);
+}
+
+/* one answer, from the POST (or a resume) to its end, across reconnects */
+export async function run(a, post) {
+  let attempt = 0, reposts = 0;
+  for (;;) {
+    const ctrl = new AbortController();
+    live = { a, ctrl, last: Date.now(), stopped: false };
+    const cur = live;
+    try {
+      let r;
+      if (post) {
+        r = await fetch('/api/chat', { method: 'POST', signal: ctrl.signal, cache: 'no-store', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ message: a.q, conversation: S.conv, cmid: a.cmid }) });
+      } else {
+        const qs = a.turn ? { turn: a.turn, after: a.seq } : { conversation: S.conv, cmid: a.cmid, after: a.seq };
+        r = await fetch('/api/chat/stream?' + new URLSearchParams(qs), { signal: ctrl.signal, cache: 'no-store', headers: { Accept: 'text/event-stream' } });
+      }
+      if (r.status === 404 && !post) {
+        // the server does not have it: never received (re-send, same id: no double answer),
+        // or gone (restarted, or older than 30 minutes)
+        if (!a.turn && a.q && reposts++ < 2) { post = true; continue; }
+        a.error = t('gone'); break;
+      }
+      if (!r.ok || !r.body) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(j.error || `${r.status} ${r.statusText}`), { http: r.status }); }
+      await readStream(r, a, cur, () => { attempt = 0; });
+      if (a.done || a.error) break;
+      throw new Error('the connection closed');
+    } catch (e) {
+      if (cur.stopped) { if (!a.error) a.error = t('stopped'); break; }
+      if (e.http && e.http < 500 && e.http !== 429) { a.error = `${t('failed')}: ${e.message}`; break; }
+      if (Date.now() - (a.t0 || Date.now()) > GIVE_UP_MS) { a.error = `${t('failed')}: ${e.message}`; break; }
+      attempt++;
+      post = false;
+      a.status = t('reconnecting'); renderMsg(a);
+      await nap(document.hidden ? 30000 : Math.min(15000, 1000 * 2 ** Math.min(attempt - 1, 4)));
+    }
+  }
+  finish(a);
+}
+
+export async function readStream(r, a, cur, onData) {
+  const rd = r.body.getReader(), dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await rd.read();
+    if (done) return;
+    cur.last = Date.now();
+    buf += dec.decode(value, { stream: true });
+    let k;
+    while ((k = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, k); buf = buf.slice(k + 2);
+      let ev = 'message', data = '', seq = null;
+      for (const ln of block.split('\n')) {
+        if (ln.startsWith('id:')) seq = +ln.slice(3).trim();
+        else if (ln.startsWith('event:')) ev = ln.slice(6).trim();
+        else if (ln.startsWith('data:')) data += ln.slice(5).trim();
+      }
+      if (!data) continue;
+      if (seq != null) { if (seq <= a.seq) continue; a.seq = seq; }   // each event once
+      let d; try { d = JSON.parse(data); } catch { continue; }
+      onData();
+      onEvent(a, ev, d);
+    }
+  }
+}
+
+export function finish(a) {
+  if (!a.done && !a.error) a.error = a.text ? '' : t('failed');
+  a.live = false; a.pending = false; a.status = '';
+  if (live && live.a === a) live = null;
+  S.busy = false; S.turn = null;
+  setBusyUi(); renderMsg(a); persist();
+  const next = S.messages.find(m => m.role === 'user' && m.queued);
+  if (next) setTimeout(() => begin(next), 300);
+}
+
+export const toolLabel = name => t({ search: 'searching', read: 'reading', positions: 'positions', word_study: 'word_study', passage_map: 'passage_map', bible_text: 'bible_text', cite: 'citing' }[name] || 'tool') || name;
+export function onEvent(a, ev, d) {
+  if (ev === 'meta') { if (d.conversation) S.conv = d.conversation; a.turn = d.turn; S.turn = d.turn; a.model = d.model; persist(); }
+  else if (ev === 'queue') a.status = d.behind ? t('behind') : t('queue')(d.position);
+  else if (ev === 'status') {
+    if (d.phase === 'starting') a.status = t('starting');
+    else if (d.phase === 'thinking' && !d.after) a.status = a.text ? t('writing') : t('thinking');
+    if (d.model) a.model = d.model;
+  } else if (ev === 'tool') {
+    a.steps.push({ name: d.name, detail: d.detail });
+    a.status = `${toolLabel(d.name)}${d.detail ? ': ' + d.detail : ''}…`;
+  } else if (ev === 'tool_done') {
+    const s = [...a.steps].reverse().find(x => x.name === d.name && x.res == null);
+    if (s) s.res = d.detail || '';
+    a.status = `${t('step')} ${a.steps.length} · ${toolLabel(d.name)}${d.detail ? ': ' + d.detail : ''} · ${t('thinkingShort')}`;
+  } else if (ev === 'delta') {
+    if (a.ttft == null) a.ttft = Math.round((Date.now() - (a.t0 || Date.now())) / 100) / 10;
+    a.text += d.text; a.status = t('writing');
+  } else if (ev === 'done') {
+    a.done = true; a.model = d.model || a.model; a.seconds = d.seconds; a.ttft = d.ttft_s ?? a.ttft;
+  } else if (ev === 'error') {
+    a.error = d.code === 'stopped' ? t('stopped') : d.code === 'timeout' ? t('timeout') : `${t('failed')}: ${d.message}`;
+  }
+  renderMsg(a);
+}
+
+export async function stop() {
+  const cur = live;
+  // queued messages go back to the input box (Stop means "not now")
+  const q = S.messages.filter(m => m.role === 'user' && m.queued);
+  if (q.length) {
+    S.messages = S.messages.filter(m => !q.includes(m));
+    const ta = $('#chat-input'); if (ta) ta.value = q.map(m => m.text).join('\n\n');
+  }
+  if (!cur) { renderList(); persist(); return; }
+  cur.stopped = true;
+  const a = cur.a;
+  try { await apiPost('/api/chat/stop', a.turn ? { turn: a.turn } : { conversation: S.conv, cmid: a.cmid }); } catch { /* the abort below ends this page's part */ }
+  cur.ctrl.abort();
+  if (wake) wake();
+}
+
+/* a stream that went quiet (no byte, not even the 5 s heartbeat) is dead: reconnect */
+setInterval(() => {
+  if (live && !live.stopped && Date.now() - live.last > STALL_MS) { live.last = Date.now(); live.ctrl.abort(); }
+  const el = $('.msg-status .el');
+  if (el && live) el.textContent = Math.round((Date.now() - (live.a.t0 || Date.now())) / 1000) + ' ' + t('secs');
+}, 1000);
+/* the phone locked or the app switched: on return, check the stream at once */
+export const revive = () => {
+  if (document.hidden || !live || live.stopped) return;
+  if (wake) wake();
+  else if (Date.now() - live.last > 6000) { live.last = Date.now(); live.ctrl.abort(); }
+};
+document.addEventListener('visibilitychange', revive);
+window.addEventListener('pageshow', revive);
+window.addEventListener('online', revive);
+window.addEventListener('focus', revive);
+
+/* on load: an answer that was still coming when the page closed is resumed (replayed from its
+   first event); a message that was waiting is sent */
+export function resume() {
+  const a = [...S.messages].reverse().find(m => m.role === 'asst' && m.pending);
+  if (a && a.cmid && S.conv) {
+    Object.assign(a, { text: '', steps: [], seq: 0, live: true, error: '', done: false, status: t('resuming') });
+    S.busy = true; setBusyUi(); renderList();
+    run(a, false);
+    return;
+  }
+  if (a) { a.pending = false; a.live = false; if (!a.text) a.error = t('gone'); }
+  const next = S.messages.find(m => m.role === 'user' && m.queued);
+  if (next) begin(next);
+}

@@ -1,0 +1,71 @@
+/* ---------- Settings (P8.3b) ---------- */
+import { api, apiPost } from './api.js';
+import { $, esc, toast, view } from './dom.js';
+import { tr } from './i18n.js';
+import { STATE } from './state.js';
+import { mb } from './text.js';
+
+export async function Settings() {
+  view.innerHTML = `<div class="card empty"><span class="spinner"></span>${tr('Loading settings…')}</div>`;
+  if (STATE.status && STATE.status.public) { view.innerHTML = `<div class="card empty">${tr('Settings are available only on the Mac that runs Biblica.')}</div>`; return; }
+  let s;
+  try { s = await api('/api/settings'); } catch (e) { view.innerHTML = `<div class="card empty err">${esc(e.message)}</div>`; return; }
+  const c = s.cache;
+  view.innerHTML = `
+  <h1 class="page-h">${tr('Settings')}</h1>
+  <section class="card settings">
+    <h2>${tr('PDF source')}</h2>
+    <p class="small">${tr("The Reader shows the original PDF page. It reads the PDF from the local book folders when they are on this Mac{found}{off}, otherwise from <b>one shared OneDrive or SharePoint folder</b>. Paste the folder's link, shared as <i>Anyone with the link can view</i>. A book is fetched only when you open it.", { found: s.local_folders.length ? ` (${tr('found:')} ${s.local_folders.map(esc).join(', ')})` : ` (${tr('none found')})`, off: s.local_disabled ? `, <b>${tr('switched off by BIBLICA_NO_LOCAL_PDFS')}</b>` : '' })}</p>
+    <label class="label" for="st-link">${tr('Folder link')}</label>
+    <div class="row"><input type="text" id="st-link" autocomplete="off" spellcheck="false" placeholder="${s.link_set ? tr('Saved: {l} (paste a new link to replace it)', { l: esc(s.link_masked) }) : 'https://<tenant>-my.sharepoint.com/:f:/g/personal/…'}">
+      <button class="btn" id="st-test">${tr('Test')}</button><button class="btn primary" id="st-save">${tr('Save')}</button>${s.link_set ? `<button class="btn" id="st-clear">${tr('Remove link')}</button>` : ''}</div>
+    <div class="small mute">${tr('The link gives access to the folder: it is kept only in {f} on this Mac, never in the repo or the logs.', { f: esc(s.config) })}</div>
+    <label class="label" for="st-mode">${tr('Use')}</label>
+    <select id="st-mode">
+      <option value="auto" ${s.mode === 'auto' ? 'selected' : ''}>${tr('Local book folders first, then the shared folder')}</option>
+      <option value="remote" ${s.mode === 'remote' ? 'selected' : ''}>${tr('The shared folder only (test)')}</option>
+      <option value="local" ${s.mode === 'local' ? 'selected' : ''}>${tr('Local book folders only')}</option>
+    </select>
+    <div id="st-out">${s.folder && s.folder.files != null ? folderSummary(s.folder) : ''}${s.last_error ? `<div class="err small">${tr('Last error:')} ${esc(s.last_error)}</div>` : ''}</div>
+  </section>
+  <section class="card settings">
+    <h2>${tr('PDF cache')}</h2>
+    <p class="small">${tr('Books below {n} MB are downloaded whole once; bigger books are read in parts (HTTP Range) as you turn the pages. The least recently used books are removed above the cap.', { n: esc(s.whole_max_mb) })}</p>
+    <dl class="meta-list"><dt>${tr('Folder')}</dt><dd class="small">${esc(c.dir)}</dd><dt>${tr('Used')}</dt><dd>${tr('{a} of {b} GB', { a: mb(c.bytes), b: (c.cap_bytes / 1e9).toFixed(1) })} · ${tr('{n} books', { n: esc(c.books) })}</dd></dl>
+    <label class="label" for="st-cap">${tr('Cap (GB)')}</label>
+    <div class="row"><input type="number" id="st-cap" min="0.5" max="500" step="0.5" value="${(c.cap_bytes / 1e9).toFixed(1)}"><button class="btn" id="st-capsave">${tr('Save cap')}</button></div>
+  </section>`;
+  const out = $('#st-out');
+  const busy = (b, msg) => { for (const id of ['st-test', 'st-save']) $('#' + id).disabled = b; if (msg) out.innerHTML = msg; };
+  $('#st-test').onclick = async () => {
+    busy(true, '<div class="small"><span class="spinner"></span>' + tr('Opening the link and listing the folder…') + '</div>');
+    try { const j = await apiPost('/api/settings/test', { link: $('#st-link').value.trim() }); out.innerHTML = folderSummary(j); }
+    catch (e) { out.innerHTML = `<div class="err small">${esc(e.message)}</div>`; }
+    busy(false);
+  };
+  $('#st-save').onclick = async () => {
+    const body = { mode: $('#st-mode').value }; const v = $('#st-link').value.trim(); if (v) body.link = v;
+    busy(true);
+    try { await apiPost('/api/settings', body); toast(tr('Settings saved')); Settings(); }
+    catch (e) { out.innerHTML = `<div class="err small">${esc(e.message)}</div>`; busy(false); }
+  };
+  $('#st-mode').onchange = () => $('#st-save').click();
+  if ($('#st-clear')) $('#st-clear').onclick = async () => { await apiPost('/api/settings', { link: '' }); toast(tr('Link removed')); Settings(); };
+  $('#st-capsave').onclick = async () => {
+    try { await apiPost('/api/settings', { cache_gb: parseFloat($('#st-cap').value) }); toast(tr('Cap saved')); Settings(); }
+    catch (e) { toast(e.message); }
+  };
+}
+export function folderSummary(f) {
+  const ok = f.matched > 0;
+  return `<div class="st-sum ${ok ? 'ok' : 'warn'}">
+    <div><b>${ok ? tr('The link works.') : tr('The link opened, but no PDF matches a library book.')}</b> ${f.link_masked ? esc(f.link_masked) + ' · ' : ''}${tr('listed in {s} s', { s: esc(f.list_s) })}${f.listed_at ? ' (' + esc(f.listed_at) + ')' : ''}</div>
+    <table class="st-tab"><tr><td>${tr('Files')}</td><td>${tr('{n} ({p} PDFs) in {f} subfolders', { n: esc(f.files), p: esc(f.pdfs), f: esc(f.folders) })}</td></tr>
+    <tr><td>${tr('Matched to library books')}</td><td>${esc(f.matched)}${f.by_name ? ` (${tr('{n} by file name only', { n: esc(f.by_name) })})` : ''}</td></tr>
+    <tr><td>${tr('Library books not in the folder')}</td><td>${esc(f.missing)}</td></tr>
+    <tr><td>${tr('PDFs not in the library')}</td><td>${esc(f.unmatched)}${f.complete === false ? ' ' + tr('so far') : ''}</td></tr>
+    <tr><td>${tr('Same name, different size')}</td><td>${esc(f.size_mismatch)}</td></tr></table>
+    ${f.complete === false ? `<div class="small mute">${tr('Listing stopped once every library book was found ({n} folders listed, commentary folders first); the rest of the folder was not read.', { n: esc(f.listed) })}</div>` : ''}
+    ${(f.unmatched_sample || []).length ? `<details><summary class="small">${tr('PDFs not in the library')}</summary><ul class="small">${f.unmatched_sample.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
+  </div>`;
+}
