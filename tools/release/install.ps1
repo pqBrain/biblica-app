@@ -395,6 +395,27 @@ function Format-Link([string]$s) {
 $ConfigDir = Join-Path $env:USERPROFILE '.config\biblica'
 $CfDir = Join-Path $env:USERPROFILE '.cloudflared'
 
+function Invoke-WithStdin([string]$Exe, [string[]]$Arguments, [string]$Stdin) {
+    # Run a program with one line on stdin (a secret: never in argv or the environment).
+    # Windows PowerShell 5.1 does not pass piped input reliably to a native program that
+    # starts another one (uv starts python), so the process is started directly.
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Exe
+    $psi.Arguments = ($Arguments | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $p.StandardInput.WriteLine($Stdin)
+    $p.StandardInput.Close()
+    $errTask = $p.StandardError.ReadToEndAsync()
+    $out = $p.StandardOutput.ReadToEnd()
+    $p.WaitForExit()
+    return @{ Out = @(($out + "`n" + $errTask.Result) -split "`r?`n" | Where-Object { $_ }); Code = $p.ExitCode }
+}
+
 function Set-PrivateDirAcl([string]$Path) {
     # A folder only this user may open; files created in it inherit the rule.
     $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
@@ -440,28 +461,28 @@ function Open-Handover {
     New-Item -ItemType Directory -Path $tmp -Force | Out-Null
     Set-PrivateDirAcl $tmp
     $applied = Join-Path $InstallRoot 'handover-applied.json'
-    for ($try = 1; $try -le 3; $try++) {
-        $sec = if ($HandoverPassphrase) { $HandoverPassphrase } else { Read-Host -AsSecureString 'Mật khẩu của gói cấu hình (người quản trị gửi qua tin nhắn)' }
-        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
-        try {
-            $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
-            $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-            try { $out = $plain | & $Uv run --quiet --script $py unpack $src $tmp --pubkey $pub --applied $applied 2>&1 | ForEach-Object { "$_" }; $code = $LASTEXITCODE }
-            finally { $ErrorActionPreference = $old }
-        } finally {
-            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
-            $plain = $null
+    try {
+        for ($try = 1; $try -le 3; $try++) {
+            $sec = if ($HandoverPassphrase) { $HandoverPassphrase } else { Read-Host -AsSecureString 'Mật khẩu của gói cấu hình (người quản trị gửi qua tin nhắn)' }
+            $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+            try {
+                $r = Invoke-WithStdin $Uv @('run', '--quiet', '--script', $py, 'unpack', $src, $tmp, '--pubkey', $pub, '--applied', $applied) `
+                    ([Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr))
+            } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+            if ($r.Code -eq 0) {
+                $j = ($r.Out | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) | ConvertFrom-Json
+                Add-Summary "Gói cấu hình: chữ ký đúng, đã giải mã $(@($j.files).Count) tệp (tạo lúc $($j.created_at))."
+                return $tmp
+            }
+            $msg = ($r.Out -join ' ')
+            if ($HandoverPassphrase -or $msg -notmatch 'wrong passphrase|24 letters') { throw "the configuration bundle could not be opened: $msg" }
+            Write-Warning "Mật khẩu không đúng (lần $try/3)."
         }
-        if ($code -eq 0) {
-            $r = ($out | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) | ConvertFrom-Json
-            Add-Summary "Gói cấu hình: chữ ký đúng, đã giải mã $(@($r.files).Count) tệp (tạo lúc $($r.created_at))."
-            return $tmp
-        }
-        $msg = ($out -join ' ')
-        if ($HandoverPassphrase -or $msg -notmatch 'wrong passphrase|24 letters') { throw "the configuration bundle could not be opened: $msg" }
-        Write-Warning "Mật khẩu không đúng (lần $try/3)."
+        throw 'wrong passphrase three times'
+    } catch {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }   # no plain copy left behind
+        throw
     }
-    throw 'wrong passphrase three times'
 }
 
 function Install-Config {
