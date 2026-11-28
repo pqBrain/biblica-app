@@ -315,10 +315,12 @@ jobs:
           # start an answer that streams for 75 s; the turn keeps running after this request ends
           Write-Host "BIBLICA_CHAT_CLAUDE (user): $([Environment]::GetEnvironmentVariable('BIBLICA_CHAT_CLAUDE', 'User'))"
           Invoke-RestMethod -UseBasicParsing http://127.0.0.1:8790/api/chat/info | ConvertTo-Json -Compress -Depth 4 | Write-Host
-          try {
-            $resp = Invoke-WebRequest -UseBasicParsing -Method Post -Uri http://127.0.0.1:8790/api/chat -Headers $h -ContentType 'application/json' -Body '{"message": "hold 75"}' -TimeoutSec 4
-            Write-Host "chat answered at once: $($resp.Content.Substring(0, [Math]::Min(600, $resp.Content.Length)))"
-          } catch { Write-Host "chat started ($($_.Exception.Message))" }
+          # curl.exe streams the answer and leaves after 8 s; Windows PowerShell's Invoke-WebRequest
+          # does not read an event stream. The turn keeps running on the server.
+          $body = Join-Path $env:RUNNER_TEMP 'chat.json'
+          [System.IO.File]::WriteAllText($body, '{"message": "hold 75"}')
+          $first = & curl.exe -s -N -m 8 -X POST -H 'Content-Type: application/json' -H 'Origin: http://127.0.0.1:8790' --data-binary "@$body" http://127.0.0.1:8790/api/chat
+          Write-Host "chat stream (first 8 s): $((($first | Select-Object -First 12) -join ' | ').Substring(0, 300))"
           $info = Invoke-RestMethod -UseBasicParsing http://127.0.0.1:8790/api/chat/info
           Write-Host "chat active: $($info.active)"
           if ($info.active -lt 1) { throw 'no chat answer is running' }
