@@ -60,6 +60,7 @@
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'An interactive installer prints to the console')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'ShouldProcess is called inside each step, on the script''s own -WhatIf')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Script parameters are read inside the step functions')]
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [string]$DataSource,
@@ -184,7 +185,9 @@ function Install-ToolFallback([string]$Name) {
     }
 }
 
-function Install-Tool([string]$Name, [string]$Exe, [string]$WingetId) {
+function Install-Tool {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$Name, [string]$Exe, [string]$WingetId)
     $have = Find-Tool $Exe
     if ($have) { Write-Host "    ${Name}: $have"; return $have }
     if (-not $PSCmdlet.ShouldProcess($Name, 'install (winget, else the official download)')) { return $null }
@@ -270,7 +273,9 @@ function Set-Junction([string]$Link, [string]$Target) {
     New-Item -ItemType Junction -Path $Link -Target $Target | Out-Null
 }
 
-function Install-App([string]$Uv) {
+function Install-App {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$Uv)
     $appRoot = Join-Path $InstallRoot 'app'
     $dl = Join-Path $InstallRoot ('downloads\' + [guid]::NewGuid().ToString('N'))
     if (-not $PSCmdlet.ShouldProcess("$appRoot\<version>", "download the $Version release of $Repo, verify its signature, unpack")) {
@@ -308,7 +313,9 @@ function Install-App([string]$Uv) {
 
 # ------------------------------------------------------------------ 3. data
 
-function Sync-Data([string]$Uv, [string]$AppVer) {
+function Sync-Data {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$Uv, [string]$AppVer)
     $data = Join-Path $InstallRoot 'data'
     if (-not $PSCmdlet.ShouldProcess($data, "sync the signed data manifest from $(Format-Link $DataSource)")) { return }
     $py = Join-Path $InstallRoot 'app\current\tools\release\datasync.py'
@@ -348,6 +355,8 @@ $ConfigDir = Join-Path $env:USERPROFILE '.config\biblica'
 $CfDir = Join-Path $env:USERPROFILE '.cloudflared'
 
 function Install-Config {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
     if (-not $PSCmdlet.ShouldProcess($ConfigDir, 'write web.json and chat_about.md, readable by this user only')) { return }
     New-Item -ItemType Directory -Path $ConfigDir -Force | Out-Null
     $webPath = Join-Path $ConfigDir 'web.json'
@@ -376,6 +385,8 @@ function Install-Config {
 }
 
 function Install-Tunnel {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
     $src = if ($ConfigFrom) { Join-Path $ConfigFrom 'tunnel' } else { $null }
     if (-not $src -or -not (Test-Path -LiteralPath (Join-Path $src 'config.yml'))) {
         Add-Warning 'Chưa có cấu hình tunnel (-ConfigFrom ...\tunnel): bỏ qua tunnel.'
@@ -457,7 +468,9 @@ function Register-BiblicaTask([string]$Name, [string]$Exe, [string]$Arguments, [
     if (-not $Enabled) { $t | Disable-ScheduledTask | Out-Null }
 }
 
-function Install-TaskSet([bool]$HaveTunnel, [string]$Cloudflared) {
+function Install-TaskSet {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([bool]$HaveTunnel, [string]$Cloudflared)
     $runner = Join-Path $InstallRoot 'run-server.ps1'
     if (-not $PSCmdlet.ShouldProcess($runner, 'write the server launcher')) { return }
     Write-TextFile $runner ($Launcher.Replace('__PORT__', "$Port").Replace('__HOURS__', $WorkHours))
@@ -475,6 +488,8 @@ function Install-TaskSet([bool]$HaveTunnel, [string]$Cloudflared) {
 }
 
 function Set-Power {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
     if (-not $SetPowerPlan) {
         Add-Summary "Chống ngủ: trong giờ làm việc ($WorkHours, thứ Hai đến thứ Bảy), khi cắm điện, máy không ngủ khi máy chủ đang chạy."
         return
@@ -493,6 +508,8 @@ function Get-Status {
 }
 
 function Start-AndCheck {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
     if ($NoStart) { return }
     if (-not $PSCmdlet.ShouldProcess("http://127.0.0.1:$Port", 'start the server and check /api/status')) { return }
     $runner = Join-Path $InstallRoot 'run-server.ps1'
@@ -522,7 +539,9 @@ function Start-AndCheck {
     Add-Summary "Máy chủ: http://127.0.0.1:$Port, ứng dụng $($st.app_version), dữ liệu $($st.data_version), $($st.books) sách, mô hình $(if ($st.models_ready) { 'sẵn sàng' } else { 'CHƯA sẵn sàng' })."
 }
 
-function Invoke-SelfCheck([string]$Uv) {
+function Invoke-SelfCheck {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$Uv)
     if (-not $PSCmdlet.ShouldProcess('server.py --self-check', 'run')) { return }
     $cur = Get-Content -Raw -LiteralPath (Join-Path $InstallRoot 'data\current.json') -ErrorAction SilentlyContinue | ConvertFrom-Json
     if ($cur) {

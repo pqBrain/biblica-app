@@ -89,9 +89,10 @@ def test_key_reused_and_private(tmp_path, monkeypatch):
         assert kp.stat().st_mode & 0o777 == 0o600
     k2 = P.load_or_create_key(kp)
     assert P.public_pem(k1) == P.public_pem(k2)
-    os.chmod(kp, 0o644)
-    with pytest.raises(SystemExit):
-        P.load_or_create_key(kp)
+    if os.name != "nt":                          # a key readable by others is refused (POSIX modes)
+        os.chmod(kp, 0o644)
+        with pytest.raises(SystemExit):
+            P.load_or_create_key(kp)
 
 
 def test_tar_is_deterministic(tmp_path):
