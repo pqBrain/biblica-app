@@ -93,6 +93,9 @@ jobs:
     timeout-minutes: 40
     env:
       UV_PYTHON: "3.13"
+      # P8.5l: api.github.com allows 60 unauthenticated calls an hour per (shared) runner IP;
+      # install.ps1 sends this token only when it is set
+      BIBLICA_GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -217,7 +220,7 @@ jobs:
         shell: powershell
         run: |
           $fx = Join-Path $env:RUNNER_TEMP 'fx'
-          $latest = (Invoke-RestMethod -UseBasicParsing https://api.github.com/repos/pqBrain/biblica-app/releases/latest).tag_name.TrimStart('v')
+          $latest = (Invoke-RestMethod -UseBasicParsing https://api.github.com/repos/pqBrain/biblica-app/releases/latest -Headers @{ Authorization = "Bearer $env:BIBLICA_GITHUB_TOKEN" }).tag_name.TrimStart('v')
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 `
             -TrustedDataKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" -Port 8790 -NoTunnel -SkipTools -NoStart
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -255,6 +258,7 @@ jobs:
     timeout-minutes: 45
     env:
       UV_PYTHON: "3.13"
+      BIBLICA_GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -406,6 +410,9 @@ jobs:
     timeout-minutes: 40
     env:
       UV_PYTHON: "3.13"
+      # P8.5l: api.github.com allows 60 unauthenticated calls an hour per (shared) runner IP;
+      # install.ps1 sends this token only when it is set
+      BIBLICA_GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -431,6 +438,17 @@ jobs:
         run: |
           git tag v9.9.9
           uv run tools/release/ci_fixture.py --tag v9.9.9 --out "$RUNNER_TEMP/fx"
+      - name: a uv Python made outside the Setup, as an earlier manual run leaves it
+        # P8.5l, decision 0074: the field state (os error 448): a uv-managed Python whose
+        # minor-version junction was made outside the Setup. The hosted runner's admin user does
+        # not hit 448 even with the guard on, so the check after the install is that the Setup
+        # log shows RedirectionGuard off (RedirectionGuard=no in biblica.iss)
+        shell: powershell
+        run: |
+          $m = Select-String -Path tools/release/install.ps1 -Pattern "\[string\]\`$Python = '([^']+)'" | Select-Object -First 1
+          & uv python install $m.Matches[0].Groups[1].Value
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & uv python dir
       - name: silent install (/VERYSILENT)
         shell: powershell
         run: |
@@ -443,6 +461,8 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 30 | Write-Host
           if ($p.ExitCode -ne 0) { throw "setup exit $($p.ExitCode)" }
           if (-not (Select-String -Path "$env:RUNNER_TEMP\setup.log" -Pattern 'install.ps1 exit code 0' -Quiet)) { throw 'install.ps1 did not finish with 0' }
+          Select-String -Path "$env:RUNNER_TEMP\setup.log" -Pattern 'RedirectionGuard' | ForEach-Object { Write-Host $_.Line }
+          if (Select-String -Path "$env:RUNNER_TEMP\setup.log" -Pattern 'RedirectionGuard status for current process: Enabled' -Quiet) { throw 'Setup ran with RedirectionGuard on (decision 0074)' }
           if (Test-Path $pp) { throw 'the passphrase file was not deleted' }
       - name: checks (server, tray, shortcuts, Apps & features, config)
         shell: powershell

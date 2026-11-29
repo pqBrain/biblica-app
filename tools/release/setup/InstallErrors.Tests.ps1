@@ -9,14 +9,15 @@ BeforeAll {
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:Installer, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors) { throw "install.ps1 does not parse: $($parseErrors -join '; ')" }
     $functions = 'Get-Prop', 'Get-OneDriveRoot', 'Find-DataSource', 'Find-PartialDataFolder', 'Get-DataSourceMissingMessage',
-        'New-InstallError', 'New-StepError', 'Format-InstallFailure', 'Format-SummaryText', 'New-RandomKey', 'Get-LocalOnlyNotice'
+        'New-InstallError', 'New-StepError', 'Format-InstallFailure', 'Format-SummaryText', 'New-RandomKey', 'Get-LocalOnlyNotice',
+        'Get-GitHubHeader', 'Get-HttpStatus', 'Get-ReleaseTag', 'Get-PythonEnvHint'
     foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
         if ($functions -contains $f.Name) { . ([scriptblock]::Create($f.Extent.Text)) }
     }
     foreach ($a in $ast.EndBlock.Statements) {
         if ($a -is [System.Management.Automation.Language.AssignmentStatementAst] -and
             $a.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
-            @('StepNames', 'StepHints', 'Utf8', 'PythonBuildHint') -contains $a.Left.VariablePath.UserPath) {
+            @('StepNames', 'StepHints', 'Utf8', 'PythonBuildHint', 'PythonEnvReason', 'PythonEnvHints') -contains $a.Left.VariablePath.UserPath) {
             . ([scriptblock]::Create($a.Extent.Text))
         }
     }
@@ -165,6 +166,22 @@ Describe 'Format-InstallFailure and Format-SummaryText' {
         $er = New-Object System.Management.Automation.ErrorRecord (New-StepError 'x' @('Because torch==2.15.0 has no usable wheels and building from source is disabled')), 'x', 'NotSpecified', $null
         Format-InstallFailure $er 'checks' $null | Should -Match 'Không cài được thư viện Python'
     }
+    It 'names a local Python environment failure as such, not a network one (field test, os error 448)' {
+        $out = @('error: Failed to create Python minor version link directory',
+            '  Caused by: The path cannot be traversed because it contains an untrusted mount point. (os error 448)')
+        $er = New-Object System.Management.Automation.ErrorRecord (New-StepError 'the release check of 0.1.8 could not run (uv run exit 2)' $out), 'x', 'NotSpecified', $null
+        $t = Format-InstallFailure $er 'app' $null
+        $t | Should -Match 'Không tạo được môi trường Python'
+        $t | Should -Match 'RedirectionGuard'
+        $t | Should -Not -Match 'Kiểm tra kết nối mạng'
+        $t | Should -Match 'os error 448'
+    }
+    It 'keeps the network advice for a download failure' {
+        $er = New-Object System.Management.Automation.ErrorRecord (New-Object System.Exception 'Unable to connect to the remote server'), 'x', 'NotSpecified', $null
+        $t = Format-InstallFailure $er 'app' $null
+        $t | Should -Match 'Kiểm tra kết nối mạng'
+        $t | Should -Not -Match 'môi trường Python'
+    }
     It 'gives no Python hint for other command output' {
         $er = New-Object System.Management.Automation.ErrorRecord (New-StepError 'data sync failed, exit 2' @('bad signature')), 'x', 'NotSpecified', $null
         $t = Format-InstallFailure $er 'data' $null
@@ -203,6 +220,9 @@ Describe 'Local-only install without the owner''s bundle (decision 0073)' {
         $code | Should -BeGreaterThan 0
         @($lines[($code + 1)..($lines.Count - 1)] | Where-Object { $_ -match '^\s*\[' }) | Should -HaveCount 0
     }
+    It 'BiblicaSetup runs without RedirectionGuard (decision 0074)' {
+        [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'biblica.iss')) | Should -Match '(?m)^RedirectionGuard=no\s*$'
+    }
     It 'BiblicaSetup asks no passphrase' {
         $iss = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'biblica.iss'))
         $iss | Should -Not -Match 'CreateInputQueryPage|HandoverPassphraseFile|PassPage'
@@ -212,6 +232,48 @@ Describe 'Local-only install without the owner''s bundle (decision 0073)' {
         $tray | Should -Match 'Nhập cấu hình từ máy Mac'
         $tray | Should -Match "'-ConfigOnly'"
         $tray | Should -Match "'-HandoverPassphraseFile'"
+    }
+}
+
+Describe 'GitHub release lookup (rate limits)' {
+    BeforeAll {
+        function New-HttpError([int]$Code) {
+            # an error record shaped like Invoke-RestMethod's, with Response.StatusCode
+            $ex = New-Object System.Exception "HTTP $Code"
+            $ex | Add-Member -NotePropertyName Response -NotePropertyValue ([pscustomobject]@{ StatusCode = $Code })
+            return New-Object System.Management.Automation.ErrorRecord $ex, 'x', 'NotSpecified', $null
+        }
+    }
+    It 'sends a token only when BIBLICA_GITHUB_TOKEN is set' {
+        $old = $env:BIBLICA_GITHUB_TOKEN
+        try {
+            $env:BIBLICA_GITHUB_TOKEN = $null
+            (Get-GitHubHeader).ContainsKey('Authorization') | Should -BeFalse
+            $env:BIBLICA_GITHUB_TOKEN = 'abc'
+            (Get-GitHubHeader)['Authorization'] | Should -Be 'Bearer abc'
+        } finally { $env:BIBLICA_GITHUB_TOKEN = $old }
+    }
+    It 'reads the status of an HTTP error, 0 for others' {
+        Get-HttpStatus (New-HttpError 429) | Should -Be 429
+        Get-HttpStatus (New-Object System.Management.Automation.ErrorRecord (New-Object System.Exception 'x'), 'x', 'NotSpecified', $null) | Should -Be 0
+    }
+    It 'takes a pinned version as is, without GitHub' {
+        function Invoke-GitHubApi { throw 'no call expected' }
+        Get-ReleaseTag 'o/r' '1.2.3' | Should -Be 'v1.2.3'
+    }
+    It 'falls back to the releases/latest redirect when the API answers 403 or 429' {
+        foreach ($code in 403, 429) {
+            $script:err = New-HttpError $code
+            function Invoke-GitHubApi { throw $script:err }
+            function Get-LatestTagFromRedirect { 'v9.8.7' }
+            Get-ReleaseTag 'o/r' 'latest' | Should -Be 'v9.8.7'
+        }
+    }
+    It 'does not hide other API errors' {
+        $script:err = New-HttpError 404
+        function Invoke-GitHubApi { throw $script:err }
+        function Get-LatestTagFromRedirect { 'v9.8.7' }
+        { Get-ReleaseTag 'o/r' 'latest' } | Should -Throw
     }
 }
 

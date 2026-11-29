@@ -256,8 +256,67 @@ function Find-Tool([string]$Exe) {
     return $null
 }
 
+function Get-GitHubHeader {
+    # api.github.com allows 60 unauthenticated requests an hour per IP (a CI runner's IP is
+    # shared). BIBLICA_GITHUB_TOKEN is honoured only when set (CI sets it to github.token);
+    # a user's PC never needs one.
+    $h = @{ 'User-Agent' = 'biblica-installer'; 'Accept' = 'application/vnd.github+json' }
+    if ($env:BIBLICA_GITHUB_TOKEN) { $h['Authorization'] = "Bearer $($env:BIBLICA_GITHUB_TOKEN)" }
+    return $h
+}
+
+function Get-HttpStatus($ErrorRecord) {
+    # The HTTP status of a failed Invoke-RestMethod/WebRequest (Windows PowerShell 5.1 and 7), or 0
+    $r = $null
+    try { $r = $ErrorRecord.Exception.Response } catch { $r = $null }
+    if ($r -and $r.PSObject.Properties['StatusCode']) { try { return [int]$r.StatusCode } catch { return 0 } }
+    return 0
+}
+
+function Invoke-GitHubApi([string]$Uri) {
+    # One retry after 5 s when GitHub answers 403 or 429 (rate limit); other errors at once
+    for ($try = 1; ; $try++) {
+        try { return Invoke-RestMethod -UseBasicParsing -Uri $Uri -Headers (Get-GitHubHeader) -TimeoutSec 30 }
+        catch {
+            $code = Get-HttpStatus $_
+            if ($try -ge 2 -or ($code -ne 403 -and $code -ne 429)) { throw }
+            Write-Verbose "GitHub API $code on $Uri; retrying once in 5 s"
+            Start-Sleep -Seconds 5
+        }
+    }
+}
+
+function Get-LatestTagFromRedirect([string]$OwnerRepo) {
+    # Without the API: https://github.com/<repo>/releases/latest redirects to .../releases/tag/<tag>
+    $req = [System.Net.HttpWebRequest]::Create("https://github.com/$OwnerRepo/releases/latest")
+    $req.AllowAutoRedirect = $false
+    $req.Method = 'HEAD'
+    $req.UserAgent = 'biblica-installer'
+    $req.Timeout = 30000
+    $resp = $null
+    try {
+        try { $resp = $req.GetResponse() } catch [System.Net.WebException] { $resp = $_.Exception.Response; if (-not $resp) { throw } }
+        $loc = $resp.Headers['Location']
+    } finally { if ($resp) { $resp.Close() } }
+    if ($loc -notmatch '/releases/tag/([^/?#]+)$') { throw "github.com/$OwnerRepo/releases/latest did not redirect to a release tag ($loc)" }
+    return [uri]::UnescapeDataString($Matches[1])
+}
+
+function Get-ReleaseTag([string]$OwnerRepo, [string]$Want) {
+    # The tag to install: $Want (X.Y.Z) as is, or "latest" from the API (token if set, one
+    # retry), else from the github.com redirect when the API refuses (403/429: rate limit)
+    if ($Want -ne 'latest') { return "v$Want" }
+    try { return [string](Invoke-GitHubApi "https://api.github.com/repos/$OwnerRepo/releases/latest").tag_name }
+    catch {
+        $code = Get-HttpStatus $_
+        if ($code -ne 403 -and $code -ne 429) { throw }
+        Write-Verbose "GitHub API ${code}: the latest release from the github.com redirect instead"
+        return Get-LatestTagFromRedirect $OwnerRepo
+    }
+}
+
 function Get-GitHubAsset([string]$OwnerRepo, [string]$Pattern) {
-    $rel = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$OwnerRepo/releases/latest" -Headers @{ 'User-Agent' = 'biblica-installer' }
+    $rel = Invoke-GitHubApi "https://api.github.com/repos/$OwnerRepo/releases/latest"
     $a = $rel.assets | Where-Object { $_.name -match $Pattern } | Select-Object -First 1
     if (-not $a) { throw "no asset matching $Pattern in $OwnerRepo $($rel.tag_name)" }
     return $a
@@ -391,14 +450,18 @@ function Get-ReleaseFileSet([string]$Into) {
         $zip = Get-ChildItem -LiteralPath $Into -Filter 'biblica-app-*.zip' | Select-Object -First 1
         return ($zip.Name -replace '^biblica-app-(.+)\.zip$', '$1')
     }
-    $uri = if ($Version -eq 'latest') { "https://api.github.com/repos/$Repo/releases/latest" } else { "https://api.github.com/repos/$Repo/releases/tags/v$Version" }
-    $rel = Invoke-RestMethod -UseBasicParsing -Uri $uri -Headers @{ 'User-Agent' = 'biblica-installer' }
-    $ver = $rel.tag_name.TrimStart('v')
+    # P8.5l: the API only names the tag (with a fallback, Get-ReleaseTag); the files come from
+    # the release download URLs, which have no API rate limit
+    $tag = Get-ReleaseTag $Repo $Version
+    $ver = $tag.TrimStart('v')
     $get = {
         param([string]$n)
-        $a = $rel.assets | Where-Object { $_.name -eq $n } | Select-Object -First 1
-        if (-not $a) { throw "release $($rel.tag_name) has no $n (not signed yet?)" }
-        Invoke-WebRequest -UseBasicParsing -Uri $a.browser_download_url -OutFile (Join-Path $Into $n)
+        $u = "https://github.com/$Repo/releases/download/$tag/$([uri]::EscapeDataString($n))"
+        try { Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile (Join-Path $Into $n) -Headers @{ 'User-Agent' = 'biblica-installer' } }
+        catch {
+            if ((Get-HttpStatus $_) -eq 404) { throw "release $tag has no $n (not signed yet?)" }
+            throw
+        }
     }
     & $get 'SHA256SUMS'
     & $get 'SHA256SUMS.sig'
@@ -436,7 +499,10 @@ function Install-App {
         $vpy = Join-Path $dl 'verify_release.py'
         Write-TextFile $vpy $VerifyPy
         $r = Invoke-Capture $Uv @('run', '--quiet', '--script', $vpy, $dl, $pem) -WithStderr
-        if ($r.Code -ne 0) { throw (New-StepError "release $ver REFUSED (uv run exit $($r.Code))" $r.Out) }
+        # exit 1: the check ran and refused the release; any other code: uv could not run it
+        # (no Python environment), which says nothing about the release (P8.5l)
+        if ($r.Code -eq 1) { throw (New-StepError "release $ver REFUSED (uv run exit 1)" $r.Out) }
+        if ($r.Code -ne 0) { throw (New-StepError "the release check of $ver could not run (uv run exit $($r.Code))" $r.Out) }
         Write-Host "    $($r.Out -join ' ')"
         $dest = Join-Path $appRoot $ver
         if (-not (Test-Path -LiteralPath (Join-Path $dest 'VERSION'))) {
@@ -638,6 +704,19 @@ function New-StepError([string]$Text, [object[]]$Output) {
 
 $PythonBuildHint = 'Không cài được thư viện Python cho máy này: không có bản dựng sẵn cho phiên bản Python đang dùng (máy không có trình biên dịch). Tải BiblicaSetup mới nhất (chọn sẵn Python 3.13 x64) rồi chạy lại. Nếu vẫn lỗi, bấm "Sao chép nội dung lỗi" và gửi cho người quản trị.'
 
+$PythonEnvReason = 'Không tạo được môi trường Python cho Biblica trên máy này (lỗi trên máy, không phải lỗi mạng hay lỗi bản phát hành).'
+$PythonEnvHints = @(
+    @{ Match = 'os error 448|untrusted mount point'; Text = 'Windows chặn liên kết thư mục của Python (os error 448, RedirectionGuard). Tải BiblicaSetup mới nhất (đã sửa lỗi này) rồi chạy lại. Nếu vẫn lỗi, bấm "Sao chép nội dung lỗi" và gửi cho người quản trị.' },
+    @{ Match = 'Failed to (create|install|download|find|query|inspect) Python|No interpreter found|Failed to create (the )?virtual environment|python-build-standalone|Python interpreter'; Text = 'Chạy lại BiblicaSetup. Nếu vẫn lỗi, bấm "Sao chép nội dung lỗi" và gửi cho người quản trị.' }
+)
+
+function Get-PythonEnvHint([string[]]$Output) {
+    # The hint for a failure of uv's Python environment (not the network, not the release), or $null
+    $t = ($Output -join "`n")
+    foreach ($h in $PythonEnvHints) { if ($t -match $h.Match) { return $h.Text } }
+    return $null
+}
+
 $StepNames = @{
     start = 'chuẩn bị'; tools = 'cài công cụ'; app = 'tải ứng dụng'; data = 'tải dữ liệu'
     config = 'mở gói cấu hình'; tasks = 'đăng ký tác vụ tự chạy'; checks = 'kiểm tra máy chủ'
@@ -668,8 +747,10 @@ function Format-InstallFailure {
         $out = @(if ($ex -is [System.Exception] -and $ex.Data.Contains('biblica_output')) { $ex.Data['biblica_output'] })
         $L.Add("Cài đặt dừng ở bước: $name.")
         $L.Add("Lý do (kỹ thuật): $msg")
+        $envHint = Get-PythonEnvHint $out
         if (($out -join "`n") -match 'link\.exe|maturin|cargo|[Ff]ailed to build|No solution found|no (usable |matching )?wheels|building from source is disabled') { $L.Add($PythonBuildHint) }
-        $L.Add($hint)
+        elseif ($envHint) { $L.Add($PythonEnvReason); $L.Add($envHint) }
+        if (-not $envHint) { $L.Add($hint) }        # the step's advice (network, OneDrive...) is wrong for a local Python error
         if ($out.Count) {
             $L.Add('Các dòng cuối của lệnh bị lỗi:')
             foreach ($o in $out) { $L.Add("    $o") }

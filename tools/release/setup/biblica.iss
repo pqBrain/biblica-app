@@ -29,6 +29,11 @@ UninstallDisplayName=Biblica
 SetupLogging=yes
 CloseApplications=no
 ShowLanguageDialog=no
+; P8.5l, decision 0074: Inno Setup 6.7 enables Windows RedirectionGuard for Setup, and the
+; install.ps1 it starts inherits it; uv then cannot follow the minor-version junction of its
+; managed Python ("untrusted mount point", os error 448; astral-sh/uv#19616). Biblica writes only
+; to the user's own folders, so Setup runs without it.
+RedirectionGuard=no
 
 [Languages]
 Name: "vi"; MessagesFile: "compiler:Default.isl"
