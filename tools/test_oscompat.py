@@ -181,3 +181,38 @@ def test_cache_root():
         assert r == Path.home() / "Library" / "Caches"
     elif OSC.WINDOWS:
         assert "AppData" in str(r) or os.environ.get("LOCALAPPDATA")
+
+
+@pytest.mark.skipif(OSC.WINDOWS, reason="POSIX process groups")
+def test_stop_group_ends_the_leader_and_its_orphaned_children(tmp_path):
+    """P8.5o: SIGTERM to the group, then SIGKILL to what is left, even after the leader exited."""
+    import signal
+    import subprocess
+    import time
+    mark = tmp_path / "child"
+    # the leader ignores nothing, its child ignores SIGTERM and would outlive it
+    code = ("import subprocess, sys, time\n"
+            "c = subprocess.Popen([sys.executable, '-c', 'import signal, time; "
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(300)'])\n"
+            f"open({str(mark)!r}, 'w').write(str(c.pid))\n"
+            "time.sleep(300)\n")
+    p = subprocess.Popen([sys.executable, "-c", code], **OSC.popen_group_kwargs())
+    t0 = time.time()
+    while not (mark.exists() and mark.read_text()) and time.time() - t0 < 20:
+        time.sleep(0.05)
+    child = int(mark.read_text())
+    OSC.stop_group(p, wait=2)
+    assert p.poll() is not None
+    t0 = time.time()
+    while time.time() - t0 < 5:
+        proc = Path(f"/proc/{child}/stat")              # Linux (slim images have no ps)
+        if proc.parent.parent.joinpath("self").exists():
+            st = proc.read_text().rsplit(")", 1)[1].split()[0] if proc.exists() else ""
+        else:
+            st = subprocess.run(["ps", "-o", "stat=", "-p", str(child)], capture_output=True,
+                                text=True).stdout.strip()
+        if not st or st.startswith("Z"):                 # gone, or a zombie nobody reaped yet
+            break
+        time.sleep(0.1)
+    else:
+        raise AssertionError(f"child {child} survived stop_group")

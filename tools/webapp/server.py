@@ -325,6 +325,32 @@ def chunk_kind(lines: list[str], line_start: int, line_end: int) -> str:
 
 # ---------------------------------------------------------------- page images (worker process)
 
+def stop_pool(pool) -> None:
+    """Shut a ProcessPoolExecutor down without waiting for its queue, then end its workers
+    (terminate, a short wait, kill). Never raises."""
+    if pool is None:
+        return
+    procs = list((getattr(pool, "_processes", None) or {}).values())
+    try:
+        pool.shutdown(wait=False, cancel_futures=True)
+    except Exception:  # noqa: BLE001
+        pass
+    for p in procs:
+        try:
+            p.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+    deadline = time.monotonic() + 3
+    for p in procs:
+        try:
+            p.join(max(0.0, deadline - time.monotonic()))
+            if p.is_alive():
+                p.kill()
+                p.join(1)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 class Renderer:
     def __init__(self):
         self._lock = threading.Lock()
@@ -335,8 +361,16 @@ class Renderer:
         with self._lock:
             if self._pool is None:
                 import multiprocessing as mp
-                self._pool = cf.ProcessPoolExecutor(max_workers=2, mp_context=mp.get_context("spawn"))
+                # P8.5o: the workers watch the server and exit when it dies (render_worker)
+                self._pool = cf.ProcessPoolExecutor(max_workers=2, mp_context=mp.get_context("spawn"),
+                                                    initializer=render_worker.watch_parent)
             return self._pool
+
+    def close(self) -> None:
+        """Stop the worker processes now (P8.5o: at SIGTERM, SIGINT and exit). Never raises."""
+        with self._lock:
+            pool, self._pool = self._pool, None
+        stop_pool(pool)
 
     def render(self, pdf, index: int, width: int, key: str | None = None):
         """`pdf` is a path or a Range spec (dict, P8.3b); `key` names it in the image cache."""
@@ -350,7 +384,8 @@ class Renderer:
             out = self.pool().submit(render_worker.render, arg, index, width).result(timeout=120)
         except BrokenProcessPool:
             with self._lock:
-                self._pool = None               # the next call starts a fresh worker
+                broken, self._pool = self._pool, None    # the next call starts a fresh worker
+            stop_pool(broken)                   # P8.5o: and the old one leaves no process behind
             raise RuntimeError("the PDF renderer crashed on this page")
         with self._lock:
             self._cache[key] = out
@@ -2006,6 +2041,7 @@ def main(argv=None) -> int:
         os.environ.setdefault("RG", rg)
     else:
         log("ripgrep not found: rg and hybrid search fall back to Python re (slow)")
+    stop_on_signals()                     # P8.5o: before anything starts a worker
     with contextlib.redirect_stdout(sys.stderr):
         app = App(preload=not a.no_preload)
     if not a.no_chat:
@@ -2020,7 +2056,65 @@ def main(argv=None) -> int:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        shutdown()
+        with contextlib.suppress(Exception):
+            srv.server_close()
     return 0
+
+
+def shutdown() -> None:
+    """Stop every process the server started (P8.5o): the page-image workers and the chat's
+    running `claude` turns. Runs at SIGTERM/SIGINT (through `stop_on_signals`) and at exit;
+    a second call does nothing."""
+    RENDER.close()
+    svc = getattr(CHAT, "SERVICE", None)
+    if svc is not None and hasattr(svc, "close"):
+        with contextlib.suppress(Exception):
+            svc.close()
+
+
+def stop_on_signals() -> None:
+    """SIGTERM (launchd, tests, the updater) and SIGHUP end the server like Ctrl-C: the default
+    action would kill the process at once and skip `shutdown`, leaving its workers behind."""
+    import atexit
+    import signal
+
+    stopping = []
+
+    def stop(signum, frame):
+        if stopping:                      # a second signal (uv forwards the group's own) must not
+            return                        # interrupt `shutdown` halfway
+        stopping.append(signum)
+        raise KeyboardInterrupt
+    for name in ("SIGTERM", "SIGHUP"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            with contextlib.suppress(ValueError, OSError):    # not the main thread
+                signal.signal(sig, stop)
+    atexit.register(shutdown)
+    watch_parent_pid(os.environ.get("BIBLICA_WEB_PARENT_PID"))
+
+
+def watch_parent_pid(pid: str | None) -> None:
+    """BIBLICA_WEB_PARENT_PID (tests and the CI, P8.5o): stop this server like SIGTERM does when
+    that process is gone, so a test run killed before its teardown leaves no server behind."""
+    if not (pid or "").isdigit() or OSC.WINDOWS:
+        return
+    import signal
+
+    def watch() -> None:
+        while True:
+            time.sleep(2)
+            try:
+                os.kill(int(pid), 0)
+            except ProcessLookupError:
+                log(f"parent process {pid} is gone: stopping")
+                os.kill(os.getpid(), signal.SIGTERM)
+                return
+            except OSError:
+                pass
+    threading.Thread(target=watch, name="watch-parent", daemon=True).start()
 
 
 if __name__ == "__main__":

@@ -30,6 +30,9 @@ from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import oscompat as OSC  # noqa: E402  (P8.5o: process group of the test server)
+
 SHOTS = ROOT / "build" / "e2e" / os.environ.get("E2E_LABEL", "run")
 DESKTOP = {"width": 1440, "height": 900}
 PHONE = {"width": 375, "height": 812}
@@ -69,13 +72,16 @@ def server(tmp_path_factory):
            # P8.3l: logs, history, admin config and keys of this run only (never the owner's)
            "BIBLICA_LOG_DIR": str(tmp / "logs"), "BIBLICA_ADMIN_CONFIG": str(tmp / "admin.json"),
            "BIBLICA_KEYSTORE": "file:" + str(tmp / "keys"), "BIBLICA_CHAT_STATE": str(tmp / "chat-state"),
-           "BIBLICA_OPENAI_BASE_URL": vendor_url, "BIBLICA_GEMINI_BASE_URL": vendor_url}
+           "BIBLICA_OPENAI_BASE_URL": vendor_url, "BIBLICA_GEMINI_BASE_URL": vendor_url,
+           # P8.5o: the server stops itself if this pytest process dies without its teardown
+           "BIBLICA_WEB_PARENT_PID": str(os.getpid())}
     log = open(tmp / "server.log", "w")
     uv = os.environ.get("UV", "uv")
     library = (ROOT / "build").exists() and os.environ.get("E2E_NO_LIBRARY") != "1"
     argv = [uv, "run", "tools/webapp/server.py", "--port", str(port)] + ([] if library else ["--no-preload"])
-    proc = subprocess.Popen(argv, cwd=ROOT,
-                            env=env, stdout=log, stderr=subprocess.STDOUT)
+    # P8.5o: its own process group, so the teardown can stop uv, the server and its workers
+    proc = subprocess.Popen(argv, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
+                            **OSC.popen_group_kwargs())
     base = f"http://127.0.0.1:{port}"
     try:
         t0 = time.time()
@@ -91,11 +97,7 @@ def server(tmp_path_factory):
         yield {"base": base, "fake_chat": True, "library": bool(s.get("index")), "tmp": tmp}
     finally:
         vendor.shutdown()
-        proc.terminate()
-        try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+        OSC.stop_group(proc)
         log.close()
 
 

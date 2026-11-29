@@ -532,6 +532,13 @@ class ChatService:
             ts = sorted((t for t in self.turns.values() if t.cid == cid), key=lambda t: t.started)
         return [t.summary() for t in ts]
 
+    def close(self) -> None:
+        """Kill every running `claude` turn (P8.5o: the server is shutting down)."""
+        with self.lock:
+            procs = list(self.procs.values())
+        for p in procs:
+            OSC.kill_tree(p)
+
     def stop(self, turn: str) -> bool:
         with self.lock:
             t = self.turns.get(turn)

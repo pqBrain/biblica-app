@@ -126,6 +126,40 @@ def kill_tree(p: subprocess.Popen) -> None:
         pass
 
 
+def stop_group(p: subprocess.Popen, wait: float = 10) -> None:
+    """Stop `p` politely, then for sure (P8.5o): SIGTERM to its process group (it was started
+    with `popen_group_kwargs`), wait up to `wait` s, then SIGKILL to whatever of the group is
+    left, the leader's children included even when the leader is gone. Without its own group,
+    terminate, wait, `kill_tree`. Windows: terminate, wait, `kill_tree`. Never raises."""
+    group = False
+    if not WINDOWS:
+        try:
+            group = os.getpgid(p.pid) == p.pid
+        except (ProcessLookupError, PermissionError, OSError):
+            group = False
+    try:
+        if group:
+            os.killpg(p.pid, signal.SIGTERM)
+        elif p.poll() is None:
+            p.terminate()
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+    try:
+        p.wait(wait)
+    except subprocess.TimeoutExpired:
+        pass
+    if group:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)     # stragglers of the group, if any
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    kill_tree(p)
+    try:
+        p.wait(5)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def replace(src: str | Path, dst: str | Path, tries: int = 20, wait: float = 0.05) -> None:
     """os.replace; on Windows a reader holding `dst` open makes it fail (PermissionError),
     so it is retried for about a second."""
