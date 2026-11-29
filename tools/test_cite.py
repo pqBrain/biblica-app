@@ -521,6 +521,7 @@ def test_reads_enriched_values_at_run_time(tmp_path):
 REAL = cite.find_db()
 
 
+@pytest.mark.data
 @pytest.mark.skipif(not REAL.exists(), reason="no build/catalog.sqlite")
 def test_real_catalog_renders_and_validates(tmp_path):
     eds = cite.load_editions(REAL)

@@ -1184,10 +1184,150 @@ function Set-Power {
     }
 }
 
+# ------------------------------------------------------------------ 5b. shortcuts (P8.5l)
+
+$ShortcutNames = [ordered]@{
+    open    = 'Biblica'
+    claude  = "Đăng nhập Claude"
+    import  = "Nhập cấu hình từ máy Mac"
+    update  = "Kiểm tra cập nhật"
+    logs    = "Mở thư mục nhật ký"
+    remove  = "Gỡ cài đặt"
+}
+
+function New-BiblicaIconFile([string]$Path) {
+    # The app icon (a green round "B", as the tray draws it) as a .ico with PNG images
+    # (16 to 256 px; Windows Vista and later read PNG inside .ico), drawn here: no icon file in
+    # the release. Shortcuts point at it, so the Desktop "Biblica" is not the browser's icon.
+    Add-Type -AssemblyName System.Drawing
+    $sizes = @(16, 24, 32, 48, 256)
+    $pngs = foreach ($n in $sizes) {
+        $bmp = New-Object System.Drawing.Bitmap $n, $n
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
+        $g.Clear([System.Drawing.Color]::Transparent)
+        $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml('#2E7D32'))), 0, 0, ($n - 1), ($n - 1))
+        $f = New-Object System.Drawing.Font('Segoe UI', [single]($n * 0.47), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+        $sf = New-Object System.Drawing.StringFormat
+        $sf.Alignment = 'Center'; $sf.LineAlignment = 'Center'
+        $g.DrawString('B', $f, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF(0, ($n * 0.03), $n, $n)), $sf)
+        $g.Dispose()
+        $ms = New-Object System.IO.MemoryStream
+        $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+        $bmp.Dispose()
+        , $ms.ToArray()
+    }
+    $out = New-Object System.IO.MemoryStream
+    $w = New-Object System.IO.BinaryWriter $out
+    $w.Write([uint16]0); $w.Write([uint16]1); $w.Write([uint16]$sizes.Count)     # ICONDIR
+    $offset = 6 + 16 * $sizes.Count
+    for ($i = 0; $i -lt $sizes.Count; $i++) {                                       # ICONDIRENTRY
+        $d = if ($sizes[$i] -ge 256) { 0 } else { $sizes[$i] }
+        $w.Write([byte]$d); $w.Write([byte]$d); $w.Write([byte]0); $w.Write([byte]0)
+        $w.Write([uint16]1); $w.Write([uint16]32)
+        $w.Write([uint32]$pngs[$i].Length); $w.Write([uint32]$offset)
+        $offset += $pngs[$i].Length
+    }
+    foreach ($b in $pngs) { $w.Write($b) }
+    $w.Flush()
+    [System.IO.File]::WriteAllBytes($Path, $out.ToArray())
+    $w.Dispose()
+}
+
+function Write-UrlShortcut([string]$Path, [string]$Url, [string]$Icon) {
+    # An Internet shortcut opens in the default browser; IconFile gives it the app icon.
+    # INI files are ANSI unless they carry a UTF-16 BOM: UTF-16 when a path is not ASCII.
+    $txt = "[InternetShortcut]`r`nURL=$Url`r`nIconFile=$Icon`r`nIconIndex=0`r`n"
+    $enc = if ($txt -match '[^\x00-\x7F]') { [System.Text.Encoding]::Unicode } else { [System.Text.Encoding]::ASCII }
+    [System.IO.File]::WriteAllText($Path, $txt, $enc)
+}
+
+function Write-LnkShortcut([string]$Path, [string]$Target, [string]$Arguments, [string]$Icon, [string]$Description) {
+    # WScript.Shell saves only to a path in the ANSI code page ("Đăng nhập Claude.lnk" fails
+    # with FileNotFoundException): save under an ASCII name, then rename
+    $tmp = Join-Path (Split-Path -Parent $Path) ("biblica-" + [guid]::NewGuid().ToString('N') + '.lnk')
+    $sh = New-Object -ComObject WScript.Shell
+    $l = $sh.CreateShortcut($tmp)
+    $l.TargetPath = $Target
+    $l.Arguments = $Arguments
+    $l.WorkingDirectory = $InstallRoot
+    $l.IconLocation = "$Icon,0"
+    $l.Description = $Description
+    if ($Target -like '*powershell.exe') { $l.WindowStyle = 7 }                    # minimised
+    $l.Save()
+    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($sh)
+    Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    Move-Item -LiteralPath $tmp -Destination $Path
+}
+
+function Install-BiblicaShortcut {
+    # Start menu > Biblica (open, Claude login, config import, update check, logs, uninstall)
+    # and Desktop "Biblica", all with the app icon. Re-running repairs them. BiblicaSetup's
+    # own [Icons] entry makes "Gỡ cài đặt" point at its uninstaller; without the Setup it runs
+    # uninstall.ps1.
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$StartMenu = (Join-Path ([Environment]::GetFolderPath('Programs')) 'Biblica'),
+        [string]$Desktop = [Environment]::GetFolderPath('Desktop'))
+    if (-not $PSCmdlet.ShouldProcess($StartMenu, 'write the Start menu and Desktop shortcuts')) { return }
+    $ico = Join-Path $InstallRoot 'biblica.ico'
+    New-BiblicaIconFile $ico
+    New-Item -ItemType Directory -Path $StartMenu -Force | Out-Null
+    $rel = Join-Path $InstallRoot 'app\current\tools\release'
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $tray = Join-Path $rel 'tray\biblica-tray.ps1'
+    $url = "http://127.0.0.1:$Port/"
+    $n = $ShortcutNames
+    Write-UrlShortcut (Join-Path $StartMenu "$($n.open).url") $url $ico
+    if ($Desktop) { Write-UrlShortcut (Join-Path $Desktop "$($n.open).url") $url $ico }
+    Write-LnkShortcut (Join-Path $StartMenu "$($n.claude).lnk") $ps "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $rel 'claude-login.ps1')`"" $ico 'Claude login for the Ask Biblica assistant'
+    Write-LnkShortcut (Join-Path $StartMenu "$($n.import).lnk") $ps "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$tray`" -Port $Port -Action import" $ico 'Import the configuration bundle from the Mac (cutover only)'
+    Write-LnkShortcut (Join-Path $StartMenu "$($n.update).lnk") $ps "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$tray`" -Port $Port -Action update" $ico 'Check for Biblica updates now'
+    Write-LnkShortcut (Join-Path $StartMenu "$($n.logs).lnk") (Join-Path $env:SystemRoot 'explorer.exe') "`"$(Join-Path $InstallRoot 'logs')`"" $ico 'Open the Biblica log folder'
+    $unins = Get-ChildItem -LiteralPath (Join-Path $InstallRoot 'setup') -Filter 'unins*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+    $removeLnk = Join-Path $StartMenu "$($n.remove).lnk"
+    if ($unins) { Write-LnkShortcut $removeLnk $unins.FullName '' $ico 'Uninstall Biblica' }
+    elseif (-not (Test-Path -LiteralPath $removeLnk)) {
+        Write-LnkShortcut $removeLnk $ps "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $rel 'uninstall.ps1')`"" $ico 'Uninstall Biblica'
+    }
+    # the single Start menu entry and its Edge icon of earlier versions
+    Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'Biblica.url') -Force -ErrorAction SilentlyContinue
+    Add-Summary "Lối tắt: Biblica trên Desktop và trong Start > Biblica ($(@($n.Values) -join ', '))."
+}
+
 # ------------------------------------------------------------------ 6. start and checks
 
 function Get-Status {
-    try { return Invoke-RestMethod -UseBasicParsing -TimeoutSec 5 -Uri "http://127.0.0.1:$Port/api/status" } catch { return $null }
+    # P8.5l: a plain .NET request, not Invoke-RestMethod: while the server starts, every failed
+    # poll of the cmdlet left a "PS>TerminatingError(Invoke-RestMethod)" line in the transcript,
+    # even inside try/catch. A failed or not-yet-ready poll is $null, quietly.
+    param([int]$TimeoutSec = 5)
+    $resp = $null
+    try {
+        $req = [System.Net.WebRequest]::Create("http://127.0.0.1:$Port/api/status")
+        $req.Timeout = $TimeoutSec * 1000
+        $req.ReadWriteTimeout = $TimeoutSec * 1000
+        $req.Proxy = $null
+        $resp = $req.GetResponse()
+        $rd = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+        $body = $rd.ReadToEnd()
+        $rd.Close()
+        return ($body | ConvertFrom-Json)
+    } catch {
+        return $null
+    } finally {
+        if ($resp) { $resp.Close() }
+    }
+}
+
+function Format-LibraryCount($St) {
+    # P8.5l: the same count the sidebar shows ("544 sách"), with what it is made of, so it
+    # matches the server log and the Mac's numbers
+    $b = Get-Prop $St 'books'
+    $pdf = Get-Prop $St 'books_pdf'
+    $bt = Get-Prop $St 'bible_text_files'
+    $files = Get-Prop $St 'files'
+    if ($null -eq $pdf -or $null -eq $files) { return "$b sách bình giải" }    # an older server
+    return "$b sách bình giải ($pdf từ PDF, có trang đọc), $bt tệp bản văn Kinh Thánh; $files tệp thư viện"
 }
 
 function Start-AndCheck {
@@ -1196,6 +1336,7 @@ function Start-AndCheck {
     if ($NoStart) { return }
     if (-not $PSCmdlet.ShouldProcess("http://127.0.0.1:$Port", 'start the server and check /api/status')) { return }
     $runner = Join-Path $InstallRoot 'run-server.ps1'
+    $waitStart = Get-Date
     $st = Get-Status
     if ($st) {
         Add-Summary "Máy chủ đã chạy trên cổng $Port (phiên bản $(Get-Prop $st 'app_version')); bản mới chạy sau lần khởi động lại."
@@ -1223,13 +1364,15 @@ function Start-AndCheck {
         if ($st -and ((Get-Prop $st 'models_ready') -or -not (Get-Prop $st 'index'))) { break }
         Start-Sleep -Seconds 5
     }
+    $waited = [int]((Get-Date) - $waitStart).TotalSeconds
+    Write-Host ("Server check: {0} after {1} s on port {2}." -f $(if (-not $st) { 'no answer' } elseif (Get-Prop $st 'models_ready') { 'models ready' } else { 'answering, models not ready' }), $waited, $Port)
     if (-not $st) {
         $errLog = Get-ChildItem -LiteralPath (Join-Path $InstallRoot 'logs') -Filter 'server-*.err.log' -ErrorAction SilentlyContinue |
             Sort-Object LastWriteTime | Select-Object -Last 1
         $tail = if ($errLog) { @(Get-Content -LiteralPath $errLog.FullName -Tail 40 -ErrorAction SilentlyContinue) } else { @() }
         throw (New-StepError "the server did not answer on port $Port within $StartTimeoutSec s (logs: $InstallRoot\logs)" $tail)
     }
-    Add-Summary "Máy chủ: http://127.0.0.1:$Port, ứng dụng $(Get-Prop $st 'app_version'), dữ liệu $(Get-Prop $st 'data_version'), $(Get-Prop $st 'books') sách, mô hình $(if (Get-Prop $st 'models_ready') { 'sẵn sàng' } else { 'CHƯA sẵn sàng' })."
+    Add-Summary "Máy chủ: http://127.0.0.1:$Port, ứng dụng $(Get-Prop $st 'app_version'), dữ liệu $(Get-Prop $st 'data_version'), $(Format-LibraryCount $st), mô hình $(if (Get-Prop $st 'models_ready') { 'sẵn sàng' } else { 'CHƯA sẵn sàng' })."
 }
 
 function Invoke-SelfCheck {
@@ -1323,6 +1466,10 @@ try {
         Write-Step 'Tác vụ tự chạy và nguồn điện'; Write-InstallProgress 'tasks' 'Tác vụ tự chạy và nguồn điện'
         Write-InstallConfig
         Install-TaskSet $haveTunnel $cloudflared
+        if (-not $NoTasks) {
+            try { Install-BiblicaShortcut }
+            catch { Add-Warning "Chưa tạo được lối tắt trong Start và trên Desktop ($($_.Exception.Message)); mở Biblica bằng biểu tượng chữ B cạnh đồng hồ." }
+        }
         Set-Power
         if (-not $NoTunnel -and $haveTunnel -and -not $NoTasks -and -not $NoStart -and $PSCmdlet.ShouldProcess('Biblica Tunnel', 'start')) {
             Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tunnel'
@@ -1341,6 +1488,9 @@ try {
             if ($tt -and $tt.State -ne 'Running') {
                 try { Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tray' } catch { Add-Warning 'Chưa hiện được biểu tượng cạnh đồng hồ; nó sẽ hiện ở lần đăng nhập sau.' }
             }
+            # P8.5l: Windows 11 puts a new icon under the ^ arrow next to the clock; the tray
+            # asks Windows to show it (NotifyIconSettings IsPromoted) on its first run
+            Add-Summary 'Biểu tượng chữ B ở cạnh đồng hồ (bấm đúp để mở Biblica, chuột phải để xem các lệnh). Nếu không thấy, bấm mũi tên ^ cạnh đồng hồ; có thể kéo biểu tượng ra thanh tác vụ để nó luôn hiện.'
         }
 
     }

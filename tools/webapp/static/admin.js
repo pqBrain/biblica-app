@@ -8,7 +8,7 @@ const L = {
     providers: 'Nhà cung cấp và thứ tự', orderHelp: 'Câu hỏi được trả lời bởi nhà cung cấp sẵn sàng đầu tiên; nếu lỗi trước khi có chữ, hoặc hết hạn mức ngày, thì chuyển sang nhà cung cấp kế tiếp.',
     up: 'Lên', down: 'Xuống', use: 'Dùng', off: 'Không dùng', ready: 'sẵn sàng', notReady: 'chưa sẵn sàng', saveOrder: 'Lưu thứ tự',
     keys: 'Khóa API', keyHelp: 'Dán khóa rồi bấm Lưu. Khóa chỉ được lưu trên máy chủ này ({ks}); không bao giờ hiện lại, chỉ hiện dạng che.',
-    paste: 'Dán khóa API (sk-ant-…)', save: 'Lưu', test: 'Thử', del: 'Xóa', none: 'chưa có khóa', notImpl: 'chưa hỗ trợ',
+    moreAi: 'Mô hình của OpenAI, Gemini và máy chủ tương thích OpenAI: Cài đặt > AI', paste: 'Dán khóa API', save: 'Lưu', test: 'Thử', del: 'Xóa', none: 'chưa có khóa', notImpl: 'chưa hỗ trợ',
     confirmDel: 'Xóa khóa {p}? Câu hỏi sẽ chuyển sang nhà cung cấp kế tiếp.', model: 'Mô hình', effort: 'Mức suy nghĩ',
     limits: 'Giới hạn', cap: 'Hạn mức chi tiêu mỗi ngày (USD)', ipLimit: 'Số câu hỏi mỗi giờ cho một địa chỉ IP',
     spent: 'Đã chi hôm nay', saveLimits: 'Lưu giới hạn', saved: 'Đã lưu', testing: 'Đang thử…',
@@ -29,7 +29,7 @@ const L = {
     providers: 'Providers and order', orderHelp: 'A question is answered by the first ready provider; when it fails before any text, or the daily cap is reached, the next one answers.',
     up: 'Up', down: 'Down', use: 'Use', off: 'Off', ready: 'ready', notReady: 'not ready', saveOrder: 'Save order',
     keys: 'API keys', keyHelp: 'Paste a key and press Save. Keys are stored on this server only ({ks}); never shown again, only masked.',
-    paste: 'Paste the API key (sk-ant-…)', save: 'Save', test: 'Test', del: 'Delete', none: 'no key', notImpl: 'not supported yet',
+    moreAi: 'Models of OpenAI, Gemini and an OpenAI-compatible server: Settings > AI', paste: 'Paste the API key', save: 'Save', test: 'Test', del: 'Delete', none: 'no key', notImpl: 'not supported yet',
     confirmDel: 'Delete the {p} key? Questions will go to the next provider.', model: 'Model', effort: 'Thinking effort',
     limits: 'Limits', cap: 'Daily spend cap (USD)', ipLimit: 'Questions per hour per IP address',
     spent: 'Spent today', saveLimits: 'Save limits', saved: 'Saved', testing: 'Testing…',
@@ -100,7 +100,7 @@ function renderAi() {
     return `<li data-p="${p}"><b>${esc(p)}</b>${pill}<span class="acts">${on ? `<button type="button" class="btn sm" data-mv="-1">${esc(t('up'))}</button><button type="button" class="btn sm" data-mv="1">${esc(t('down'))}</button><button type="button" class="btn sm" data-off>${esc(t('off'))}</button>` : `<button type="button" class="btn sm" data-on>${esc(t('use'))}</button>`}</span></li>`;
   };
   const keyRow = p => {
-    const impl = p === 'anthropic';
+    const impl = true;                                    // P8.3p: every keyed provider works
     return `<div class="row" data-kp="${p}"><b class="kname">${esc(p)}</b>
       ${ST.keys[p] ? `<code>${esc(ST.keys[p])}</code>` : `<span class="mute">${esc(t('none'))}</span>`}
       ${impl ? `<input class="key" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(t('paste'))}" aria-label="${esc(t('paste'))}">
@@ -117,7 +117,8 @@ function renderAi() {
     <ol class="order" id="order">${order.map(p => li(p, true)).join('')}${others.map(p => li(p, false)).join('')}</ol>
     <div class="row"><button type="button" class="btn primary" id="save-order">${esc(t('saveOrder'))}</button></div></section>
   <section class="card"><h2>${esc(t('keys'))}</h2><p class="small mute">${esc(fmt(t('keyHelp'), { ks: ST.keystore }))}</p>
-    ${['anthropic', 'openai', 'gemini'].map(keyRow).join('')}
+    ${['anthropic', 'openai', 'gemini', 'openai_compat'].map(keyRow).join('')}
+    <p class="small mute"><a href="/#/settings?s=ai">${esc(t('moreAi'))}</a></p>
     <div class="row"><label class="f">${esc(t('model'))}<select id="model">${ST.models.map(m => `<option${m === a.model ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
     <label class="f">${esc(t('effort'))}<select id="effort">${['low', 'medium', 'high'].map(m => `<option${m === (a.effort || 'medium') ? ' selected' : ''}>${m}</option>`).join('')}</select></label>
     <button type="button" class="btn end" id="save-model">${esc(t('save'))}</button></div></section>

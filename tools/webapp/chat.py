@@ -5,7 +5,9 @@ A user turn is answered by the first available provider of the configured order 
 
     claude_cli   `claude -p` on the owner's subscription (providers/claude_cli.py)
     anthropic    the Messages API with an API key set on /admin (providers/anthropic_api.py)
-    openai, gemini   stubs, not implemented yet
+    openai       the Responses API with an API key (providers/openai_api.py, P8.3p)
+    gemini       generateContent with an API key (providers/gemini_api.py, P8.3p)
+    openai_compat  Chat Completions at an OpenAI-compatible base URL (OpenRouter, LM Studio)
 
 When a provider fails before it has sent any text (no key, refused key, network, overload), or a
 paid provider has reached the daily spend cap, the next one of the order answers; when none can,
@@ -67,7 +69,8 @@ from providers.claude_cli import (ALLOWED_TOOLS, DENIED_TOOLS, MCP_TOOLS, MODELS
                                   result_label, short_input)
 from providers import claude_cli as CLI  # noqa: E402
 from providers.anthropic_api import AnthropicApi  # noqa: E402
-from providers import stubs  # noqa: E402
+from providers.gemini_api import GeminiApi  # noqa: E402
+from providers.openai_api import OpenAiApi, OpenAiCompat  # noqa: E402
 
 PROMPT_FILE = HERE / "chat_prompt.md"
 PROXY = HERE / "chat_mcp.py"
@@ -92,6 +95,14 @@ TOOL_FUNCS = {"tool_search", "tool_read", "tool_positions", "tool_word_study",
 MODEL_FUNCS = {"tool_search", "tool_positions", "tool_word_study"}   # need the search lock
 QUOTA_MSG = "tạm hết hạn mức hôm nay (the daily limit of the chat is reached; try again tomorrow)"
 RATE_MSG = "bạn đã hỏi nhiều câu trong giờ này; hãy thử lại sau (too many questions this hour)"
+# P8.3p: no provider can answer (no key, Claude CLI not logged in). The UI shows its own
+# translation with a link to Settings > AI; this text is for API clients and the logs.
+NO_PROVIDER_MSG = ("Chưa có AI để trả lời: nhập API key trong Cài đặt > AI, hoặc đăng nhập Claude "
+                   "(chuột phải biểu tượng B > Đăng nhập lại Claude). / No AI is ready to answer: "
+                   "enter an API key in Settings > AI, or sign in to Claude.")
+COMMAND_MSG = ("Lệnh như /login không dùng được trong ô Hỏi. " + NO_PROVIDER_MSG.split(" / ")[0]
+               + " / Commands such as /login do not work in the Ask box.")
+SLASH_RX = re.compile(r"/[A-Za-z][\w-]*(\s.*)?", re.S)
 
 
 def state_dir() -> Path:
@@ -361,7 +372,7 @@ class Conversations:
 class ChatService:
     def __init__(self, run_tool=None, port: int = 8770, mcp_instructions: str = "",
                  claude: str | None = None, state: Path | None = None, cwd: Path | None = None,
-                 config=None, history=None, anthropic_client=None):
+                 config=None, history=None, anthropic_client=None, http_transport=None):
         self.key = secrets.token_urlsafe(32)
         self.port = port
         self.run_tool = run_tool
@@ -382,7 +393,8 @@ class ChatService:
         self.providers = {
             "claude_cli": ClaudeCli(self.mcp_config, self.cwd, claude, self.procs, self.lock),
             "anthropic": AnthropicApi(anthropic_client),
-            "openai": stubs.openai(), "gemini": stubs.gemini()}
+            "openai": OpenAiApi(http_transport), "gemini": GeminiApi(http_transport),
+            "openai_compat": OpenAiCompat(http_transport)}
         if history is None and os.environ.get("BIBLICA_CHAT_HISTORY", "1") != "0":
             try:
                 import history as H
@@ -455,8 +467,8 @@ class ChatService:
         st = self.provider_status(cfg)
         first = next((s for s in st if s["ok"]), None)
         model = DEFAULT_MODEL
-        if first and first["name"] == "anthropic":
-            model = self.providers["anthropic"].model_id(None, cfg)
+        if first and first["name"] != "claude_cli":
+            model = self.providers[first["name"]].model_id(None, cfg)
         return {"model": model, "models": sorted(MODELS), "provider": first["name"] if first else None,
                 "max_running": MAX_RUNNING, "timeout_s": TURN_TIMEOUT_S, "max_message": MAX_MESSAGE,
                 "tool_cap": TOOL_CAP, "keep_s": TURN_KEEP_S, "active": active,
@@ -466,17 +478,17 @@ class ChatService:
         """For GET /api/status (the PC tray and setup summary): the provider the next question
         goes to, whether one is usable, and the CLI's login state."""
         cfg = self.config()
-        st = self.provider_status(cfg)
-        first = next((s for s in st if s["ok"]), None)
         cli = self.providers.get("claude_cli")
         logged = cli.logged_in() if cli is not None and hasattr(cli, "logged_in") else None
+        st = self.provider_status(cfg)         # after the login check: the CLI is skipped when out
+        first = next((s for s in st if s["ok"]), None)
         cli_st = next((s for s in st if s["name"] == "claude_cli"), None)
         ready = first is not None and not (first["name"] == "claude_cli" and logged is False)
         if ready and first["name"] == "claude_cli" and logged is None:
             note = "claude CLI login not checked yet"
         elif ready:
             note = ""
-        elif first is not None:
+        elif logged is False and cli_st is not None:
             note = "claude CLI is not logged in (claude auth login)"
         elif cli_st and not cli_st["ok"]:
             note = cli_st["why"] or "no provider available"
@@ -584,6 +596,9 @@ class ChatService:
         bad = None
         if not message:
             bad = {"event": "error", "code": "empty", "message": "empty message"}
+        elif SLASH_RX.fullmatch(message) and len(message) < 40:
+            # /login, /help…: a CLI command, not a question; never sent to a model (P8.3p)
+            bad = {"event": "error", "code": "command", "message": COMMAND_MSG}
         elif len(message) > MAX_MESSAGE:
             bad = {"event": "error", "code": "too_long", "message": f"message longer than {MAX_MESSAGE} characters"}
         with self.lock:
@@ -762,9 +777,10 @@ class ChatService:
                 self._log_partial(rec, res)
                 continue
             return res, used, tried
-        if last is not None and used is not None:
+        if last is not None and used is not None and not (used == "claude_cli" and last.error == "auth"):
             return last, used, tried
-        code, msg = ("quota", QUOTA_MSG) if cap_hit else ("unavailable", "the chat has no provider available now")
+        # nothing could answer: the daily cap, or no provider set up (no key, CLI not logged in)
+        code, msg = ("quota", QUOTA_MSG) if cap_hit else ("no_provider", NO_PROVIDER_MSG)
         t.emit({"event": "error", "code": code, "message": msg})
         rec["error"] = code
         return None, None, tried
@@ -798,7 +814,7 @@ class ChatService:
         elif res.error == "cli_error":
             emit({"event": "error", "code": "cli", "message": res.message})
         else:
-            emit({"event": "error", "code": res.error, "message": res.message or res.error})
+            emit({"event": "error", "code": res.error, "message": res.message or res.error, "provider": used})
         keep = res.error is None or (res.error == "stopped" and res.text)
         if keep:
             self.convs.put(cid, session=(res.state or {}).get("session") if used == "claude_cli" else None,

@@ -26,8 +26,9 @@ import time
 from pathlib import Path
 
 SERVICE = "biblica-ai"
-NAMES = ("anthropic", "openai", "gemini")
+NAMES = ("anthropic", "openai", "gemini", "openai_compat")
 KEY_RX = re.compile(r"[A-Za-z0-9_\-.]{20,300}")
+COMPAT_RX = re.compile(r"[A-Za-z0-9_\-.:]{1,300}")     # a local server may take any short token
 CACHE_S = 30
 _cache: dict[str, tuple[float, str | None]] = {}
 _lock = threading.Lock()
@@ -48,10 +49,12 @@ def mask(value: str | None) -> str | None:
 def valid(name: str, value: str) -> str | None:
     if name not in NAMES:
         return "unknown provider"
-    if not KEY_RX.fullmatch(value or ""):
+    if not (COMPAT_RX if name == "openai_compat" else KEY_RX).fullmatch(value or ""):
         return "the key has characters or a length an API key does not have"
     if name == "anthropic" and not value.startswith("sk-ant-"):
         return "an Anthropic key starts with sk-ant-"
+    if name == "openai" and not value.startswith("sk-"):
+        return "an OpenAI key starts with sk-"
     return None
 
 
@@ -69,6 +72,10 @@ class FileStore:
 
     def set(self, name, value):
         self.d.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(self.d, 0o700)                 # user only (no-op on Windows)
+        except OSError:
+            pass
         p = self.d / name
         fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:

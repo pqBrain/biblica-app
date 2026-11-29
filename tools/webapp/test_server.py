@@ -566,3 +566,84 @@ def test_no_library_no_index_no_citations_is_fast_and_soft(monkeypatch, tmp_path
         assert not (tmp_path / "citations.sqlite").exists()       # nothing was built
     finally:
         W.M.reset()
+
+
+# ---------------------------------------------------------------- client gone (P8.5l)
+
+class _GoneWriter:
+    """A wfile whose every write fails as a closed connection does on Windows (WinError 10053)."""
+    def __init__(self, exc=ConnectionAbortedError):
+        self.exc, self.writes = exc, 0
+
+    def write(self, b):
+        self.writes += 1
+        raise self.exc(10053, "An established connection was aborted by the software in your host machine")
+
+    def flush(self):
+        pass
+
+
+@pytest.mark.parametrize("exc", [ConnectionAbortedError, ConnectionResetError, BrokenPipeError])
+def test_write_to_a_gone_client_is_one_quiet_line(fakes, capsys, exc):
+    """The field log (P8.5l, v0.1.9): install.ps1's /api/status poll with a timeout left
+    ConnectionAbortedError tracebacks, then a second one from the 500 fallback. Now a gone
+    client is one short line, and no second answer is attempted."""
+    app = W.App(preload=False)
+    H = W.make_handler(app, None)
+    h = object.__new__(H)
+    h.client_address, h.command, h.path = ("127.0.0.1", 50000), "GET", "/api/status?token=s3cret"
+    h.request_version, h.requestline, h.headers = "HTTP/1.1", "GET /api/status HTTP/1.1", {}
+    h.wfile = _GoneWriter(exc)
+    h.jsend(200, {"ok": True})          # the answer: the client is gone
+    h.jsend(500, {"error": "x"})        # what the route's except branch used to try next
+    err = capsys.readouterr().err
+    assert err.count("client gone") == 1 and exc.__name__ in err
+    assert "Traceback" not in err and "s3cret" not in err
+    assert h.wfile.writes == 1 and h.close_connection is True
+
+
+def test_client_that_hangs_up_leaves_no_traceback(fakes, monkeypatch, capsys):
+    """Over a real socket: the client sends a request and resets the connection before the
+    (slow) answer; the server logs one line and never reaches handle_error."""
+    import socket
+    import struct
+    _, gate = fakes
+    gate.set()
+    app = W.App(preload=False)
+    real = app.status
+    answered = threading.Event()
+
+    def slow_status(qs):
+        time.sleep(0.4)
+        try:
+            return {**real(qs), "pad": "x" * 200_000}     # bigger than the socket buffers
+        finally:
+            answered.set()
+    monkeypatch.setattr(app, "status", slow_status)
+    srv, base = serve(app)
+    errors = []
+    srv.handle_error = lambda request, addr: errors.append(addr)
+    try:
+        s = socket.create_connection(srv.server_address)
+        s.sendall(b"GET /api/status HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        s.close()                                           # RST, as a timed-out poll does
+        answered.wait(3)            # on Windows the reset can discard the request: no answer at all
+        time.sleep(0.5)
+        assert get(base + "/api/status")[0] == 200          # the server still answers
+    finally:
+        srv.shutdown()
+    err = capsys.readouterr().err
+    assert errors == [] and "Traceback" not in err
+    assert "error on /api/status" not in err
+    # on the Mac the request is read and the answer write fails; on Windows the reset can
+    # arrive first and discard the request ("before its request was read")
+    assert err.count("client gone") == 1, err
+
+
+def test_status_labels_the_library_counts(lib):
+    """P8.5l: "books" (the sidebar count) is commentaries; books_pdf and bible_text_files say
+    what "files" is made of, so the Setup summary matches the server log."""
+    s = W.App(preload=False).status({})
+    assert (s["books"], s["books_pdf"], s["bible_text_files"], s["files"]) == (2, 1, 0, 2)
+    assert W.library_counts() == {"files": 2, "books": 2, "books_pdf": 1, "bible_text_files": 0}

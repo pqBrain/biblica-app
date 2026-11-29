@@ -157,6 +157,8 @@ export interface ChatMessage {
   ttft?: number;
   done?: boolean;
   error?: string;
+  /** P8.3p: the error is a setup problem (no AI ready, a /command): link to Settings > AI */
+  setup?: boolean;
 }
 
 /** a cited page shown in the chat panel's preview */

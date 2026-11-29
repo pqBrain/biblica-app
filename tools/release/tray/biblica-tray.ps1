@@ -12,9 +12,14 @@
   app\current\tools\release\install.ps1 -ConfigOnly hidden (passphrase in a temp file the
   installer reads once and deletes), then shows its summary: only at the cutover.
   -Once prints the state as JSON and exits (CI, no UI).
+  -Action import|update (P8.5l, the Start menu entries "Nhập cấu hình từ máy Mac" and "Kiểm tra
+  cập nhật") does that one command in its own window and exits; the icon keeps running.
+  On its first run the icon says where it is (one balloon) and asks Windows 11 to show it next
+  to the clock instead of under the ^ arrow (NotifyIconSettings IsPromoted); Windows may still
+  keep it there, and the user can drag it out.
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'The -Once mode prints for CI')]
-param([int]$Port = 0, [switch]$Once)
+param([int]$Port = 0, [switch]$Once, [ValidateSet('', 'import', 'update')][string]$Action = '')
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'TrayState.psm1') -Force
@@ -55,12 +60,90 @@ if ($Once) {
     exit 0
 }
 
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+
+function Invoke-UpdateCheck {
+    try {
+        $r = Invoke-RestMethod -UseBasicParsing -Method Post -Uri "$base/api/update/check" -ContentType 'application/json' -Body '{}' -Headers @{ Origin = $base }
+        if ($r.recorded) { return 'Đã gửi yêu cầu; trình cập nhật kiểm tra trong vài giây.' }
+        return "$($r.note)$($r.error)"
+    } catch { return "Không gửi được: $($_.Exception.Message)" }
+}
+
+function Read-HandoverPassphrase {
+    # A small window with a hidden text box; $null when cancelled or empty
+    $f = New-Object System.Windows.Forms.Form
+    $f.Text = 'Biblica: nhập cấu hình từ máy Mac'
+    $f.FormBorderStyle = 'FixedDialog'; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true
+    $f.MaximizeBox = $false; $f.MinimizeBox = $false
+    $f.ClientSize = New-Object System.Drawing.Size(440, 150)
+    $l = New-Object System.Windows.Forms.Label
+    $l.Text = 'Mật khẩu của gói cấu hình (người quản trị gửi qua tin nhắn, 6 nhóm 4 ký tự):'
+    $l.SetBounds(12, 12, 416, 36)
+    $t = New-Object System.Windows.Forms.TextBox
+    $t.UseSystemPasswordChar = $true
+    $t.SetBounds(12, 56, 416, 24)
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'Nhập'; $ok.DialogResult = 'OK'; $ok.SetBounds(232, 104, 92, 30)
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = 'Huỷ'; $cancel.DialogResult = 'Cancel'; $cancel.SetBounds(336, 104, 92, 30)
+    $f.AcceptButton = $ok; $f.CancelButton = $cancel
+    $f.Controls.AddRange(@($l, $t, $ok, $cancel))
+    $r = $f.ShowDialog()
+    $v = $t.Text
+    $f.Dispose()
+    if ($r -eq 'OK' -and $v.Trim()) { return $v.Trim() }
+    return $null
+}
+
+function Request-ConfigImport {
+    # The warning, the passphrase, then install.ps1 -ConfigOnly hidden; $null when cancelled
+    $warn = "Chỉ làm việc này khi chuyển trang web sang máy này, cùng người quản trị (tools/release/cutover.md).`n`nSau khi nhập, máy này mở trang web công khai (tunnel). Nếu máy Mac vẫn đang phục vụ, người quản trị phải chạy mac_retire.sh ngay sau đó.`n`nTiếp tục?"
+    if ([System.Windows.Forms.MessageBox]::Show($warn, 'Biblica: nhập cấu hình từ máy Mac', 'OKCancel', 'Warning') -ne 'OK') { return $null }
+    $pw = Read-HandoverPassphrase
+    if (-not $pw) { return $null }
+    $installer = Join-Path $root 'app\current\tools\release\install.ps1'
+    $id = [guid]::NewGuid().ToString('N')
+    $pass = Join-Path $env:TEMP "biblica-handover-$id.txt"
+    $prog = Join-Path $env:TEMP "biblica-import-$id.txt"
+    try {
+        [System.IO.File]::WriteAllText($pass, $pw)
+        $p = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+            '-File', "`"$installer`"", '-ConfigOnly', '-NoPrompt', '-Port', "$Port", '-HandoverPassphraseFile', "`"$pass`"", '-ProgressFile', "`"$prog`"")
+        $null = $p.Handle                         # keeps ExitCode readable after the exit
+        return @{ Proc = $p; Pass = $pass; Prog = $prog }
+    } catch {
+        Remove-Item -LiteralPath $pass -Force -ErrorAction SilentlyContinue
+        [System.Windows.Forms.MessageBox]::Show("Không chạy được trình nhập cấu hình: $($_.Exception.Message)", 'Biblica', 'OK', 'Error') | Out-Null
+        return $null
+    }
+}
+
+function Show-ImportResult($Im) {
+    Remove-Item -LiteralPath $Im.Pass -Force -ErrorAction SilentlyContinue     # normally deleted by install.ps1 at once
+    $sum = ''
+    try { $sum = [System.IO.File]::ReadAllText("$($Im.Prog).summary.txt", [System.Text.Encoding]::UTF8) } catch { $sum = '' }
+    Remove-Item -LiteralPath $Im.Prog, "$($Im.Prog).summary.txt" -Force -ErrorAction SilentlyContinue
+    $ok = $Im.Proc.ExitCode -eq 0
+    if (-not $sum) { $sum = if ($ok) { 'Đã nhập cấu hình.' } else { "Nhập cấu hình chưa xong (mã $($Im.Proc.ExitCode)). Xem nhật ký trong $(Join-Path $root 'logs')." } }
+    [System.Windows.Forms.MessageBox]::Show($sum, 'Biblica: nhập cấu hình từ máy Mac', 'OK', $(if ($ok) { 'Information' } else { 'Error' })) | Out-Null
+}
+
+if ($Action) {
+    # a Start menu entry: one command in its own process, then exit (the icon keeps running)
+    if ($Action -eq 'update') {
+        [System.Windows.Forms.MessageBox]::Show((Invoke-UpdateCheck), 'Biblica: kiểm tra cập nhật', 'OK', 'Information') | Out-Null
+    } elseif ($Action -eq 'import') {
+        $im = Request-ConfigImport
+        if ($im) { $im.Proc.WaitForExit(); Show-ImportResult $im }
+    }
+    exit 0
+}
+
 # one icon per user session
 $mutex = New-Object System.Threading.Mutex($false, "Local\BiblicaTray")
 if (-not $mutex.WaitOne(0)) { exit 0 }
-
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
 
 function Get-StateIcon([string]$Color, [string]$Mark) {
     # A round icon with a letter, drawn at run time (no icon files in the repo)
@@ -96,13 +179,7 @@ function Add-Item([string]$Text, [scriptblock]$Do) {
 }
 $open = Add-Item 'Mở Biblica' { Start-Process $base }
 $open.Font = New-Object System.Drawing.Font($open.Font, [System.Drawing.FontStyle]::Bold)
-Add-Item 'Kiểm tra cập nhật' {
-    try {
-        $r = Invoke-RestMethod -UseBasicParsing -Method Post -Uri "$base/api/update/check" -ContentType 'application/json' -Body '{}' -Headers @{ Origin = $base }
-        $msg = if ($r.recorded) { 'Đã gửi yêu cầu; trình cập nhật kiểm tra trong vài giây.' } else { "$($r.note)$($r.error)" }
-    } catch { $msg = "Không gửi được: $($_.Exception.Message)" }
-    $ni.ShowBalloonTip(5000, 'Biblica', $msg, 'Info')
-} | Out-Null
+Add-Item 'Kiểm tra cập nhật' { $ni.ShowBalloonTip(5000, 'Biblica', (Invoke-UpdateCheck), 'Info') } | Out-Null
 Add-Item 'Trạng thái…' {
     $s = Get-Status
     $txt = if ($s) {
@@ -125,60 +202,26 @@ Add-Item 'Đăng nhập lại Claude' {
     $login = Join-Path $root 'app\current\tools\release\claude-login.ps1'
     Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$login`"")
 } | Out-Null
-function Read-HandoverPassphrase {
-    # A small window with a hidden text box; $null when cancelled or empty
-    $f = New-Object System.Windows.Forms.Form
-    $f.Text = 'Biblica: nhập cấu hình từ máy Mac'
-    $f.FormBorderStyle = 'FixedDialog'; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true
-    $f.MaximizeBox = $false; $f.MinimizeBox = $false
-    $f.ClientSize = New-Object System.Drawing.Size(440, 150)
-    $l = New-Object System.Windows.Forms.Label
-    $l.Text = 'Mật khẩu của gói cấu hình (người quản trị gửi qua tin nhắn, 6 nhóm 4 ký tự):'
-    $l.SetBounds(12, 12, 416, 36)
-    $t = New-Object System.Windows.Forms.TextBox
-    $t.UseSystemPasswordChar = $true
-    $t.SetBounds(12, 56, 416, 24)
-    $ok = New-Object System.Windows.Forms.Button
-    $ok.Text = 'Nhập'; $ok.DialogResult = 'OK'; $ok.SetBounds(232, 104, 92, 30)
-    $cancel = New-Object System.Windows.Forms.Button
-    $cancel.Text = 'Huỷ'; $cancel.DialogResult = 'Cancel'; $cancel.SetBounds(336, 104, 92, 30)
-    $f.AcceptButton = $ok; $f.CancelButton = $cancel
-    $f.Controls.AddRange(@($l, $t, $ok, $cancel))
-    $r = $f.ShowDialog()
-    $v = $t.Text
-    $f.Dispose()
-    if ($r -eq 'OK' -and $v.Trim()) { return $v.Trim() }
-    return $null
-}
-
 $script:import = $null
 Add-Item 'Nhập cấu hình từ máy Mac…' {
     if ($script:import) { $ni.ShowBalloonTip(4000, 'Biblica', 'Đang nhập cấu hình…', 'Info'); return }
-    $warn = "Chỉ làm việc này khi chuyển trang web sang máy này, cùng người quản trị (tools/release/cutover.md).`n`nSau khi nhập, máy này mở trang web công khai (tunnel). Nếu máy Mac vẫn đang phục vụ, người quản trị phải chạy mac_retire.sh ngay sau đó.`n`nTiếp tục?"
-    if ([System.Windows.Forms.MessageBox]::Show($warn, 'Biblica: nhập cấu hình từ máy Mac', 'OKCancel', 'Warning') -ne 'OK') { return }
-    $pw = Read-HandoverPassphrase
-    if (-not $pw) { return }
-    $installer = Join-Path $root 'app\current\tools\release\install.ps1'
-    $id = [guid]::NewGuid().ToString('N')
-    $pass = Join-Path $env:TEMP "biblica-handover-$id.txt"
-    $prog = Join-Path $env:TEMP "biblica-import-$id.txt"
-    try {
-        [System.IO.File]::WriteAllText($pass, $pw)
-        $p = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-            '-File', "`"$installer`"", '-ConfigOnly', '-NoPrompt', '-Port', "$Port", '-HandoverPassphraseFile', "`"$pass`"", '-ProgressFile', "`"$prog`"")
-        $null = $p.Handle                         # keeps ExitCode readable after the exit
-        $script:import = @{ Proc = $p; Pass = $pass; Prog = $prog }
-        $ni.ShowBalloonTip(5000, 'Biblica', 'Đang nhập cấu hình từ máy Mac…', 'Info')
-    } catch {
-        Remove-Item -LiteralPath $pass -Force -ErrorAction SilentlyContinue
-        [System.Windows.Forms.MessageBox]::Show("Không chạy được trình nhập cấu hình: $($_.Exception.Message)", 'Biblica', 'OK', 'Error') | Out-Null
-    }
+    $script:import = Request-ConfigImport
+    if ($script:import) { $ni.ShowBalloonTip(5000, 'Biblica', 'Đang nhập cấu hình từ máy Mac…', 'Info') }
 } | Out-Null
 Add-Item 'Mở thư mục nhật ký' { Start-Process explorer.exe (Join-Path $root 'logs') } | Out-Null
 $menu.Items.Add('-') | Out-Null
 Add-Item 'Thoát biểu tượng' { $ni.Visible = $false; [System.Windows.Forms.Application]::Exit() } | Out-Null
 $ni.ContextMenuStrip = $menu
 $ni.add_MouseDoubleClick({ Start-Process $base })
+
+# P8.5l: the first run says where the icon is, once, and promotes it for 2 minutes at most
+$welcomeMark = Join-Path $root 'tray-welcome.done'
+$promotedMark = Join-Path $root 'tray-promoted.done'
+$script:promoteTicks = if (Test-Path -LiteralPath $promotedMark) { 0 } else { 24 }
+if (-not (Test-Path -LiteralPath $welcomeMark)) {
+    $ni.ShowBalloonTip(15000, 'Biblica đang chạy', 'Biểu tượng chữ B ở đây, cạnh đồng hồ: bấm đúp để mở Biblica, chuột phải để xem các lệnh. Nếu không thấy, bấm mũi tên ^.', 'Info')
+    New-Item -ItemType File -Path $welcomeMark -Force -ErrorAction SilentlyContinue | Out-Null
+}
 
 $chatWarned = $false
 $seen = $null
@@ -189,13 +232,19 @@ $timer.Interval = 5000
 $timer.add_Tick({
     if ($script:import -and $script:import.Proc.HasExited) {
         $im = $script:import; $script:import = $null
-        Remove-Item -LiteralPath $im.Pass -Force -ErrorAction SilentlyContinue     # normally deleted by install.ps1 at once
-        $sum = ''
-        try { $sum = [System.IO.File]::ReadAllText("$($im.Prog).summary.txt", [System.Text.Encoding]::UTF8) } catch { $sum = '' }
-        Remove-Item -LiteralPath $im.Prog, "$($im.Prog).summary.txt" -Force -ErrorAction SilentlyContinue
-        $ok = $im.Proc.ExitCode -eq 0
-        if (-not $sum) { $sum = if ($ok) { 'Đã nhập cấu hình.' } else { "Nhập cấu hình chưa xong (mã $($im.Proc.ExitCode)). Xem nhật ký trong $(Join-Path $root 'logs')." } }
-        [System.Windows.Forms.MessageBox]::Show($sum, 'Biblica: nhập cấu hình từ máy Mac', 'OK', $(if ($ok) { 'Information' } else { 'Error' })) | Out-Null
+        Show-ImportResult $im
+    }
+    if ($script:promoteTicks -gt 0) {
+        # P8.5l: Explorer writes the icon's NotifyIconSettings entry shortly after it appears
+        $script:promoteTicks--
+        try {
+            $keys = @(Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction Stop | ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath })
+            foreach ($k in @(Select-TrayIconToPromote $keys)) {
+                Set-ItemProperty -LiteralPath $k.PSPath -Name 'IsPromoted' -Value 1 -Type DWord
+                $script:promoteTicks = 0
+            }
+        } catch { $script:promoteTicks = 0 }            # not Windows 11: nothing to promote
+        if ($script:promoteTicks -eq 0) { New-Item -ItemType File -Path $promotedMark -Force -ErrorAction SilentlyContinue | Out-Null }
     }
     $s = Get-Status
     if ($s) { $script:lastOk = Get-Date }

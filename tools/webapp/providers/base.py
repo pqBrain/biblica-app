@@ -23,7 +23,7 @@ PRICING = Path(__file__).resolve().parent / "pricing.json"
 
 # Errors after which the next provider of the order may try, if no text was sent yet.
 FALLBACK_ERRORS = {"unavailable", "auth", "rate_limited", "connection", "server", "bad_request",
-                   "cli_error", "cap", "no_key", "overloaded"}
+                   "cli_error", "cap", "no_key", "overloaded", "no_credit"}
 
 
 @dataclass

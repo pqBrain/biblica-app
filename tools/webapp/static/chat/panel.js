@@ -106,7 +106,7 @@ export function msgHtml(m, i) {
   if (m.role === 'user') return `<div class="msg user${m.queued ? ' queued' : ''}"><div class="who">${esc(t('you'))}</div><div class="bubble">${esc(m.text).replace(/\n/g, '<br>')}</div>${m.queued ? `<div class="msg-q small mute">${esc(t('queuedMsg'))}</div>` : ''}</div>`;
   const st = m.live ? `<div class="msg-status" role="status"><span class="spinner"></span><span class="st">${esc(m.status || t('thinking'))}</span> <span class="el small mute"></span></div>` : '';
   const steps = (m.steps || []).length ? `<details class="msg-steps"${m.live && !m.text ? ' open' : ''}><summary>${esc(m.steps.length + ' ' + t('tools'))}</summary><ol>${m.steps.map(s => `<li><b>${esc(toolLabel(s.name))}</b> ${esc(s.res || s.detail || '')}</li>`).join('')}</ol></details>` : '';
-  const err = m.error ? `<div class="msg-err">${esc(m.error)}</div>` : '';
+  const err = m.error ? `<div class="msg-err">${esc(m.error)}${m.setup && !(STATE.status && STATE.status.public) ? ` <a href="#/settings?s=ai" class="msg-setup">${esc(t('openAi'))} →</a>` : ''}</div>` : '';
   const meta = !m.live && (m.model || m.seconds) ? `<span class="small mute">${esc([m.model, m.seconds != null ? m.seconds + ' ' + t('secs') : '', m.ttft != null ? t('first') + ' ' + m.ttft + ' ' + t('secs') : ''].filter(Boolean).join(' · '))}</span>` : '';
   const tools = !m.live && m.text ? `<div class="msg-tools"><button type="button" class="btn sm" data-copy="${i}">${esc(t('copy'))}</button>${meta}</div>` : (meta ? `<div class="msg-tools">${meta}</div>` : '');
   return `<div class="msg asst" data-i="${i}"><div class="who">${esc(t('asst'))}</div><div class="bubble">${steps}<div class="md">${md(m.text)}</div>${st}${err}</div>${tools}${fbHtml(m, i)}</div>`;

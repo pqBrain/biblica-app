@@ -11,6 +11,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gentium+Book+Plus:ital,wght@0,400;0,700;1,400;1,700&family=Noto+Sans:wght@400;500;600;700&display=swap">
+<!-- P8.3o: the phone navigation stays hidden even when touch.css fails to load (a Windows PC
+     reset the overflow of its listen backlog, and the tab bar showed unstyled on a desktop) -->
+<style>.tabbar, .side-more { display: none } @media (min-width: 768px) { .tabbar, .side-more { display: none !important } }</style>
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="chat.css">
 <link rel="stylesheet" href="layout.css">

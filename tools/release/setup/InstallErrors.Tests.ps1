@@ -10,14 +10,15 @@ BeforeAll {
     if ($parseErrors) { throw "install.ps1 does not parse: $($parseErrors -join '; ')" }
     $functions = 'Get-Prop', 'Get-OneDriveRoot', 'Find-DataSource', 'Find-PartialDataFolder', 'Get-DataSourceMissingMessage',
         'New-InstallError', 'New-StepError', 'Format-InstallFailure', 'Format-SummaryText', 'New-RandomKey', 'Get-LocalOnlyNotice',
-        'Get-GitHubHeader', 'Get-HttpStatus', 'Get-ReleaseTag', 'Get-PythonEnvHint'
+        'Get-GitHubHeader', 'Get-HttpStatus', 'Get-ReleaseTag', 'Get-PythonEnvHint', 'Get-Status', 'Format-LibraryCount',
+        'New-BiblicaIconFile', 'Write-UrlShortcut', 'Write-LnkShortcut', 'Install-BiblicaShortcut', 'Add-Summary'
     foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
         if ($functions -contains $f.Name) { . ([scriptblock]::Create($f.Extent.Text)) }
     }
     foreach ($a in $ast.EndBlock.Statements) {
         if ($a -is [System.Management.Automation.Language.AssignmentStatementAst] -and
             $a.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
-            @('StepNames', 'StepHints', 'Utf8', 'PythonBuildHint', 'PythonEnvReason', 'PythonEnvHints') -contains $a.Left.VariablePath.UserPath) {
+            @('StepNames', 'StepHints', 'Utf8', 'PythonBuildHint', 'PythonEnvReason', 'PythonEnvHints', 'ShortcutNames') -contains $a.Left.VariablePath.UserPath) {
             . ([scriptblock]::Create($a.Extent.Text))
         }
     }
@@ -274,6 +275,120 @@ Describe 'GitHub release lookup (rate limits)' {
         function Invoke-GitHubApi { throw $script:err }
         function Get-LatestTagFromRedirect { 'v9.8.7' }
         { Get-ReleaseTag 'o/r' 'latest' } | Should -Throw
+    }
+}
+
+Describe 'server readiness poll (P8.5l)' {
+    BeforeAll {
+        function Get-FreePort {
+            $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+            $l.Start(); $p = $l.LocalEndpoint.Port; $l.Stop()
+            return $p
+        }
+    }
+    It 'a server that does not answer yet: $null, and nothing in the transcript' {
+        $script:Port = Get-FreePort
+        $tr = Join-Path (New-TempDir) 'transcript.txt'
+        Start-Transcript -LiteralPath $tr -Force | Out-Null
+        try {
+            $a = Get-Status -TimeoutSec 1
+            $b = Get-Status -TimeoutSec 1
+        } finally { Stop-Transcript | Out-Null }
+        $a | Should -BeNullOrEmpty
+        $b | Should -BeNullOrEmpty
+        (Get-Content -Raw -LiteralPath $tr) | Should -Not -Match 'TerminatingError|Unable to connect|refused'
+    }
+    It 'reads /api/status when the server answers' {
+        $script:Port = Get-FreePort
+        # a raw TcpListener: HttpListener needs a URL reservation (administrator) on Windows
+        $job = Start-Job -ArgumentList $script:Port -ScriptBlock {
+            param($p)
+            $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $p)
+            $l.Start()
+            $c = $l.AcceptTcpClient()
+            $s = $c.GetStream()
+            $buf = New-Object byte[] 4096
+            $null = $s.Read($buf, 0, $buf.Length)
+            $body = [System.Text.Encoding]::UTF8.GetBytes('{"books": 544, "models_ready": true, "app_version": "0.1.9"}')
+            $head = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: application/json; charset=utf-8`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
+            $s.Write($head, 0, $head.Length); $s.Write($body, 0, $body.Length); $s.Flush()
+            $c.Close(); $l.Stop()
+        }
+        try {
+            $st = $null
+            foreach ($i in 1..120) { $st = Get-Status -TimeoutSec 2; if ($st) { break }; Start-Sleep -Milliseconds 250 }
+            $st | Should -Not -BeNullOrEmpty
+            $st.books | Should -Be 544
+            $st.models_ready | Should -BeTrue
+        } finally { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
+    }
+    It 'labels the book count as the sidebar shows it, with what it is made of' {
+        $st = [pscustomobject]@{ books = 544; books_pdf = 517; bible_text_files = 410; files = 954 }
+        $t = Format-LibraryCount $st
+        $t | Should -Match '^544 s\u00e1ch b\u00ecnh gi\u1ea3i'
+        $t | Should -Match '517 t\u1eeb PDF'
+        $t | Should -Match '410 t\u1ec7p b\u1ea3n v\u0103n Kinh Th\u00e1nh'
+        $t | Should -Match '954 t\u1ec7p th\u01b0 vi\u1ec7n'
+        Format-LibraryCount ([pscustomobject]@{ books = 544 }) | Should -Match '^544 s\u00e1ch b\u00ecnh gi\u1ea3i$'
+    }
+}
+
+Describe 'shortcuts and the tray icon (P8.5l)' {
+    It 'the Setup makes only the uninstall entry, in the same Start menu folder, and removes the folder' {
+        $iss = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'biblica.iss')
+        $iss | Should -Not -Match '(?m)^\[INI\]'
+        $iss | Should -Match ([regex]::Escape("Name: `"{userprograms}\Biblica\$($ShortcutNames.remove)`"; Filename: `"{uninstallexe}`""))
+        $iss | Should -Match ([regex]::Escape('Type: filesandordirs; Name: "{userprograms}\Biblica"'))
+    }
+    It 'install.ps1 starts the tray at the end and tells where the icon is' {
+        $src = Get-Content -Raw -Encoding UTF8 $script:Installer
+        $src | Should -Match "Start-ScheduledTask -TaskPath \`$TaskPath -TaskName 'Biblica Tray'"
+        $src | Should -Match 'try \{ Install-BiblicaShortcut \}'
+        $src | Should -Match 'm\u0169i t\u00ean \^'
+    }
+    It 'the Start menu entries run the tray commands the menu has' {
+        $tray = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot '..\tray\biblica-tray.ps1')
+        $tray | Should -Match "ValidateSet\('', 'import', 'update'\)"
+        $tray | Should -Match 'tray-welcome\.done'
+        $tray | Should -Match 'Select-TrayIconToPromote'
+    }
+    It 'writes the shortcuts with the app icon (Windows only)' -Skip:($env:OS -ne 'Windows_NT') {
+        $script:InstallRoot = New-TempDir
+        $script:Port = 8770
+        $script:Summary = New-Object System.Collections.Generic.List[string]
+        $sm = Join-Path (New-TempDir) 'Biblica'
+        $desk = New-TempDir
+        Install-BiblicaShortcut -StartMenu $sm -Desktop $desk
+        $ico = Join-Path $script:InstallRoot 'biblica.ico'
+        $b = [System.IO.File]::ReadAllBytes($ico)
+        @($b[0], $b[1], $b[2], $b[3], $b[4]) | Should -Be @(0, 0, 1, 0, 5)
+        $names = @(Get-ChildItem -LiteralPath $sm | ForEach-Object Name | Sort-Object)
+        $want = @("$($ShortcutNames.open).url") + @('claude', 'import', 'update', 'logs', 'remove' | ForEach-Object { "$($ShortcutNames[$_]).lnk" })
+        $names | Should -Be @($want | Sort-Object)
+        foreach ($u in @((Join-Path $sm 'Biblica.url'), (Join-Path $desk 'Biblica.url'))) {
+            $t = Get-Content -Raw -LiteralPath $u
+            $t | Should -Match 'URL=http://127\.0\.0\.1:8770/'
+            $t | Should -Match ([regex]::Escape("IconFile=$ico"))
+        }
+        $sh = New-Object -ComObject WScript.Shell
+        function Read-Lnk([string]$Name) {
+            # WScript.Shell reads only ANSI paths too: a copy under an ASCII name
+            $t = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N') + '.lnk')
+            Copy-Item -LiteralPath (Join-Path $sm "$Name.lnk") -Destination $t
+            $l = $sh.CreateShortcut($t)
+            $o = [pscustomobject]@{ TargetPath = $l.TargetPath; Arguments = $l.Arguments; IconLocation = $l.IconLocation }
+            Remove-Item -LiteralPath $t
+            return $o
+        }
+        $imp = Read-Lnk $ShortcutNames.import
+        $imp.TargetPath | Should -Match 'powershell\.exe$'
+        $imp.Arguments | Should -Match 'biblica-tray\.ps1" -Port 8770 -Action import'
+        $imp.IconLocation | Should -Be "$ico,0"
+        (Read-Lnk $ShortcutNames.update).Arguments | Should -Match '-Action update'
+        (Read-Lnk $ShortcutNames.logs).TargetPath | Should -Match 'explorer\.exe$'
+        (Read-Lnk $ShortcutNames.remove).Arguments | Should -Match 'uninstall\.ps1'
+        Install-BiblicaShortcut -StartMenu $sm -Desktop $desk                    # a rerun repairs, no error
+        @(Get-ChildItem -LiteralPath $sm).Count | Should -Be 6
     }
 }
 

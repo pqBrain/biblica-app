@@ -27,6 +27,24 @@ import { DOCK, MQ, UI, applyLayout, dragWidth, followViewport, phoneNav, saveUi,
 import { route } from './router.js';
 import { initPlaces } from './state.js';
 
+/* P8.3o: a stylesheet that failed to load (a connection reset while the server was busy: the
+   tab bar of touch.css then showed on a desktop) is fetched again, up to three times. Module
+   scripts run after the page's stylesheets have loaded or failed, so an empty sheet here failed. */
+/** @param {HTMLLinkElement} l @param {number} n */
+function refetchStyle(l, n) {
+  const href = (l.getAttribute('href') || '').replace(/[?&]retry=\d+$/, '');
+  const fresh = /** @type {HTMLLinkElement} */ (l.cloneNode());
+  fresh.href = href + (href.includes('?') ? '&' : '?') + 'retry=' + n;
+  fresh.addEventListener('load', () => l.remove(), { once: true });
+  fresh.addEventListener('error', () => { fresh.remove(); if (n < 3) setTimeout(() => refetchStyle(l, n + 1), 400 * n); }, { once: true });
+  l.after(fresh);
+}
+for (const l of /** @type {NodeListOf<HTMLLinkElement>} */ (document.querySelectorAll('link[rel="stylesheet"]'))) {
+  if (/^https?:/.test(l.getAttribute('href') || '')) continue;     // the web fonts: not ours
+  let failed = false;
+  try { failed = !l.sheet || l.sheet.cssRules.length === 0; } catch { failed = true; }   // Chromium: a same-origin sheet that failed throws
+  if (failed) refetchStyle(l, 1);
+}
 applyChrome();
 $('#side-status').textContent = tr('Connecting…');
 initPlaces();

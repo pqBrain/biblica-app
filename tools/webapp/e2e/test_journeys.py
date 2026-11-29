@@ -569,7 +569,7 @@ def test_admin_page_on_localhost(open_page, server):
     page.goto(p.base + "/admin")
     expect(page.locator("h1")).to_contain_text("Admin")
     expect(page.locator("#who")).to_have_text("local")
-    expect(page.locator("#order li")).to_have_count(4)
+    expect(page.locator("#order li")).to_have_count(5)          # P8.3p: + openai, gemini, openai_compat
     key = "sk-ant-api03-" + "e2eTEST" * 8 + "wxyz"
     row = page.locator("[data-kp=anthropic]")
     row.locator("input.key").fill(key)
@@ -591,3 +591,47 @@ def test_admin_page_on_localhost(open_page, server):
     page.locator("[data-kp=anthropic] [data-kdel]").click()
     expect(page.locator("[data-kp=anthropic] code")).to_have_count(0)
     expect(page.locator("[data-kp=anthropic]")).to_contain_text(re.compile("chưa có khóa|no key"))
+
+
+# ---------------------------------------------------------------- P8.3p: Settings > AI, setup help
+
+def _post(base, path, body):
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as r:
+        return json.load(r)
+
+
+def test_settings_ai_key_test_and_answer(open_page, server):
+    """Settings > AI: a refused key shows the reason, a good key is shown masked and never sent
+    back, Test passes, /login gets the setup help, and the next question is answered by OpenAI
+    (the fake vendor of conftest; no external call)."""
+    need_fake(server)
+    p = open_page()
+    page = p.go("#/settings?s=ai")
+    box = page.locator("#st-ai")
+    expect(box.locator(".ai-card[data-p=openai]")).to_be_visible(timeout=15000)
+    expect(box.locator("#ai-order li")).to_have_count(5)
+    bad, good = "sk-proj-" + "e2eBAD" * 6 + "nope", "sk-proj-" + "e2eOK" * 7 + "good"
+    try:
+        page.fill("#ai-key-openai", bad)
+        page.click("[data-savekey=openai]")
+        expect(page.locator("#ai-out-openai")).to_contain_text(re.compile("refused|từ chối"), timeout=15000)
+        page.fill("#ai-key-openai", good)
+        page.press("#ai-key-openai", "Enter")
+        expect(page.locator("#ai-out-openai")).to_contain_text(re.compile("Works|Dùng được"), timeout=15000)
+        expect(page.locator(".ai-card[data-p=openai]")).to_contain_text("sk-proj…good")
+        expect(page.locator("#ai-key-openai")).to_have_value("")
+        assert good not in page.content() and bad not in page.content()
+        expect(page.locator("#ai-active")).to_contain_text("OpenAI")
+        p.shot("settings-ai")
+        page.goto(p.base + "/#/ask")
+        ready(page, p)
+        ask(page, "/login")
+        err = page.locator(".msg.asst .msg-err").last
+        expect(err).to_contain_text(re.compile("Settings > AI|Cài đặt > AI"))
+        expect(err.locator("a.msg-setup")).to_have_attribute("href", "#/settings?s=ai")
+        ask(page, "Who wrote about the messianic secret?")
+        expect(page.locator(".msg.asst .md").last).to_contain_text("Risposta di prova", timeout=30000)
+    finally:
+        _post(p.base, "/api/admin/key/delete", {"provider": "openai"})   # later tests use the fake CLI

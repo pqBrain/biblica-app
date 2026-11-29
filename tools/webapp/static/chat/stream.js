@@ -12,6 +12,13 @@ import { S, persist } from './store.js';
 import { t } from './strings.js';
 import { $, toast } from '../dom.js';
 import { UILANG } from '../i18n.js';
+import { STATE } from '../state.js';
+
+/* P8.3p: "/login", "/help"…: a command of the Claude CLI, not a question. Answered here with the
+   setup help; never sent to the model (the server refuses it too, code "command"). */
+export const SLASH = /^\/[A-Za-z][\w-]*(\s.*)?$/s;
+const VENDOR = { anthropic: 'Anthropic', openai: 'OpenAI', gemini: 'Gemini', openai_compat: 'OpenAI-compatible', claude_cli: 'Claude' };
+const setupError = code => (code === 'no_provider' && STATE.status && STATE.status.public) ? t('noProviderPublic') : t(code === 'command' ? 'command' : 'noProvider');
 
 /* the asset version the server wrote into the imports (logged with each turn) */
 const UI_VERSION = (() => { try { return new URL(import.meta.url).searchParams.get('v') || ''; } catch { return ''; } })();
@@ -26,6 +33,11 @@ export async function send(text) {
   text = String(text || '').trim();
   if (!text) return;
   const ta = $('#chat-input'); if (ta) { ta.value = ''; ta.style.height = ''; }
+  if (SLASH.test(text) && text.length < 40) {
+    S.messages.push({ role: 'user', text }, { role: 'asst', text: '', error: setupError('command'), setup: true });
+    renderList(); persist();
+    return;
+  }
   if (S.busy) {             // queue it behind the running answer (not an error any more)
     S.messages.push({ role: 'user', text, queued: true });
     renderList(); persist(); toast(t('queuedToast'));
@@ -142,7 +154,11 @@ export function onEvent(a, ev, d) {
     a.done = true; a.model = d.model || a.model; a.seconds = d.seconds; a.ttft = d.ttft_s ?? a.ttft;
     a.saved = !!d.saved; a.provider = d.provider; if (d.turn) a.turn = d.turn;
   } else if (ev === 'error') {
-    a.error = d.code === 'stopped' ? t('stopped') : d.code === 'timeout' ? t('timeout') : d.code === 'quota' ? t('quota') : d.code === 'rate' ? t('rate') : `${t('failed')}: ${d.message}`;
+    a.error = d.code === 'stopped' ? t('stopped') : d.code === 'timeout' ? t('timeout') : d.code === 'quota' ? t('quota') : d.code === 'rate' ? t('rate')
+      : d.code === 'no_provider' || d.code === 'command' ? setupError(d.code)
+      : (d.code === 'auth' || d.code === 'no_credit') && !(STATE.status && STATE.status.public) ? t(d.code === 'auth' ? 'keyRefused' : 'noCredit').replace('{p}', VENDOR[d.provider] || d.provider || 'AI')
+      : `${t('failed')}: ${d.message}`;
+    a.setup = ['no_provider', 'command', 'auth', 'no_credit'].includes(d.code) && !(STATE.status && STATE.status.public);
   }
   renderMsg(a);
 }

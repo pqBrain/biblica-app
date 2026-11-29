@@ -394,7 +394,12 @@ def test_server_lists_tools_and_prompt(lib):
 
 # ---------------------------------------------------------------- real library (smoke)
 
-real = pytest.mark.skipif(not (REAL_LIB / "INDEX.md").exists(), reason="library/ not present")
+_real_skip = pytest.mark.skipif(not (REAL_LIB / "INDEX.md").exists(), reason="library/ not present")
+
+
+def real(f):
+    """Needs the real library: marked `data` (P8.5n: run by the Mac gate, not on GitHub)."""
+    return pytest.mark.data(_real_skip(f))
 
 
 @pytest.fixture

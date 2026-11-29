@@ -288,7 +288,10 @@ def test_turn_timeout_and_stop(tmp_path, fake_cli, monkeypatch):
     evs = []
     t0 = time.time()
     svc.turn("q", None, None, evs.append)
-    assert time.time() - t0 < 4 and evs[-1]["code"] == "timeout"
+    # a heartbeat ping may follow the error: the turn writes its log before it is done, and on a
+    # busy runner that takes longer than HEARTBEAT_S (public CI windows-latest under xdist, P8.5m)
+    real = lambda: [e for e in evs if e["event"] != "ping"]
+    assert time.time() - t0 < 4 and real()[-1]["code"] == "timeout", evs
     # stop a running turn
     monkeypatch.setattr(C, "TURN_TIMEOUT_S", 30)
     evs = []
@@ -299,7 +302,7 @@ def test_turn_timeout_and_stop(tmp_path, fake_cli, monkeypatch):
     time.sleep(0.4)
     assert svc.stop(evs[0]["turn"])
     th.join(5)
-    assert not th.is_alive() and evs[-1]["code"] == "stopped"
+    assert not th.is_alive() and real()[-1]["code"] == "stopped", evs
 
 
 # ---------------------------------------------------------------- HTTP: SSE endpoint, internal tool

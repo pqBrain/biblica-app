@@ -166,6 +166,7 @@ class StreamParser:
         self.denied: list[str] = []
         self._tool_names: dict[str, str] = {}
         self._tool_t0: dict[str, float] = {}
+        self.synthetic = False
 
     def feed(self, line: str) -> list[dict]:
         line = line.strip()
@@ -199,6 +200,11 @@ class StreamParser:
                                 "tool": cb.get("name", "").split("__")[-1]})
         elif t == "assistant":
             msg = e.get("message") or {}
+            if msg.get("model") == "<synthetic>" or e.get("error"):
+                # the CLI's own notice ("Not logged in · Please run /login"), not the model's
+                # answer: never shown as answer text; the result line carries it (P8.3p)
+                self.synthetic = True
+                return out
             self.model = msg.get("model") or self.model
             for c in msg.get("content") or []:
                 if c.get("type") == "tool_use":
@@ -265,7 +271,24 @@ class ClaudeCli(Provider):
 
     def available(self, cfg: dict) -> tuple[bool, str]:
         exe = self.claude or OSC.find_exe("claude", "BIBLICA_CHAT_CLAUDE")
-        return (True, "") if exe else (False, "the claude CLI is not installed")
+        if not exe:
+            return False, "the claude CLI is not installed"
+        if self.logged_in_cached() is False:
+            return False, NOT_LOGGED_IN
+        return True, ""
+
+    def logged_in_cached(self) -> bool | None:
+        """The last known login state (from /api/status or a failed turn), never waiting and
+        never probing while it is unknown or logged in: only a stale "not logged in" is
+        re-checked in the background, so a login done since is picked up within a minute."""
+        with self.lock:
+            cur, busy = self._auth, self._auth_busy
+            stale = cur is not None and cur[1] is False and time.time() - cur[0] > self.AUTH_TTL_S
+            if stale and not busy:
+                self._auth_busy = True
+        if stale and not busy:
+            threading.Thread(target=self._refresh_auth, daemon=True, name="claude-auth-status").start()
+        return cur[1] if cur else None
 
     # -- login state (`claude auth status`: exit 0 logged in, 1 not), for /api/status --
 
@@ -386,6 +409,10 @@ class ClaudeCli(Provider):
             if resume and not sp.session_id and "No conversation found" in msg:
                 msg = "the conversation could not be resumed; start a new one"
             error = "cli_error"
+            if not sp.text and LOGIN_RX.search(str(msg)):
+                error, msg = "auth", NOT_LOGGED_IN
+                with self.lock:
+                    self._auth = (time.time(), False)     # skip the CLI until it is logged in
         u = sp.usage()
         usage = {"input": u.get("input_tokens", 0), "output": u.get("output_tokens", 0),
                  "cache_read": u.get("cache_read_input_tokens", 0),
@@ -400,6 +427,10 @@ class ClaudeCli(Provider):
     def test(self, cfg: dict) -> dict:
         ok, why = self.available(cfg)
         return {"ok": ok, "error": why or None, "note": "subscription: tested by a chat turn"}
+
+
+NOT_LOGGED_IN = "the claude CLI is not logged in"
+LOGIN_RX = re.compile(r"not logged in|please run /login|invalid api key|/login", re.I)
 
 
 def earlier_text(pairs: list) -> str:

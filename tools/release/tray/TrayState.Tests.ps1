@@ -71,3 +71,19 @@ Describe 'Get-ChatNote' {
         Get-ChatNote $null | Should -Match 'chưa có Claude CLI'
     }
 }
+
+Describe 'Select-TrayIconToPromote' {
+    It 'picks the Biblica powershell icon that Windows has not been told about yet' {
+        $e = @(
+            (S @{ PSPath = 'a'; ExecutablePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; InitialTooltip = 'Biblica' }),
+            (S @{ PSPath = 'b'; ExecutablePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; InitialTooltip = 'Other tool' }),
+            (S @{ PSPath = 'c'; ExecutablePath = 'C:\Program Files\App\app.exe'; InitialTooltip = 'Biblica' }),
+            (S @{ PSPath = 'd'; ExecutablePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; InitialTooltip = 'Biblica: running'; IsPromoted = 0 })
+        )
+        @(Select-TrayIconToPromote $e | ForEach-Object PSPath) | Should -Be @('a')
+    }
+    It 'returns nothing for no entries' {
+        @(Select-TrayIconToPromote @()).Count | Should -Be 0
+        @(Select-TrayIconToPromote $null).Count | Should -Be 0
+    }
+}

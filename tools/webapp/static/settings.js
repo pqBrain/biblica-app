@@ -4,8 +4,9 @@ import { $, esc, toast, view } from './dom.js';
 import { tr } from './i18n.js';
 import { STATE } from './state.js';
 import { mb } from './text.js';
+import { drawAi } from './settings_ai.js';
 
-export async function Settings() {
+export async function Settings(params = {}) {
   view.innerHTML = `<div class="card empty"><span class="spinner"></span>${tr('Loading settings…')}</div>`;
   if (STATE.status && STATE.status.public) { view.innerHTML = `<div class="card empty">${tr('Settings are available only on the Mac that runs Biblica.')}</div>`; return; }
   let s;
@@ -13,6 +14,7 @@ export async function Settings() {
   const c = s.cache;
   view.innerHTML = `
   <h1 class="page-h">${tr('Settings')}</h1>
+  <section class="card settings" id="st-ai"><h2>AI</h2><div class="small mute"><span class="spinner"></span>${tr('Loading…')}</div></section>
   <section class="card settings">
     <h2>${tr('PDF source')}</h2>
     <p class="small">${tr("The Reader shows the original PDF page. It reads the PDF from the local book folders when they are on this Mac{found}{off}, otherwise from <b>one shared OneDrive or SharePoint folder</b>. Paste the folder's link, shared as <i>Anyone with the link can view</i>. A book is fetched only when you open it.", { found: s.local_folders.length ? ` (${tr('found:')} ${s.local_folders.map(esc).join(', ')})` : ` (${tr('none found')})`, off: s.local_disabled ? `, <b>${tr('switched off by BIBLICA_NO_LOCAL_PDFS')}</b>` : '' })}</p>
@@ -37,6 +39,7 @@ export async function Settings() {
   </section>
   <section class="card settings" id="st-update"><h2>${tr('Updates')}</h2><div class="small mute"><span class="spinner"></span>${tr('Loading…')}</div></section>`;
   drawUpdates();
+  drawAi(params.s === 'ai');                 // P8.3p: #/settings?s=ai opens on this section
   const out = $('#st-out');
   const busy = (b, msg) => { for (const id of ['st-test', 'st-save']) $('#' + id).disabled = b; if (msg) out.innerHTML = msg; };
   $('#st-test').onclick = async () => {

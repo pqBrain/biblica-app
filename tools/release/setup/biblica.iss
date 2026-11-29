@@ -47,8 +47,8 @@ vi.ButtonCancel=Huỷ
 vi.ButtonInstall=&Cài đặt
 vi.ButtonFinish=&Xong
 vi.FinishedHeadingLabel=Đã cài xong Biblica
-vi.FinishedLabelNoIcons=Biblica đang chạy. Biểu tượng chữ B ở cạnh đồng hồ; bấm đúp để mở.
-vi.FinishedLabel=Biblica đang chạy. Biểu tượng chữ B ở cạnh đồng hồ; bấm đúp để mở.
+vi.FinishedLabelNoIcons=Biblica đang chạy. Mở Biblica từ biểu tượng Biblica trên Desktop, từ Start > Biblica, hoặc bấm đúp biểu tượng chữ B cạnh đồng hồ (nếu không thấy, bấm mũi tên ^ cạnh đồng hồ).
+vi.FinishedLabel=Biblica đang chạy. Mở Biblica từ biểu tượng Biblica trên Desktop, từ Start > Biblica, hoặc bấm đúp biểu tượng chữ B cạnh đồng hồ (nếu không thấy, bấm mũi tên ^ cạnh đồng hồ).
 vi.ReadyLabel1=Sẵn sàng cài đặt Biblica.
 vi.ReadyLabel2a=Bấm "Cài đặt" để bắt đầu.
 vi.ReadyLabel2b=Bấm "Cài đặt" để bắt đầu.
@@ -81,13 +81,16 @@ vi.ClaudeLogin=Đăng nhập Claude cho trợ lý "Hỏi Biblica" ngay bây gi�
 Source: "..\install.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\uninstall.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
-[INI]
-Filename: "{userdesktop}\Biblica.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://127.0.0.1:8770/"; Flags: uninsdeletesection
-Filename: "{userprograms}\Biblica.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://127.0.0.1:8770/"; Flags: uninsdeletesection
+; P8.5l: install.ps1 writes the shortcuts with the app icon (Desktop "Biblica", Start menu >
+; Biblica: Biblica, Đăng nhập Claude, Nhập cấu hình từ máy Mac, Kiểm tra cập nhật, Mở thư mục
+; nhật ký); only "Gỡ cài đặt" is the Setup's own, so it runs this uninstaller.
+[Icons]
+Name: "{userprograms}\Biblica\Gỡ cài đặt"; Filename: "{uninstallexe}"; Comment: "Gỡ Biblica"
 
 [UninstallDelete]
 Type: files; Name: "{userdesktop}\Biblica.url"
 Type: files; Name: "{userprograms}\Biblica.url"
+Type: filesandordirs; Name: "{userprograms}\Biblica"
 
 [Code]
 var

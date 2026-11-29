@@ -1,0 +1,181 @@
+/* ---------- Settings > AI (P8.3p) ----------
+   The AI providers of the Ask chat on this machine: an API key per vendor (write-only: the
+   server answers with a mask such as sk-ant-…a1b2, never the key), the model, a Test button,
+   and the order in which they answer. Talks to /api/admin/* (403 outside this computer unless
+   Cloudflare Access lets the admin in). Labels in Vietnamese and English, kept in this module. */
+import { $, esc, toast } from './dom.js';
+import { UILANG } from './i18n.js';
+
+const L = {
+  en: {
+    h: 'AI for the Ask chat', intro: 'The Ask chat needs one AI provider: paste an API key from Anthropic (Claude), OpenAI or Google (Gemini), or sign in to Claude. The first ready provider of the order answers; if it fails before writing, the next one does.',
+    local: 'AI settings can be changed only on the computer that runs Biblica (open http://127.0.0.1:8770/#/settings there).',
+    active: 'Answering now: {p}', none: 'No AI is ready: paste a key below, or sign in to Claude (right-click the B icon > Sign in to Claude again).',
+    ready: 'ready', notReady: 'not ready', key: 'API key', saved: 'Saved: {m}', noKey: 'no key', paste: 'Paste the API key', pasteOpt: 'API key (optional)',
+    save: 'Save', test: 'Test', del: 'Delete key', model: 'Model', effort: 'Thinking', low: 'low (faster)', medium: 'medium', high: 'high (slower)',
+    baseUrl: 'Base URL', modelId: 'Model id', getKey: 'Get a key', order: 'Order', up: 'Move up', down: 'Move down', use: 'Use',
+    saveOrder: 'Save order', keySaved: 'Key saved. It is never shown again.', keyDeleted: 'Key deleted', cfgSaved: 'Saved', testing: 'Testing…',
+    ok: 'Works: {s} s, model {m}', fail: 'Does not work: {e}', confirmDel: 'Delete the {p} key?', storage: 'Keys are kept on this computer only ({ks}); never in logs, chat history, data updates or GitHub.',
+    cli: 'Uses your Claude subscription through the Claude app. To sign in: right-click the B icon next to the clock > Sign in to Claude again.',
+    compat: 'Any OpenAI-compatible server: OpenRouter (https://openrouter.ai/api/v1), LM Studio (http://127.0.0.1:1234/v1), Ollama (http://127.0.0.1:11434/v1). Costs are not counted for it.',
+    paid: 'Billed by the provider per question (a typical answer costs a few US cents).', free: 'Gemini has a free tier (Google may use free-tier data to improve its models).',
+    E: {
+      auth: 'the API key was refused: check it, or create a new one', no_credit: 'the account has no credit or reached its quota',
+      rate_limited: 'too many requests right now: try again in a minute', connection: 'cannot reach the provider: check the Internet connection',
+      bad_request: 'the request was refused: check the model name', overloaded: 'the provider is overloaded: try again later', server: 'the provider had an error: try again later',
+      no_key: 'no key saved yet', unavailable: 'not set up yet (base URL and model)', no_provider: 'no provider',
+    },
+    why: { 'no API key': 'no key', 'the claude CLI is not logged in': 'Claude is not signed in', 'the claude CLI is not installed': 'the Claude app is not installed', cap: 'daily spend cap reached', 'no base URL': 'no base URL', 'no model': 'no model' },
+  },
+  vi: {
+    h: 'AI cho ô Hỏi', intro: 'Ô Hỏi cần một nhà cung cấp AI: dán API key của Anthropic (Claude), OpenAI hoặc Google (Gemini), hoặc đăng nhập Claude. Nhà cung cấp sẵn sàng đầu tiên theo thứ tự sẽ trả lời; nếu lỗi trước khi viết, nhà cung cấp kế tiếp trả lời.',
+    local: 'Chỉ thay đổi cài đặt AI được trên máy đang chạy Biblica (mở http://127.0.0.1:8770/#/settings trên máy đó).',
+    active: 'Đang trả lời: {p}', none: 'Chưa có AI để trả lời: dán API key bên dưới, hoặc đăng nhập Claude (chuột phải biểu tượng B > Đăng nhập lại Claude).',
+    ready: 'sẵn sàng', notReady: 'chưa sẵn sàng', key: 'API key', saved: 'Đã lưu: {m}', noKey: 'chưa có khóa', paste: 'Dán API key', pasteOpt: 'API key (không bắt buộc)',
+    save: 'Lưu', test: 'Kiểm tra', del: 'Xóa khóa', model: 'Mô hình', effort: 'Mức suy nghĩ', low: 'thấp (nhanh hơn)', medium: 'vừa', high: 'cao (chậm hơn)',
+    baseUrl: 'Địa chỉ gốc (base URL)', modelId: 'Mã mô hình', getKey: 'Lấy khóa', order: 'Thứ tự', up: 'Lên', down: 'Xuống', use: 'Dùng',
+    saveOrder: 'Lưu thứ tự', keySaved: 'Đã lưu khóa. Khóa sẽ không bao giờ hiện lại.', keyDeleted: 'Đã xóa khóa', cfgSaved: 'Đã lưu', testing: 'Đang kiểm tra…',
+    ok: 'Dùng được: {s} giây, mô hình {m}', fail: 'Không dùng được: {e}', confirmDel: 'Xóa khóa {p}?', storage: 'Khóa chỉ được lưu trên máy này ({ks}); không bao giờ nằm trong nhật ký, lịch sử trò chuyện, bản cập nhật dữ liệu hay GitHub.',
+    cli: 'Dùng gói Claude của bạn qua ứng dụng Claude. Để đăng nhập: chuột phải biểu tượng B cạnh đồng hồ > Đăng nhập lại Claude.',
+    compat: 'Mọi máy chủ tương thích OpenAI: OpenRouter (https://openrouter.ai/api/v1), LM Studio (http://127.0.0.1:1234/v1), Ollama (http://127.0.0.1:11434/v1). Chi phí của nó không được tính.',
+    paid: 'Nhà cung cấp tính tiền theo từng câu hỏi (một câu trả lời thường tốn vài xu Mỹ).', free: 'Gemini có gói miễn phí (Google có thể dùng dữ liệu của gói miễn phí để cải thiện mô hình).',
+    E: {
+      auth: 'khóa API bị từ chối: kiểm tra lại, hoặc tạo khóa mới', no_credit: 'tài khoản hết tín dụng hoặc hết hạn mức',
+      rate_limited: 'quá nhiều yêu cầu lúc này: thử lại sau một phút', connection: 'không kết nối được tới nhà cung cấp: kiểm tra Internet',
+      bad_request: 'yêu cầu bị từ chối: kiểm tra tên mô hình', overloaded: 'nhà cung cấp đang quá tải: thử lại sau', server: 'nhà cung cấp gặp lỗi: thử lại sau',
+      no_key: 'chưa lưu khóa', unavailable: 'chưa cấu hình (địa chỉ gốc và mô hình)', no_provider: 'không có nhà cung cấp',
+    },
+    why: { 'no API key': 'chưa có khóa', 'the claude CLI is not logged in': 'Claude chưa đăng nhập', 'the claude CLI is not installed': 'chưa cài ứng dụng Claude', cap: 'đã hết hạn mức chi tiêu hôm nay', 'no base URL': 'chưa có địa chỉ gốc', 'no model': 'chưa có mô hình' },
+  },
+};
+const t = (k, o = {}) => String((L[UILANG] || L.en)[k] ?? L.en[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => o[x] ?? '');
+const msgOf = code => ((L[UILANG] || L.en).E[code]) || null;
+const whyOf = w => ((L[UILANG] || L.en).why[w]) || w;
+
+export const NAMES = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI (GPT)', gemini: 'Google Gemini', claude_cli: UILANG === 'vi' ? 'Claude (đăng nhập)' : 'Claude (sign-in)', openai_compat: UILANG === 'vi' ? 'Máy chủ tương thích OpenAI' : 'OpenAI-compatible server' };
+const KEY_URL = { anthropic: 'https://console.anthropic.com/settings/keys', openai: 'https://platform.openai.com/api-keys', gemini: 'https://aistudio.google.com/apikey' };
+const KEYED = ['anthropic', 'openai', 'gemini', 'openai_compat'];
+
+async function call(path, body) {
+  const r = await fetch(path, body === undefined ? { cache: 'no-store', headers: { Accept: 'application/json' } }
+    : { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: `${r.status} ${r.statusText}` }));
+  if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { status: r.status });
+  return j;
+}
+
+/** The test result line for a provider: {ok, latency_s, model} or {ok:false, code, error}. */
+export function testLine(res) {
+  if (res.ok) return `<span class="ok">✓ ${esc(t('ok', { s: res.latency_s ?? '?', m: res.model || '' }))}</span>`;
+  return `<span class="err">✗ ${esc(t('fail', { e: msgOf(res.code) || res.error || '?' }))}</span>`;
+}
+
+/* the section's own few rules (kept here, not in app.css, so layout work there does not collide) */
+const CSS = `.ai-card { border-top: 1px solid var(--line); padding: 12px 0 4px; margin-top: 12px }
+.ai-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap }
+.ai-card input[type=text], .ai-card input[type=password] { width: min(460px, 100%) }
+.ai-card .label { display: block; margin: 10px 0 4px } .ai-card select { display: block }
+.ai-card input, .ai-card select { font-size: 16px } .ai-mv { min-width: 40px; min-height: 36px }
+.ai-card .ok, #ai-order .ok { color: var(--ok) } .ai-out { margin-top: 6px; min-height: 1.2em }
+.ai-order { padding-left: 22px; margin: 4px 0 8px } .ai-order li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 3px 0 }
+.ai-order li label { min-width: 210px }`;
+function css() {
+  if (document.getElementById('ai-css')) return;
+  const el = document.createElement('style'); el.id = 'ai-css'; el.textContent = CSS; document.head.append(el);
+}
+
+/** Draw the section into #st-ai. */
+export async function drawAi(scroll = false) {
+  const box = $('#st-ai'); if (!box) return;
+  css();
+  let s;
+  try { s = await call('/api/admin/state'); } catch (e) {
+    box.innerHTML = `<h2>${esc(t('h'))}</h2><p class="small">${esc(e.status === 403 ? t('local') : e.message)}</p>`;
+    return;
+  }
+  const st = Object.fromEntries((s.providers || []).map(p => [p.name, p]));
+  const first = (s.providers || []).find(p => p.ok);
+  const order = s.order || [];
+  const all = [...order, ...(s.all_providers || []).filter(n => !order.includes(n))];
+  const cfg = s.provider_cfg || {};
+  const models = s.provider_models || {};
+  const status = n => { const p = st[n]; if (!p) return `<span class="small mute">${esc(t('notReady'))}</span>`; return p.ok ? `<span class="small ok">● ${esc(t('ready'))}</span>` : `<span class="small mute">○ ${esc(t('notReady'))}${p.why ? ' · ' + esc(whyOf(p.why)) : ''}</span>`; };
+  const effortSel = n => `<label class="label" for="ai-effort-${n}">${esc(t('effort'))}</label><select id="ai-effort-${n}" data-effort="${n}">${['low', 'medium', 'high'].map(v => `<option value="${v}" ${(cfg[n] || {}).effort === v || (!(cfg[n] || {}).effort && v === 'medium') ? 'selected' : ''}>${esc(t(v))}</option>`).join('')}</select>`;
+  const card = n => {
+    if (n === 'claude_cli') return `<div class="ai-card" data-p="${n}"><div class="ai-head"><b>${esc(NAMES[n])}</b> ${status(n)}</div><p class="small mute">${esc(t('cli'))}</p></div>`;
+    const c = cfg[n] || {};
+    const mask = (s.keys || {})[n];
+    const keyRow = `<label class="label" for="ai-key-${n}">${esc(t('key'))}</label>
+      <div class="row"><input type="password" id="ai-key-${n}" data-key="${n}" autocomplete="off" spellcheck="false" placeholder="${esc(mask ? t('saved', { m: mask }) : (n === 'openai_compat' ? t('pasteOpt') : t('paste')))}">
+      <button class="btn primary" data-savekey="${n}">${esc(t('save'))}</button>${mask ? `<button class="btn" data-delkey="${n}">${esc(t('del'))}</button>` : ''}</div>
+      <div class="small mute">${mask ? esc(t('saved', { m: mask })) : esc(t('noKey'))}${KEY_URL[n] ? ` · <a href="${KEY_URL[n]}" target="_blank" rel="noopener noreferrer">${esc(t('getKey'))} ↗</a>` : ''}</div>`;
+    const list = models[n] || [];
+    const modelRow = n === 'openai_compat'
+      ? `<label class="label" for="ai-url-${n}">${esc(t('baseUrl'))}</label><input type="text" id="ai-url-${n}" data-url="${n}" spellcheck="false" value="${esc(c.base_url || '')}" placeholder="http://127.0.0.1:1234/v1">
+         <label class="label" for="ai-model-${n}">${esc(t('modelId'))}</label><input type="text" id="ai-model-${n}" data-model="${n}" spellcheck="false" value="${esc(c.model || '')}" placeholder="openai/gpt-oss-20b">`
+      : `<label class="label" for="ai-model-${n}">${esc(t('model'))}</label><input type="text" id="ai-model-${n}" data-model="${n}" list="ai-models-${n}" spellcheck="false" value="${esc(c.model || list[0] || '')}">
+         <datalist id="ai-models-${n}">${list.map(m => `<option value="${esc(m)}">`).join('')}</datalist>`;
+    const note = n === 'openai_compat' ? t('compat') : n === 'gemini' ? `${t('paid')} ${t('free')}` : t('paid');
+    return `<div class="ai-card" data-p="${n}"><div class="ai-head"><b>${esc(NAMES[n])}</b> ${status(n)}</div>
+      <p class="small mute">${esc(note)}</p>${keyRow}${modelRow}${n !== 'openai_compat' ? effortSel(n) : ''}
+      <div class="row"><button class="btn" data-savecfg="${n}">${esc(t('save'))} ${esc(t('model').toLowerCase())}</button><button class="btn" data-test="${n}">${esc(t('test'))}</button></div>
+      <div class="small ai-out" id="ai-out-${n}" role="status" aria-live="polite"></div></div>`;
+  };
+  box.innerHTML = `<h2>${esc(t('h'))}</h2>
+    <p class="small">${esc(t('intro'))}</p>
+    <div class="st-sum ${first ? 'ok' : 'warn'}" id="ai-active"><b>${first ? esc(t('active', { p: NAMES[first.name] || first.name })) : esc(t('none'))}</b></div>
+    <h3 class="label">${esc(t('order'))}</h3>
+    <ol class="ai-order" id="ai-order">${all.map(n => `<li data-n="${n}"><label><input type="checkbox" data-use="${n}" ${order.includes(n) ? 'checked' : ''}> ${esc(NAMES[n] || n)}</label> ${status(n)}
+      <button class="btn ai-mv" data-mv="-1" aria-label="${esc(t('up'))}" title="${esc(t('up'))}">↑</button><button class="btn ai-mv" data-mv="1" aria-label="${esc(t('down'))}" title="${esc(t('down'))}">↓</button></li>`).join('')}</ol>
+    <div class="row"><button class="btn" id="ai-saveorder">${esc(t('saveOrder'))}</button></div>
+    ${all.map(card).join('')}
+    <p class="small mute">${esc(t('storage', { ks: s.keystore || '' }))}</p>`;
+  wire(box);
+  if (scroll) box.scrollIntoView({ block: 'start' });
+}
+
+function wire(box) {
+  const out = n => $('#ai-out-' + n);
+  box.onclick = async ev => {
+    const b = /** @type {HTMLElement} */ (ev.target).closest('button'); if (!b) return;
+    const d = b.dataset;
+    try {
+      if (d.mv) {
+        const li = b.closest('li'); const sib = d.mv === '-1' ? li.previousElementSibling : li.nextElementSibling;
+        if (sib) { if (d.mv === '-1') sib.before(li); else sib.after(li); }
+        b.focus();
+      } else if (b.id === 'ai-saveorder') {
+        const o = [...box.querySelectorAll('#ai-order li')].filter(li => /** @type {HTMLInputElement} */ (li.querySelector('[data-use]')).checked).map(li => /** @type {HTMLElement} */ (li).dataset.n);
+        if (!o.length) return;
+        await call('/api/admin/config', { order: o }); toast(t('cfgSaved')); drawAi();
+      } else if (d.savekey) {
+        const n = d.savekey; const inp = /** @type {HTMLInputElement} */ ($('#ai-key-' + n)); const v = inp.value.trim(); if (!v) { inp.focus(); return; }
+        b.disabled = true;
+        try { await call('/api/admin/key', { provider: n, key: v }); } finally { inp.value = ''; b.disabled = false; }
+        toast(t('keySaved')); await drawAi(); runTest(n);
+      } else if (d.delkey) {
+        if (!confirm(t('confirmDel', { p: NAMES[d.delkey] }))) return;
+        await call('/api/admin/key/delete', { provider: d.delkey }); toast(t('keyDeleted')); drawAi();
+      } else if (d.savecfg) {
+        const n = d.savecfg; const pc = /** @type {Record<string, string>} */ ({ provider: n });
+        const m = /** @type {HTMLInputElement} */ ($('#ai-model-' + n)); if (m) pc.model = m.value.trim();
+        const e = /** @type {HTMLSelectElement} */ (document.getElementById("ai-effort-" + n)); if (e) pc.effort = e.value;
+        const u = /** @type {HTMLInputElement} */ ($('#ai-url-' + n)); if (u) pc.base_url = u.value.trim();
+        await call('/api/admin/config', { provider_cfg: pc }); toast(t('cfgSaved')); drawAi();
+      } else if (d.test) runTest(d.test);
+    } catch (e) { const n = d.savekey || d.delkey || d.savecfg || d.test; if (n && out(n)) out(n).innerHTML = `<span class="err">${esc(e.message)}</span>`; else toast(e.message); }
+  };
+  box.onkeydown = ev => {
+    const el = /** @type {HTMLInputElement} */ (ev.target);
+    if (ev.key === 'Enter' && el.dataset.key) { ev.preventDefault(); /** @type {HTMLElement} */ (box.querySelector(`[data-savekey="${el.dataset.key}"]`)).click(); }
+  };
+}
+
+async function runTest(n) {
+  const o = $('#ai-out-' + n); if (!o) return;
+  o.innerHTML = `<span class="spinner"></span>${esc(t('testing'))}`;
+  try { o.innerHTML = testLine(await call('/api/admin/test', { provider: n })); }
+  catch (e) { o.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+export { KEYED };

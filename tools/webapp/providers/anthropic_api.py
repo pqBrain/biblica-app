@@ -83,9 +83,8 @@ class AnthropicApi(Provider):
 
     def available(self, cfg: dict) -> tuple[bool, str]:
         if self.client_factory is None:
-            try:
-                import anthropic  # noqa: F401
-            except ImportError:
+            import importlib.util          # find, not import: the SDK takes seconds to import cold
+            if importlib.util.find_spec("anthropic") is None:
                 return False, "the anthropic package is not installed"
         if not keystore.get("anthropic"):
             return False, "no API key"

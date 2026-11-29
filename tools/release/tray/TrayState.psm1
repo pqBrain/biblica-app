@@ -77,4 +77,19 @@ function Get-ChatNote {
     return 'CHƯA đăng nhập Claude (chuột phải > Đăng nhập lại Claude)'
 }
 
-Export-ModuleMember -Function Get-TrayState, Get-TrayTooltip, Get-TrayBalloon, Get-ChatNote
+function Select-TrayIconToPromote {
+    # P8.5l: Windows 11 keeps one entry per notification icon under
+    # HKCU\Control Panel\NotifyIconSettings\<id> (ExecutablePath, InitialTooltip, IsPromoted)
+    # and hides new icons under the ^ arrow. Ours is the powershell.exe icon whose first tooltip
+    # is "Biblica"; it is promoted (shown next to the clock) only when IsPromoted is not set
+    # yet, so a user who hid it again keeps that choice.
+    param([object[]]$Entries)
+    foreach ($e in @($Entries)) {
+        if (-not $e) { continue }
+        $exe = [string](Get-Prop $e 'ExecutablePath')
+        $tip = [string](Get-Prop $e 'InitialTooltip')
+        if ($exe -match '(?i)\\(powershell|pwsh)\.exe$' -and $tip -like 'Biblica*' -and $null -eq (Get-Prop $e 'IsPromoted')) { $e }
+    }
+}
+
+Export-ModuleMember -Function Get-TrayState, Get-TrayTooltip, Get-TrayBalloon, Get-ChatNote, Select-TrayIconToPromote

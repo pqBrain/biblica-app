@@ -13,7 +13,8 @@ Team, AUD and emails live in the local admin.json (next to web.json), never in t
 
     GET  /admin                         the page (static/admin.html, admin.js, admin.css)
     GET  /api/admin/state               config, masked keys, providers, today's spend
-    POST /api/admin/config              {order, model, effort, cap_usd_day, ip_per_hour, export}
+    POST /api/admin/config              {order, model, effort, cap_usd_day, ip_per_hour, export,
+                                         provider_cfg: {provider, model?, effort?, base_url?}}
     POST /api/admin/key                 {provider, key}      (saved in DPAPI / Keychain)
     POST /api/admin/key/delete          {provider}
     POST /api/admin/test                {provider}: one short question, latency and cost
@@ -43,16 +44,69 @@ import keystore
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
-PROVIDERS = ("anthropic", "claude_cli", "openai", "gemini")
+PROVIDERS = ("anthropic", "claude_cli", "openai", "gemini", "openai_compat")
+KEYED = ("anthropic", "openai", "gemini", "openai_compat")       # providers with a key field
 DEFAULTS = {
-    "providers": {"order": ["anthropic", "claude_cli"],
-                  "anthropic": {"model": "claude-sonnet-5-5", "effort": "medium", "fallbacks": True}},
+    # P8.3p (decision 0077): every keyed vendor before the CLI; one without a key is skipped
+    "providers": {"order": ["anthropic", "openai", "gemini", "claude_cli"],
+                  "anthropic": {"model": "claude-sonnet-5-5", "effort": "medium", "fallbacks": True},
+                  "openai": {"model": "gpt-6.2-sol", "effort": "medium"},
+                  "gemini": {"model": "gemini-3.8-flash", "effort": "medium"},
+                  "openai_compat": {"base_url": "", "model": ""}},
     "cap_usd_day": 5.0,
     "ip_per_hour": 20,
     "access": {"team": "", "aud": "", "emails": []},
     "export": {"onedrive": False, "dir": ""},
 }
 ANTHROPIC_MODELS = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5")
+URL_RX = re.compile(r"https?://[A-Za-z0-9.\-\[\]:]+(/[A-Za-z0-9._~/%\-]*)?")
+
+
+def provider_models() -> dict:
+    """The short model list per provider shown in Settings > AI (another id may be typed)."""
+    from providers import gemini_api, openai_api
+    return {"anthropic": list(ANTHROPIC_MODELS), "openai": list(openai_api.MODELS),
+            "gemini": list(gemini_api.MODELS), "openai_compat": []}
+
+
+def set_provider(prov: dict, body: dict) -> None:
+    """providers.<name>.{model, effort, base_url} from a Settings > AI form."""
+    from providers.loop import model_ok
+    name = str(body.get("provider") or "")
+    if name not in KEYED:
+        raise ValueError("unknown provider")
+    pc = prov.setdefault(name, {})
+    if "model" in body:
+        m = str(body.get("model") or "").strip()
+        if m and not model_ok(m):
+            raise ValueError("a model id has letters, digits and . _ - : / only")
+        if name == "anthropic" and m not in ANTHROPIC_MODELS:
+            raise ValueError("unknown model")
+        pc["model"] = m
+    if "effort" in body:
+        if body["effort"] not in ("low", "medium", "high"):
+            raise ValueError("effort is low, medium or high")
+        pc["effort"] = body["effort"]
+    if "base_url" in body:
+        u = str(body.get("base_url") or "").strip().rstrip("/")
+        if u and not URL_RX.fullmatch(u):
+            raise ValueError("the base URL is http(s)://host[:port]/path")
+        pc["base_url"] = u
+
+
+def add_to_order(name: str) -> None:
+    """A provider that just got a key joins the order (before the Claude CLI) if absent."""
+    with _lock:
+        try:
+            raw = json.loads(config_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw = {}
+        o = order(_merge(DEFAULTS, raw))
+        if name in o or name not in PROVIDERS:
+            return
+        i = o.index("claude_cli") if "claude_cli" in o else len(o)
+        raw.setdefault("providers", {})["order"] = o[:i] + [name] + o[i:]
+        save_config(raw)
 _lock = threading.Lock()
 
 
@@ -110,6 +164,14 @@ def update_config(body: dict) -> dict:
             if not o:
                 raise ValueError("the order needs at least one provider")
             prov["order"] = list(dict.fromkeys(o))
+        if isinstance(body.get("provider_cfg"), dict):
+            set_provider(prov, body["provider_cfg"])
+            c = prov.get("openai_compat") or {}
+            o = prov.get("order") or order(_merge(DEFAULTS, raw))
+            if body["provider_cfg"].get("provider") == "openai_compat" and c.get("base_url") \
+                    and c.get("model") and "openai_compat" not in o and "order" not in body:
+                i = o.index("claude_cli") if "claude_cli" in o else len(o)
+                prov["order"] = o[:i] + ["openai_compat"] + o[i:]
         a = prov.setdefault("anthropic", {})
         if "model" in body:
             if body["model"] not in ANTHROPIC_MODELS:
@@ -371,8 +433,12 @@ def state(chat_service) -> dict:
     cfg = load_config()
     prov = chat_service.provider_status(cfg) if chat_service else []
     acc = cfg.get("access") or {}
-    return {"order": order(cfg), "anthropic": (cfg.get("providers") or {}).get("anthropic") or {},
+    pcfg = cfg.get("providers") or {}
+    return {"order": order(cfg), "anthropic": pcfg.get("anthropic") or {},
             "models": list(ANTHROPIC_MODELS), "providers": prov, "all_providers": list(PROVIDERS),
+            "provider_cfg": {n: {k: v for k, v in (pcfg.get(n) or {}).items() if k in ("model", "effort", "base_url")}
+                             for n in KEYED},
+            "provider_models": provider_models(),
             "keys": {n: keystore.masked(n) for n in keystore.NAMES}, "keystore": keystore.backend_name(),
             "cap_usd_day": cfg.get("cap_usd_day"), "ip_per_hour": cfg.get("ip_per_hour"),
             "spent_today": round(chat_service.spend.today(), 4) if chat_service else 0,
@@ -456,6 +522,7 @@ def handle_post(h, path: str, body, chat_service) -> bool:
         elif path == "/api/admin/key":
             name = str(body.get("provider") or "")
             keystore.set(name, str(body.get("key") or "").strip())
+            add_to_order(name)
             applog.event("admin", action="key_set", user=user, provider=name, key=keystore.masked(name))
             h.jsend(200, state(chat_service))
         elif path == "/api/admin/key/delete":

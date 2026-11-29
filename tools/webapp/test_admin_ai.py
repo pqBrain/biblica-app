@@ -267,7 +267,7 @@ def test_auth_error_falls_back_to_the_cli(tmp_path, fake_cli):
     evs, r = run(svc, "q")
     assert evs[-1]["event"] == "done" and evs[-1]["provider"] == "claude_cli"
     assert any(e.get("phase") == "fallback" for e in evs)
-    assert len(calls(rec)) == 1 and r["tried"] == [{"p": "anthropic", "why": "auth"}]
+    assert len(calls(rec)) == 1 and r["tried"][0] == {"p": "anthropic", "why": "auth"}
     assert KEY not in json.dumps(evs) and KEY not in (tmp_path / "logs").joinpath(
         applog.path("events").name).read_text()
 
@@ -601,7 +601,7 @@ def test_readiness_cli_logged_in_is_cached(tmp_path):
     svc = service(tmp_path, exe)
     r = svc.readiness()
     assert r["provider"] == "claude_cli" and r["ready"] is True and r["cli_logged_in"] is True
-    assert r["note"] == "" and [p["name"] for p in r["providers"]] == ["anthropic", "claude_cli"]
+    assert r["note"] == "" and [p["name"] for p in r["providers"]] == ["anthropic", "openai", "gemini", "claude_cli"]
     assert svc.readiness()["cli_logged_in"] is True and n.read_text() == "1"   # 60 s cache
 
 
@@ -618,7 +618,10 @@ def test_readiness_cli_logged_out_then_refreshed_in_background(tmp_path):
         if cli._auth[1] is True:
             break
         time.sleep(0.05)
-    assert svc.readiness() == {**r, "ready": True, "cli_logged_in": True, "note": ""}
+    r2 = svc.readiness()          # P8.3p: a logged-out CLI is skipped in the order, then back
+    assert r["providers"][-1] == {"name": "claude_cli", "ok": False, "why": "the claude CLI is not logged in"}
+    assert r2["provider"] == "claude_cli" and r2["ready"] is True and r2["cli_logged_in"] is True
+    assert r2["note"] == "" and r2["providers"][-1]["ok"] is True
     assert n.read_text() == "2"
 
 

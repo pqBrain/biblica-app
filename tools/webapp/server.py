@@ -531,6 +531,20 @@ def detect(q: str) -> dict:
 
 # ---------------------------------------------------------------- the app
 
+def is_bible_text(m: dict) -> bool:
+    return m.get("source_kind") == "bible_text" or "bible text" in (m.get("genre") or [])
+
+
+def library_counts() -> dict:
+    """P8.5l: the library as the user sees it: commentaries ("books", the sidebar count),
+    those made from a PDF, and the open Bible-text files that make up the rest of "files"."""
+    bs = list(M.books().values())
+    comm = [b.meta for b in bs if not is_bible_text(b.meta)]
+    return {"files": len(bs), "books": len(comm),
+            "books_pdf": sum(str(m.get("source") or "").lower().endswith(".pdf") for m in comm),
+            "bible_text_files": len(bs) - len(comm)}
+
+
 class App:
     def __init__(self, preload: bool):
         self.t0 = time.time()
@@ -539,8 +553,9 @@ class App:
         self._update_last = 0.0
         self.ready = threading.Event()
         self.preload_error = None
-        n = len(M.books())
-        log(f"{n} books in the library")
+        c = library_counts()
+        log(f"{c['files']} library files: {c['books']} commentaries ({c['books_pdf']} from PDF), "
+            f"{c['bible_text_files']} Bible-text files")
         if preload:
             threading.Thread(target=self._preload, daemon=True).start()
         else:
@@ -660,18 +675,22 @@ class App:
     def status(self, q: dict) -> dict:
         bs = M.books().values()
         langs, gospels, genres = {}, {}, {}
-        n_comm = 0
+        n_comm = n_pdf = 0
         for b in bs:
             m = b.meta
-            if m.get("source_kind") == "bible_text" or "bible text" in (m.get("genre") or []):
+            if is_bible_text(m):
                 continue
             n_comm += 1
+            n_pdf += str(m.get("source") or "").lower().endswith(".pdf")
             langs[m.get("lang") or "?"] = langs.get(m.get("lang") or "?", 0) + 1
             for g in m.get("gospel") or []:
                 gospels[g] = gospels.get(g, 0) + 1
             for g in m.get("genre") or []:
                 genres[g] = genres.get(g, 0) + 1
-        return {"books": n_comm, "files": len(M.books()), "langs": langs, "gospels": gospels,
+        # P8.5l: "books" is what the sidebar shows (commentaries); "files" also counts the
+        # open Bible-text files (one per biblical book and translation)
+        return {"books": n_comm, "books_pdf": n_pdf, "bible_text_files": len(M.books()) - n_comm,
+                "files": len(M.books()), "langs": langs, "gospels": gospels,
                 "genres": genres, "index": M.index_db().exists(),
                 "verse_index": M.ref_index_db().exists(), "bible_texts": M.verses_db().exists(),
                 "models_ready": self.ready.is_set(), "preload_error": self.preload_error,
@@ -1268,6 +1287,11 @@ def static_version() -> int:
     return max((int(f.stat().st_mtime) for f in STATIC.rglob("*") if f.suffix in (".js", ".css")), default=0)
 
 
+# P8.5l: what a write raises when the client has closed the connection: WinError 10053
+# (ConnectionAbortedError) and 10054 on Windows, EPIPE and ECONNRESET on the Mac
+CLIENT_GONE = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)
+
+
 def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = (), require_key: bool = False):
     """`require_key` (opt-in, decision 0051 makes the public site open): public requests need
     the access key `token` through /login, as under decision 0050."""
@@ -1289,11 +1313,28 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
         server_version = "biblica-web/0"
         public = False                  # set per request by gate()
 
+        client_gone = False             # set when a write finds the client gone
+
         def handle_one_request(self):
             # P8.5a: each request runs on one data state; /api/_reload swaps in a new one
             # without changing the files a request in flight reads
-            with M.pinned():
-                super().handle_one_request()
+            self.client_gone = False
+            try:
+                with M.pinned():
+                    super().handle_one_request()
+            except CLIENT_GONE as e:    # P8.5l: a write elsewhere (chat stream, admin) found it gone
+                self.gone(e)
+
+        def gone(self, e: BaseException) -> None:
+            """P8.5l: the client closed the connection before the answer was written (a poll
+            with a timeout, the tray, a closed tab). One short line, no traceback, no 500."""
+            self.close_connection = True
+            if not self.client_gone:
+                self.client_gone = True
+                path = getattr(self, "path", None)
+                what = (f"the answer to {re.sub(r'([?&]token=)[^&]+', '<redacted>', path)}" if path
+                        else "its request was read")
+                log(f"{self.client_address[0]} client gone before {what} ({type(e).__name__})")
 
         def client_ip(self) -> str:
             """The visitor's IP: CF-Connecting-IP when the request came through the tunnel."""
@@ -1323,6 +1364,14 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
             return None
 
         def send(self, code: int, body: bytes, ctype: str, extra: dict | None = None):
+            if self.client_gone:        # P8.5l: no second (500) answer to a closed connection
+                return
+            try:
+                self._send(code, body, ctype, extra)
+            except CLIENT_GONE as e:
+                self.gone(e)
+
+        def _send(self, code: int, body: bytes, ctype: str, extra: dict | None = None):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
@@ -1380,8 +1429,8 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                 if self.command != "HEAD":
                     for chunk in r.iter_content(1 << 16):
                         self.wfile.write(chunk)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
+            except CLIENT_GONE as e:
+                self.gone(e)
             finally:
                 r.close()
 
@@ -1823,6 +1872,10 @@ class Server(ThreadingHTTPServer):
     process bind the same port (both would get requests), so it uses SO_EXCLUSIVEADDRUSE."""
     daemon_threads = True
     allow_reuse_address = not OSC.WINDOWS
+    # socketserver's default listen backlog is 5: a page load opens about a dozen connections at
+    # once, and when the accept loop is slow (a busy machine) macOS resets the overflow
+    # (ERR_CONNECTION_RESET on static files, seen by the parallel e2e run of P8.5m)
+    request_queue_size = 128
 
     def server_bind(self):
         import socket
