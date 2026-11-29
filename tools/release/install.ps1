@@ -843,7 +843,10 @@ function Restart-BiblicaServer {
     if (-not $PSCmdlet.ShouldProcess("server.py on port $Port", 'restart (the launcher starts it again)')) { return }
     $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
             $_.CommandLine -and $_.CommandLine -like "*server.py*" -and $_.CommandLine -like "*--port $Port*" -and $_.CommandLine -like "*$InstallRoot*" })
-    foreach ($p in $procs) { & taskkill.exe /PID $p.ProcessId /T /F 2>$null | Out-Null }
+    # Stop-Process, not taskkill: under ErrorActionPreference=Stop, Windows PowerShell 5.1 turns
+    # taskkill's "process not found" on stderr into a terminating error (the uv parent and its
+    # python child both match, and killing one can end the other first)
+    foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
     if (-not $procs.Count -and -not $NoTasks) {
         try { Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Server' } catch { Write-Verbose "start: $_" }
     }

@@ -197,6 +197,12 @@ Describe 'Local-only install without the owner''s bundle (decision 0073)' {
         $n | Should -Match 'chỉ dùng trên máy này \(http://127\.0\.0\.1:8770\)'
         $n | Should -Match 'Nhập cấu hình từ máy Mac'
     }
+    It 'biblica.iss has no [Code] line starting with "[" (Inno reads it as a section tag)' {
+        $lines = [System.IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'biblica.iss'))
+        $code = [array]::IndexOf($lines, '[Code]')
+        $code | Should -BeGreaterThan 0
+        @($lines[($code + 1)..($lines.Count - 1)] | Where-Object { $_ -match '^\s*\[' }) | Should -HaveCount 0
+    }
     It 'BiblicaSetup asks no passphrase' {
         $iss = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'biblica.iss'))
         $iss | Should -Not -Match 'CreateInputQueryPage|HandoverPassphraseFile|PassPage'

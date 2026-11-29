@@ -116,7 +116,7 @@ Add-Item 'Khởi động lại máy chủ' {
     try {
         Stop-ScheduledTask -TaskPath '\Biblica\' -TaskName 'Biblica Server' -ErrorAction SilentlyContinue
         Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like "*$root*server.py*" } |
-            ForEach-Object { & taskkill.exe /PID $_.ProcessId /T /F 2>$null | Out-Null }
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }   # taskkill's stderr would stop the handler
         Start-ScheduledTask -TaskPath '\Biblica\' -TaskName 'Biblica Server'
         $ni.ShowBalloonTip(4000, 'Biblica', 'Đang khởi động lại máy chủ…', 'Info')
     } catch { $ni.ShowBalloonTip(5000, 'Biblica', "Không khởi động lại được: $($_.Exception.Message)", 'Error') }

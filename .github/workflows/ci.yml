@@ -195,7 +195,8 @@ jobs:
           if ($code -ne 0) { throw "-ConfigOnly exit $code" }
           if (Test-Path $pp) { throw 'the passphrase file was not deleted' }
           if ((Get-Content $prog)[-1] -ne 'D|0') { throw 'no D|0 line' }
-          if (-not (Select-String -Path "$prog.summary.txt" -Pattern 'Đã nhập cấu hình' -Encoding UTF8 -Quiet)) { throw 'no import line in the summary' }
+          # the step script is read as ANSI by Windows PowerShell 5.1: Vietnamese only as \u escapes
+          if (-not (Select-String -Path "$prog.summary.txt" -Pattern '\u0110\u00e3 nh\u1eadp c\u1ea5u h\u00ecnh' -Encoding UTF8 -Quiet)) { throw 'no import line in the summary' }
           if ((Get-Content "$env:LOCALAPPDATA\Biblica\app\current\VERSION").Trim() -ne '9.9.9') { throw 'the app changed' }
           $end = (Get-Date).AddSeconds(180); $s = $null
           do { Start-Sleep 3; try { $s = Invoke-RestMethod -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:8790/api/status } catch { $s = $null } } while (-not $s -and (Get-Date) -lt $end)
@@ -514,10 +515,12 @@ jobs:
           $env:UV_NO_BUILD = '1'
           $env:PYTHONUTF8 = '1'
           Write-Host "UV_PYTHON=$env:UV_PYTHON on $env:PROCESSOR_ARCHITECTURE"
-          $py = & uv run --no-project python -c "import platform, sys; print(platform.machine(), sys.version.split()[0], sys.implementation.name)"
+          # sysconfig's platform is the interpreter's own build (win-amd64 under emulation on Arm);
+          # platform.machine() reports the host CPU (ARM64) on Windows on Arm
+          $py = & uv run --no-project python -c "import platform, sys, sysconfig; print(sysconfig.get_platform(), sys.version.split()[0], sys.implementation.name, 'host', platform.machine())"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Write-Host "python: $py"
-          if ($py -notmatch '^AMD64 3\.13\.\d+ cpython$') { throw "expected x64 CPython 3.13, got $py" }
+          if ($py -notmatch '^win-amd64 3\.13\.\d+ cpython ') { throw "expected x64 CPython 3.13, got $py" }
           foreach ($s in 'tools/release/datasync.py', 'tools/release/handover.py', 'tools/release/updater.py') {
             & uv run --quiet --script $s --help | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "${s}: environment failed" }

@@ -170,19 +170,23 @@ var
   Text: String;
   R, Err: Integer;
   HaveLogs: Boolean;
+  Three, Two: TArrayOfString;
 begin
   { the reason install.ps1 wrote, the log folder only if it exists, and two helpers: open the
     log folder, copy the error for the owner; the dialog comes back after each until "Đóng" }
   HaveLogs := DirExists(LogPath);
   Text := FmtMessage(CustomMessage('Failed'), [IntToStr(Code)]) + #13#10#13#10 + Reason;
   if HaveLogs then Text := Text + #13#10 + FmtMessage(CustomMessage('LogsAt'), [LogPath]);
+  { the labels go in variables: a [Code] line that starts with "[" is read as a section tag }
+  SetArrayLength(Three, 3);
+  Three[0] := CustomMessage('BtnOpenLogs'); Three[1] := CustomMessage('BtnCopy'); Three[2] := CustomMessage('BtnClose');
+  SetArrayLength(Two, 2);
+  Two[0] := CustomMessage('BtnCopy'); Two[1] := CustomMessage('BtnClose');
   repeat
     if HaveLogs then
-      R := SuppressibleTaskDialogMsgBox(CustomMessage('FailedTitle'), Text, mbError, MB_YESNOCANCEL,
-        [CustomMessage('BtnOpenLogs'), CustomMessage('BtnCopy'), CustomMessage('BtnClose')], 0, IDCANCEL)
+      R := SuppressibleTaskDialogMsgBox(CustomMessage('FailedTitle'), Text, mbError, MB_YESNOCANCEL, Three, 0, IDCANCEL)
     else
-      R := SuppressibleTaskDialogMsgBox(CustomMessage('FailedTitle'), Text, mbError, MB_OKCANCEL,
-        [CustomMessage('BtnCopy'), CustomMessage('BtnClose')], 0, IDCANCEL);
+      R := SuppressibleTaskDialogMsgBox(CustomMessage('FailedTitle'), Text, mbError, MB_OKCANCEL, Two, 0, IDCANCEL);
     if HaveLogs and (R = IDYES) then
       ShellExec('open', LogPath, '', '', SW_SHOWNORMAL, ewNoWait, Err)
     else if (HaveLogs and (R = IDNO)) or ((not HaveLogs) and (R = IDOK)) then
