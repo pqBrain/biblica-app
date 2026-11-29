@@ -67,11 +67,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: "tools/webapp/server.py.lock"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - name: tsc (JSDoc types of tools/webapp/static)
         run: tools/webapp/check.sh types
+      - name: warm the server environment
+        # the e2e fixture waits 240 s for the server, and on Linux a cold uv cache downloads
+        # about 3 GB of CUDA torch first: build the environment here, outside that wait
+        run: uv run --script tools/webapp/server.py --self-check || true
       - name: Playwright e2e (no library, index journeys skip)
         run: |
           uv run --quiet --with playwright==1.57.0 python -m playwright install --with-deps chromium
