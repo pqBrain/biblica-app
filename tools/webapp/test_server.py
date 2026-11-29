@@ -532,3 +532,32 @@ def test_citations_api(lib, monkeypatch):
         assert code == 400 and "error" in body
     finally:
         srv.shutdown()
+
+
+def test_no_library_no_index_no_citations_is_fast_and_soft(monkeypatch, tmp_path):
+    """P7.1 fail-soft (public CI runs the server with no library, no index, no citation graph):
+    status answers at once, the citations route says not_available, nothing is built or scanned."""
+    empty = tmp_path / "library"
+    empty.mkdir()
+    monkeypatch.setenv("BIBLICA_LIBRARY", str(empty))
+    monkeypatch.setenv("BIBLICA_INDEX", str(tmp_path / "no-index.sqlite"))
+    monkeypatch.setenv("BIBLICA_CATALOG", str(tmp_path / "no-catalog.sqlite"))
+    monkeypatch.delenv("BIBLICA_CITATIONS", raising=False)
+    W.M.reset()
+    try:
+        app = W.App(preload=False)
+        srv, base = serve(app)
+        try:
+            t0 = time.time()
+            code, _, body = get(base + "/api/status")
+            assert code == 200 and body["index"] is False
+            code, _, body = get(base + "/api/citations?author=Quillard")
+            assert code == 200 and "not_available" in body
+            code, _, body = get(base + "/api/citations?book=aaaaaaaaaaaa&direction=cites")
+            assert code == 200 and "not_available" in body
+            assert time.time() - t0 < 5
+        finally:
+            srv.shutdown()
+        assert not (tmp_path / "citations.sqlite").exists()       # nothing was built
+    finally:
+        W.M.reset()
