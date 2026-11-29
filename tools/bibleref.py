@@ -11,7 +11,8 @@
 What it reads (English, Italian, French, Spanish, German, Latin-style abbreviations):
 
 - explicit references with a book name: `Mt 2, 13`, `Matt 2:13`, `Mc 4,26-34`, `Mk 4:26ff`,
-  `1 Cor 11:25`, `Mt. ix. 10—13` (roman chapters, older English), `Sal 33 (34), 8`;
+  `2 Sb 16,7tt` (Vietnamese, UBKT abbreviations), `1 Cor 11:25`, `Mt. ix. 10—13` (roman
+  chapters, older English), `Sal 33 (34), 8`;
 - lists after one book name: `Mt 5,3-12; 6,9-13`, `John 1:46; 7:41, 52`, `At 7, 38.53`;
 - references without a book (`implicit=True`, book = `context_book`): `cf. 1:34`, `(14:69)`,
   `26,2` in comma-style languages, `v. 10`, `vv. 17-18` (chapter from the last reference to the
@@ -263,6 +264,8 @@ def valid(book: str | None, ch: int | None, v: int | None = None) -> bool:
 DASH = r"[ \t]?[-–—][ \t]?"
 FF_ANY = r"(?:[ \t]?(?:ff\.?|f\.|f(?![\w])|sqq?\.|sgg?\.|seq\.|ss\.?(?![\w])|s\.))"
 FF_DE = r"(?:[ \t]?(?:ff\.?|f\.|f(?![\w])))"
+# Vietnamese "tt" (tiếp theo, P8.6): "2 Sb 16,7tt", "St 1,2 tt."
+FF_VI = r"(?:[ \t]?(?:ff\.?|f\.|f(?![\w])|sqq?\.|sgg?\.|seq\.|ss\.?(?![\w])|s\.|tt\.?(?![\w])))"
 SEPS = {":": r"[ \t]?:[ \t]?", ",": r",[ \t]?", ",n": r",(?=\d)", ".": r"\.(?=\d)",
         "d": r"\.[ \t](?=\d)", "r": r"(?:\.,?[ \t]?|,[ \t]?)"}
 RANGE_WORD = r"[ \t](?:à|al|bis|to|a)[ \t]"
@@ -274,7 +277,7 @@ class _Parser:
     def __init__(self, s: str, lang: str | None):
         self.s = s
         self.lang = lang
-        self.ff_re = re.compile(FF_DE if lang == "de" else FF_ANY)
+        self.ff_re = re.compile(FF_DE if lang == "de" else FF_VI if lang == "vi" else FF_ANY)
         # English writes "Acts 10, 15" for two chapters: a comma takes no space in en
         self.comma = ",n" if lang == "en" else ","
 
@@ -299,7 +302,7 @@ class _Parser:
         """Verse at i, with part letter and ff marker: (verse, end, part, ff)."""
         mm = self.m(r"(\d{1,3})([a-d]{1,2})?(?![\d\w])", i)
         if not mm:
-            mm = self.m(r"(\d{1,3})([a-d])?(?=[\s.,;:)\]\-–—]|$|f|s)", i)
+            mm = self.m(r"(\d{1,3})([a-d])?(?=[\s.,;:)\]\-–—]|$|f|s|tt(?![\w]))", i)
             if not mm:
                 return None
         v, j, part = int(mm.group(1)), mm.end(), mm.group(2) or ""

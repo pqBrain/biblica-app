@@ -424,6 +424,25 @@ def test_language_switch_phone_keeps_tab(open_page, server):
     no_hscroll(page)
 
 
+def test_vietnamese_reference_labels(open_page, server):
+    """P8.6: the Vietnamese UI prints references with the UBKT abbreviations (Mc 4,26-29), the
+    English UI as before (Mark 4:26–29); the Gospel filter says Marcô and Matthêu."""
+    need_library(server)
+    p = open_page()
+    page = p.go("#/verse?ref=" + quote("Mc 4,26-29"))
+    expect(page.locator("#vtitle")).to_have_text(re.compile(r"Mark 4:26"), timeout=60000)
+    page.click("[data-uilang=vi]")
+    page.reload()
+    expect(page.locator("#vtitle")).to_have_text("Mc 4,26-29", timeout=60000)
+    page.goto(p.base + "/#/search?q=" + quote("mc 4,13"))
+    page.wait_for_selector("#results .hit", timeout=60000)
+    expect(page.locator("#detect")).to_contain_text("Mc 4,13")
+    page.click("#fbtn")
+    expect(page.locator("select[name=gospel] option[value=Mark]")).to_have_text("Marcô")
+    expect(page.locator("select[name=gospel] option[value=Matt]")).to_have_text("Matthêu")
+    p.shot("verse-vi")
+
+
 def test_theme_light_dark_system(open_page):
     p = open_page(color_scheme="dark")
     page = p.go()

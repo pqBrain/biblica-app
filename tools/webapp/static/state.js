@@ -30,6 +30,13 @@ export const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage off */ } },
 };
 
+/** the citation style of the Cite buttons and the citation box (P8.7): Chicago by default,
+    Biblicum (Pontifical Biblical Institute) as option 2; kept in this browser */
+export const CITE_STYLES = /** @type {const} */ (['chicago', 'biblicum']);
+/** @returns {'chicago' | 'biblicum'} */
+export function citeStyle() { const v = LS.get('citeStyle'); return v === 'biblicum' ? 'biblicum' : 'chicago'; }
+export function setCiteStyle(/** @type {string} */ v) { if (v === 'chicago' || v === 'biblicum') LS.set('citeStyle', v); }
+
 /** the window's scroll: `locked` while a view draws (its old scroll is not saved meanwhile) */
 export const SCROLL = { locked: false, y: 0, hash: location.hash, t: 0 };
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';

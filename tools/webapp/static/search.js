@@ -7,7 +7,7 @@ import { EXAMPLES, FLABEL, WHERE, activeFilters, filterFields } from './filters.
 import { UILANG, tr } from './i18n.js';
 import { MQ } from './layout.js';
 import { route } from './router.js';
-import { STATE } from './state.js';
+import { STATE, citeStyle } from './state.js';
 import { KIND, LANG, MODE, cleanSnippet, copyRich, genreChips, highlight, lemmaNote, osisLabel, osisOverlap, pageLabel } from './text.js';
 import { READ_KEYS, SEARCH_KEYS, WS, hashParams, markOpenHit, openHref, pick, restoreResScroll, wsSync } from './workspace.js';
 
@@ -266,7 +266,7 @@ export function card(h, q, inGroup) {
       <span>${esc(tr(LANG[h.lang] || h.lang || ''))}</span><span class="kind">${esc(tr(KIND[h.kind] || h.kind || ''))}</span>
       ${refs ? `<span class="refs">${refs}</span>` : ''}
       <span class="grow"></span>
-      <button type="button" class="btn" style="height:26px;font-size:12px;padding:0 9px" data-cite="${esc(h.book_id || h.path)}|${esc(h.printed_page || '')}|${esc(h.pdf_page || '')}" title="${tr('Copy the SBL footnote')}">${tr('Cite')}</button>
+      <button type="button" class="btn" style="height:26px;font-size:12px;padding:0 9px" data-cite="${esc(h.book_id || h.path)}|${esc(h.printed_page || '')}|${esc(h.pdf_page || '')}" title="${tr('Copy the footnote')}">${tr('Cite')}</button>
       <a class="open" href="${href}">${tr('Open')} ${h.printed_page ? tr('p.') + ' ' + esc(h.printed_page) : h.pdf_page ? 'pdf ' + esc(h.pdf_page) : tr('at line') + ' ' + esc(h.line)}</a></div>
   </article>`;
 }
@@ -276,8 +276,8 @@ document.addEventListener('click', async e => {
   e.preventDefault();
   const [book, printed, pdf] = b.dataset.cite.split('|');
   try {
-    const c = await api('/api/cite', { book, printed, pdf });
-    await copyRich(c.sbl ? c.sbl.full_note : c.short);
+    const c = await api('/api/cite', { book, printed, pdf, style: citeStyle() });
+    await copyRich(c.citation ? c.citation.full_note : c.short);
     if (c.pageless) setTimeout(() => toast(tr('Copied: this source has no page numbers')), 300);
   } catch (err) { toast(tr('Cite failed: ') + err.message); }
 });

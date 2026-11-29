@@ -8,6 +8,7 @@ import { UI, applyLayout, toggleFocus } from './layout.js';
 import { renderPage } from './pagetext.js';
 import { READER, fillText } from './pdfview.js';
 import { reportCard, setupReport } from './report.js';
+import { citeStyle, setCiteStyle } from './state.js';
 import { LANG, copyRich, mdInline } from './text.js';
 import { READ_KEYS, WS, hashParams, wsHref } from './workspace.js';
 
@@ -41,7 +42,7 @@ export function rdDrawer(m, pg, withText, withTools) {
   return `<aside class="raside" id="raside" aria-label="${tr('Page tools')}" data-show="">
     <div class="rs-head"><div class="seg" role="tablist">${secs.map(([k, l]) => `<button type="button" role="tab" data-sec-b="${k}" aria-pressed="false">${tr(l)}</button>`).join('')}</div><span class="grow"></span>
       <button type="button" class="btn icon" id="rclose" aria-label="${tr('Close')}" title="${tr('Close (Esc)')}">${ICON.close}</button></div>
-    <div class="card cite" id="cite" data-sec="cite"><div class="label">${tr('SBL citation')}</div><div class="mute small"><span class="spinner"></span>${tr('Loading…')}</div></div>
+    <div class="card cite" id="cite" data-sec="cite"><div class="label">${tr('Citation')}</div><div class="mute small"><span class="spinner"></span>${tr('Loading…')}</div></div>
     ${withText ? `<div class="card textcard" data-sec="text"><div class="label">${tr('Text of this page')}</div><p class="small mute" style="margin:4px 0 0">${tr('Select words to report an error in them.')}</p><div class="text" id="text"></div></div>` : ''}
     <div data-sec="report">${reportCard()}</div>
     <div data-sec="info" class="rs-info">
@@ -175,21 +176,27 @@ export function metaRows(m, pg) {
 export async function loadCite(book, pg) {
   const el = $('#cite');
   try {
-    const c = await api('/api/cite', { book, printed: pg.printed_page, pdf: pg.pdf_page });
+    const style = citeStyle();
+    const c = await api('/api/cite', { book, printed: pg.printed_page, pdf: pg.pdf_page, style });
     if (!el.isConnected) return;
-    const full = c.sbl ? c.sbl.full_note : c.short, short = c.sbl ? c.sbl.short_note : c.short;
-    el.innerHTML = `<div class="label">${tr('SBL citation')}</div>
+    const ct = c.citation;
+    const full = ct ? ct.full_note : c.short, short = ct ? ct.short_note : c.short;
+    el.innerHTML = `<div class="label row" style="justify-content:space-between;align-items:center">${tr('Citation')}
+        <select id="c-style" aria-label="${tr('Citation style')}" title="${tr('Citation style')}" style="width:auto">
+          <option value="chicago" ${style === 'chicago' ? 'selected' : ''}>Chicago</option>
+          <option value="biblicum" ${style === 'biblicum' ? 'selected' : ''}>${tr('Biblicum (PBI)')}</option></select></div>
       <div class="small mute">${tr('Full note')}</div><p id="c-full">${mdInline(full)}</p>
       <div class="small mute">${tr('Short note')}</div><p id="c-short">${mdInline(short)}</p>
       <div class="row"><button class="btn primary" id="cp-full">${tr('Copy full')}</button><button class="btn" id="cp-short">${tr('Copy short')}</button></div>
-      ${c.sbl && c.sbl.bibliography ? `<details><summary class="small mute">${tr('Bibliography entry')}</summary><p style="margin-top:6px">${mdInline(c.sbl.bibliography)}</p><button class="btn" id="cp-bib" style="width:100%;margin-top:6px">${tr('Copy bibliography')}</button></details>` : ''}
+      ${ct && ct.bibliography ? `<details><summary class="small mute">${tr('Bibliography entry')}</summary><p style="margin-top:6px">${mdInline(ct.bibliography)}</p><button class="btn" id="cp-bib" style="width:100%;margin-top:6px">${tr('Copy bibliography')}</button></details>` : ''}
       ${c.warning ? `<p class="small" style="color:var(--warn);font-family:var(--sans)">${esc(c.warning)}</p>` : ''}
       ${c.note ? `<p class="small mute" style="font-family:var(--sans)">${esc(c.note)}</p>` : ''}
-      ${c.sbl && (c.sbl.missing || []).length ? `<p class="small mute" style="font-family:var(--sans)">${tr('Missing in the catalog:')} ${esc(c.sbl.missing.join(', '))}</p>` : ''}`;
+      ${ct && (ct.missing || []).length ? `<p class="small mute" style="font-family:var(--sans)">${tr('Missing in the catalog:')} ${esc(ct.missing.join(', '))}</p>` : ''}`;
     $('#cp-full').onclick = () => copyRich(full);
     $('#cp-short').onclick = () => copyRich(short);
-    if ($('#cp-bib')) $('#cp-bib').onclick = () => copyRich(c.sbl.bibliography);
-  } catch (e) { el.innerHTML = `<div class="label">${tr('SBL citation')}</div><p class="err small">${esc(e.message)}</p>`; }
+    if ($('#cp-bib') && ct) $('#cp-bib').onclick = () => copyRich(ct.bibliography);
+    $('#c-style').onchange = e => { setCiteStyle(/** @type {HTMLSelectElement} */ (e.target).value); loadCite(book, pg); };
+  } catch (e) { el.innerHTML = `<div class="label">${tr('Citation')}</div><p class="err small">${esc(e.message)}</p>`; }
 }
 
 export const SRC_LABEL = { local: 'PDF: local book folder', cached: 'PDF: cached from the shared folder', downloading: 'PDF: shared folder', remote: 'PDF: shared folder', range: 'PDF: shared folder, read in parts (large book)' };

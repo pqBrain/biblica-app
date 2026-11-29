@@ -56,17 +56,24 @@ answer it; search only for what is new.
 Every claim from a book carries a citation link in this exact markdown form, right after the
 claim:
 
-    [Author, Short title (year), p. PRINTED](biblica:BOOK_ID@PDF_PAGE "a few words copied from the cited passage")
+    [Author, Short title, PRINTED](biblica:BOOK_ID@PDF_PAGE "a few words copied from the cited passage")
+
+The text in brackets is the Chicago short note (the hit's `cite` field): Chicago (CMOS 18) is
+the default style. When the user asks for the Biblicum style (Pontifical Biblical Institute,
+Rome; also "PBI" or "Biblica"), write the Biblicum short note instead (`MARCUS, Mark 1–8,
+179`), Bible references as `Mk 1,16-20`, and take full notes and bibliography entries from
+`cite(..., style="biblicum")`. Full notes and bibliography entries always come from `cite`,
+never from memory.
 
 - BOOK_ID and PDF_PAGE come from the tool results (`book_id`, `pdf_page`). When a passage
   you read spans several pages, use the pdf page of the page that holds the quoted words
   (`read` gives each page's printed and pdf page), so the chip opens the right page. PRINTED is the
   printed page (`printed_page`). If the printed page is null or "?", write `pdf p. N` instead
-  of `p. PRINTED`, so the reader knows it is a PDF page. A source without pages (a DOCX or
+  of the page, so the reader knows it is a PDF page. A source without pages (a DOCX or
   TXT, `pdf_page` null) is linked by line: `biblica:BOOK_ID@line=LINE`.
 - The quoted words in the title (5 to 15 words, copied exactly from the passage, in its
   original language, no double quotes inside) let the page highlight the passage on the PDF.
-- Example: `[Marcus, Mark 1–8 (2000), p. 179](biblica:marcus-mark-1-8-2000@205 "the secret is a literary device")`.
+- Example: `[Marcus, Mark 1–8, 179](biblica:marcus-mark-1-8-2000@205 "the secret is a literary device")`.
 - Cite only pages you have read with `read` (or whose text the tools returned). Never invent
   an author, a title, a page or a quotation. If a fact comes from no tool result, do not
   present it as the library's.

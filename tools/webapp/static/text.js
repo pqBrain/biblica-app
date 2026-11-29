@@ -1,6 +1,6 @@
 /* ---------- text helpers ---------- */
 import { esc, toast } from './dom.js';
-import { tr } from './i18n.js';
+import { UILANG, tr } from './i18n.js';
 
 export const COMB = /[̀-ͯ͂̓̈́᷀ͅ-᷿]/g;
 export function foldChar(c) { return c.normalize('NFD').replace(COMB, '').toLowerCase(); }
@@ -38,21 +38,25 @@ export function words(s) { return fold(s).split(/[^\p{L}\p{N}]+/u).filter(w => w
 export function overlap(a, setB) { const A = new Set(a); if (!A.size || !setB.size) return 0; let n = 0; for (const w of A) if (setB.has(w)) n++; return n / Math.sqrt(A.size * setB.size); }
 
 export const BOOKNAME = { Matt: 'Matt', Mark: 'Mark', Luke: 'Luke', John: 'John', Acts: 'Acts', Rom: 'Rom', Gen: 'Gen', Exod: 'Exod', Lev: 'Lev', Num: 'Num', Deut: 'Deut', Isa: 'Isa', Jer: 'Jer', Ezek: 'Ezek', Dan: 'Dan', Ps: 'Ps', Joel: 'Joel', Zech: 'Zech', Mal: 'Mal', Hos: 'Hos', Mic: 'Mic' };
-export function bk(b) { return BOOKNAME[b] || b.replace(/^(\d)/, '$1 '); }
+/* UBKT 2025 book abbreviations (data/names/ubkt-books.tsv, P8.6): the Vietnamese UI prints
+   references as the Vietnamese Bible does, "Mc 4,26-29"; the English UI keeps "Mark 4:26–29". */
+export const BOOK_VI = { Gen: 'St', Exod: 'Xh', Lev: 'Lv', Num: 'Ds', Deut: 'Đnl', Josh: 'Gs', Judg: 'Tl', Ruth: 'R', '1Sam': '1 Sm', '2Sam': '2 Sm', '1Kgs': '1 V', '2Kgs': '2 V', '1Chr': '1 Sb', '2Chr': '2 Sb', Ezra: 'Er', Neh: 'Nkm', Tob: 'Tb', Jdt: 'Gđt', Esth: 'Et', '1Macc': '1 Mcb', '2Macc': '2 Mcb', Job: 'G', Ps: 'Tv', Prov: 'Cn', Eccl: 'Gv', Song: 'Dc', Wis: 'Kn', Sir: 'Hc', Isa: 'Is', Jer: 'Gr', Lam: 'Ac', Bar: 'Br', Ezek: 'Ed', Dan: 'Đn', Hos: 'Hs', Joel: 'Ge', Amos: 'Am', Obad: 'Ôv', Jonah: 'Gn', Mic: 'Mk', Nah: 'Nk', Hab: 'Kb', Zeph: 'Xp', Hag: 'Kg', Zech: 'Dcr', Mal: 'Ml', Matt: 'Mt', Mark: 'Mc', Luke: 'Lc', John: 'Ga', Acts: 'Cv', Rom: 'Rm', '1Cor': '1 Cr', '2Cor': '2 Cr', Gal: 'Gl', Eph: 'Ep', Phil: 'Pl', Col: 'Cl', '1Thess': '1 Tx', '2Thess': '2 Tx', '1Tim': '1 Tm', '2Tim': '2 Tm', Titus: 'Tt', Phlm: 'Plm', Heb: 'Dt', Jas: 'Gc', '1Pet': '1 Pr', '2Pet': '2 Pr', '1John': '1 Ga', '2John': '2 Ga', '3John': '3 Ga', Jude: 'Gđ', Rev: 'Kh' };
+export function bk(b) { if (UILANG === 'vi' && BOOK_VI[b]) return BOOK_VI[b]; return BOOKNAME[b] || b.replace(/^(\d)/, '$1 '); }
 /* a reference as the MCP gives it: OSIS (Mark.4.26) or already a label (Mark 4:26-29) */
 export function refLabel(o) { return /^[1-4]?[A-Z][A-Za-z]+\.\d/.test(o) && !/\s/.test(o) ? osisLabel(o) : String(o).replace('-', '–'); }
-/* Mark.4.26-Mark.4.29 -> Mark 4:26–29 */
+/* Mark.4.26-Mark.4.29 -> Mark 4:26–29 (English UI) or Mc 4,26-29 (Vietnamese UI) */
 export function osisLabel(o) {
   if (!o) return '';
+  const vi = UILANG === 'vi', cv = vi ? ',' : ':', dash = vi ? '-' : '–';
   const [a, z] = o.split('-');
   const p = x => { const [b, c, v] = x.split('.'); return { b, c, v }; };
   const A = p(a);
-  let s = `${bk(A.b)} ${A.c}${A.v ? ':' + A.v : ''}`;
+  let s = `${bk(A.b)} ${A.c}${A.v ? cv + A.v : ''}`;
   if (z) {
     const Z = p(z);
-    if (Z.b !== A.b) s += `–${bk(Z.b)} ${Z.c}${Z.v ? ':' + Z.v : ''}`;
-    else if (Z.c !== A.c) s += `–${Z.c}${Z.v ? ':' + Z.v : ''}`;
-    else if (Z.v) s += `–${Z.v}`;
+    if (Z.b !== A.b) s += `–${bk(Z.b)} ${Z.c}${Z.v ? cv + Z.v : ''}`;
+    else if (Z.c !== A.c) s += `–${Z.c}${Z.v ? cv + Z.v : ''}`;
+    else if (Z.v) s += `${dash}${Z.v}`;
   }
   return s;
 }

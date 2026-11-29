@@ -82,5 +82,5 @@ def to_call(name: str, arguments: dict) -> tuple[str, list, dict]:
     if name == "bible_text":
         return "tool_bible_text", [a["ref"], a["versions"]], {}
     if name == "cite":
-        return "tool_cite", [a["book"], a["page"], a["pdf_page"]], {}
+        return "tool_cite", [a["book"], a["page"], a["pdf_page"], a["style"], a["ref"]], {}
     raise ValueError(f"unknown tool {name!r}")

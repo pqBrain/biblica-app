@@ -239,7 +239,7 @@ def test_read_never_returns_whole_book(lib, monkeypatch):
 def test_cite_without_catalog(lib):
     r = B.tool_cite("aaaaaaaaaaaa", "11")
     assert r["short"] == "Rossi, Mario, Il Vangelo di Marco (1999), p. 11"
-    assert "sbl" not in r and "note" in r
+    assert "citation" not in r and "note" in r and r["style"] == "chicago"
     r = B.tool_cite("aaaaaaaaaaaa", pdf_page=15)                 # printed page looked up
     assert r["printed_page"] == "13"
     r = B.tool_cite("bbbbbbbbbbbb", pdf_page=1)                  # marker without printed page
@@ -267,9 +267,20 @@ def test_cite_with_catalog(lib, tmp_path, monkeypatch):
     c.close()
     monkeypatch.setenv("BIBLICA_CATALOG", str(db))
     B.reset()
-    r = B.tool_cite("aaaaaaaaaaaa", "11")
-    assert r["sbl"]["full_note"] == "Mario Rossi, *Il Vangelo di Marco* (Milano: Paoline, 1999), 11."
-    assert r["sbl"]["short_note"].startswith("Rossi, *Il Vangelo")
+    r = B.tool_cite("aaaaaaaaaaaa", "11")                        # Chicago by default (P8.7)
+    assert r["style"] == "chicago" and r["citation"]["style"] == "chicago"
+    assert r["citation"]["full_note"] == "Mario Rossi, *Il Vangelo di Marco* (Milano: Paoline, 1999), 11."
+    assert r["citation"]["short_note"] == "Rossi, *Il Vangelo di Marco*, 11."
+    assert r["short"] == "Rossi, Il Vangelo di Marco, 11"
+    r = B.tool_cite("aaaaaaaaaaaa", "11", style="biblicum", ref="Mc 4,3-9")
+    assert r["citation"]["full_note"] == "M. ROSSI, *Il Vangelo di Marco* (Milano 1999) 11."
+    assert r["citation"]["bibliography"] == "ROSSI, M., *Il Vangelo di Marco* (Milano 1999)."
+    assert r["short"] == "ROSSI, Il Vangelo di Marco, 11" and r["ref"] == "Mk 4,3-9"
+    assert B.tool_cite("aaaaaaaaaaaa", "11", ref="Mc 4,3-9")["ref"] == "Mark 4:3–9"
+    assert "error" in B.tool_cite("aaaaaaaaaaaa", "11", style="apa")
+    # search hits carry the Chicago short note; an unknown printed page says so
+    assert B.short_cite(B.books()["aaaaaaaaaaaa"], None, 7) == \
+        "Rossi, Il Vangelo di Marco, pdf p. 7 (printed page unknown)"
     # catalog covers_range 1,1-8,26: Mark 4 inside, Mark 10 outside
     assert B.covers_spans(B.books()["aaaaaaaaaaaa"], "Mark")[0][0].startswith("catalog covers_range")
     assert "aaaaaaaaaaaa" in {b["book_id"] for b in B.tool_passage_map("Mk 4,3", cited_in=False)["books"]}
@@ -372,8 +383,9 @@ def test_server_lists_tools_and_prompt(lib):
         return tools, prompts, res
     tools, prompts, res = anyio.run(go)
     assert tools == {"search", "passage_map", "read", "bible_text", "cite", "positions",
-                     "word_study", "citations"}
+                     "word_study", "citations", "names"}
     assert "cite_or_not_found" in prompts
+    assert "UBKT 2025" in B.INSTRUCTIONS
     assert "not found in the library" in B.INSTRUCTIONS
     assert "user's language" in B.INSTRUCTIONS
     assert srv.instructions == B.INSTRUCTIONS
@@ -404,7 +416,8 @@ def test_real_library_rg_read_cite(real_lib):
     p = B.tool_read(h["book_id"], pdf_page=h["pdf_page"], context_pages=1)
     assert 1 <= len(p["pages"]) <= 3
     c = B.tool_cite(h["book_id"], h["printed_page"], h["pdf_page"])
-    assert c["short"].startswith(h["author"].split(";")[0])
+    assert c["short"].startswith(h["author"].split(";")[0].split(",")[0])
+    assert c["citation"]["style"] == "chicago"
 
 
 @real
@@ -913,3 +926,18 @@ def test_citations_tool(tmp_path, monkeypatch):
     r = B.tool_citations(book="aaaaaaaaaaaa", direction="cites")
     assert r["works"] and r["authors"]
     assert "error" in B.tool_citations()
+
+
+def test_names_tool(monkeypatch, tmp_path):
+    """P8.6: UBKT form with candidates; not_available when the handbook table is missing."""
+    import names as NM
+    if NM.available():
+        out = B.tool_names("Gia-cô-bê", "Mc 10,35", 3)
+        assert out["ubkt"] == "Giacôbê" and len(out["candidates"]) == 3
+        assert B.tool_names("Ê-li-a", "Gđt 8,1")["ubkt"] == "Êliab"
+        assert B.tool_names("Zzyzx")["ubkt"] is None
+    monkeypatch.setattr(NM, "TSV", tmp_path / "none.tsv")
+    monkeypatch.delenv("BIBLICA_NAMES", raising=False)
+    monkeypatch.setenv("BIBLICA_DATA", str(tmp_path))
+    monkeypatch.setattr(B, "data_root", lambda s=None: tmp_path)
+    assert "not_available" in B.tool_names("Phao-lô")

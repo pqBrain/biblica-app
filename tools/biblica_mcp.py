@@ -37,16 +37,20 @@ Tools
     bible_text(ref, versions)
                            verses from the local open Bible texts (build/open/verses.sqlite,
                            imported by tools/import_open.py); `not_available` when absent
-    cite(book, page | pdf_page)
-                           SBL full note, short note and bibliography entry (tools/cite.py)
+    cite(book, page | pdf_page, style, ref)
+                           full note, short note and bibliography entry (tools/cite.py) in
+                           Chicago (default) or Biblicum (Pontifical Biblical Institute) style;
+                           `ref` also formats a Bible reference in that style
     word_study(word, k, gospel, lang)
                            a Greek or Hebrew word's lemma, gloss, corpus forms with counts and
                            top passages (P7.3, tools/lemmas.py); `search` expands such words to
                            their lemma's forms by default (`lemma=false` turns it off)
+    names(name, ref)       a biblical proper name in any form to the UBKT 2025 Vietnamese form,
+                           with every person or place of that name (P8.6, tools/names.py)
 
 Importable helpers (stable for tools/webapp/, P8.3a): tool_search, tool_read, tool_positions,
 tool_word_study,
-tool_passage_map, tool_bible_text, tool_cite, tool_citations, norm_queries, rank_index, format_hits,
+tool_passage_map, tool_bible_text, tool_cite, tool_citations, tool_names, norm_queries, rank_index, format_hits,
 compact_hit, chunk_refs, read_chunks, books, resolve, short_cite. tool_search keeps its old
 positional arguments; the P8.1b ones are keyword-only (queries, exclude_ids, compact).
 
@@ -128,9 +132,18 @@ Answer:
 - Answer in the user's language (Vietnamese question: Vietnamese answer). Quote the source
   briefly in its original language, then translate it into the user's language when they
   differ. Keep author names, titles and Greek or Hebrew words as printed.
+- In Vietnamese, write biblical names and book abbreviations in the UBKT 2025 standard
+  (Cẩm nang tên riêng, Ủy ban Kinh Thánh): Giêsu, Kitô, Messia, Maria, Giuse, Gioan, Phêrô,
+  Anrê, Giacôbê, Philiphê, Tôma, Matthêu, Marcô, Luca, Phaolô, Giuđa, Hêrôđê, Philatô, Caipha,
+  Môsê, Abraham, Isaac, Giacob, Đavid, Êlia, Isaia, Giêrusalem, Galilê, Giuđê, Samari,
+  Nazaret, Bethlêhem, Capharnaum, Giorđan, Israel, Pharisêu; references as Mc 4,26-29,
+  Mt 16,18, 2 Sb 9,14. For any other name, use the `names` tool when you have it.
 - Cover every part of the question; say which part the library does not answer.
-- Cite every claim with the SBL short form and the PRINTED page, e.g. Marcus, Mark 1-8, 179,
-  or the hit's `cite` field (author, title, year, p. N). `cite` gives the full SBL note.
+- Cite every claim with the Chicago short note and the PRINTED page, e.g. Marcus, Mark 1–8,
+  179: the hit's `cite` field. `cite` gives the full note and the bibliography entry. Chicago
+  (CMOS 18) is the default; when the user asks for the Biblicum (Pontifical Biblical
+  Institute) style, call `cite(..., style="biblicum")` and write its forms (MARCUS, Mark 1–8,
+  179; Bible references as Mk 1,16-20).
   A printed page that is null or "?" is unknown: cite the pdf page and say so. Never invent
   a page, an author or a quotation.
 - If the library does not support an answer, say "not found in the library" (in the user's
@@ -651,8 +664,19 @@ def _editions_at(db: str, mtime_ns: int, size: int) -> dict:
     return {e.edition_id: e for e in C.load_editions(Path(db))}
 
 
-def short_cite(b: Book, printed: str | None, pdf: int | None) -> str:
-    """Author, Title (Year), p. N — the form the server instructions ask for."""
+def short_cite(b: Book, printed: str | None, pdf: int | None, style: str | None = None) -> str:
+    """The short note of the catalog edition in `style` (Chicago by default, P8.7), plain text
+    without the closing period: `Marcus, Mark 1–8, 179`. A printed page that is unknown gives
+    the pdf page, said so. A book that is not in the catalog falls back to Author, Title (Year),
+    p. N from the front matter."""
+    ed = _editions().get(str(b.meta.get("edition_id") or ""))
+    if ed is not None:
+        import cite as C
+        s = C.cite(ed, printed, "plain", style).short_note
+        s = s[:-1] if s.endswith(".") else s
+        if not printed and pdf:
+            s += f", pdf p. {pdf} (printed page unknown)"
+        return s
     m = b.meta
     au = "; ".join(b.authors) or "[anon.]"
     title = m.get("title") or b.path.stem
@@ -661,14 +685,16 @@ def short_cite(b: Book, printed: str | None, pdf: int | None) -> str:
     return f"{au}, {title}{vol} ({m.get('year') or 'n.d.'}){pg}"
 
 
-def sbl(b: Book, printed: str | None) -> dict | None:
+def citation(b: Book, printed: str | None, style: str | None = None) -> dict | None:
+    """Full note, short note and bibliography entry (markdown italics) in `style`."""
     ed = _editions().get(str(b.meta.get("edition_id") or ""))
     if ed is None:
         return None
     import cite as C
-    c = C.cite(ed, printed)
-    return {"full_note": c.full_note, "short_note": c.short_note,
-            "bibliography": c.bibliography, "missing": c.missing}
+    st = C.norm_style(style)
+    c = C.cite(ed, printed, "md", st)
+    return {"style": st, "style_name": C.STYLE_NAMES[st], "full_note": c.full_note,
+            "short_note": c.short_note, "bibliography": c.bibliography, "missing": c.missing}
 
 
 # ---------------------------------------------------------------- search
@@ -1969,9 +1995,12 @@ def tool_bible_text(ref: str, versions: list[str] | None = None) -> dict:
         con.close()
 
 
-def tool_cite(book: str, page: str | None = None, pdf_page: int | None = None) -> dict:
+def tool_cite(book: str, page: str | None = None, pdf_page: int | None = None,
+              style: str | None = None, ref: str | None = None) -> dict:
+    import cite as C
     try:
         b = resolve(book)
+        st = C.norm_style(style)
     except ValueError as e:
         return {"error": str(e)}
     printed = str(page).strip() if page not in (None, "") else None
@@ -1980,15 +2009,17 @@ def tool_cite(book: str, page: str | None = None, pdf_page: int | None = None) -
         _, pages = load(b.path)
         p = next((p for p in pages if p.pdf == pdf), None)
         printed = p.printed if p else None
-    out = {"book": b.brief(), "printed_page": printed, "pdf_page": pdf,
-           "short": short_cite(b, printed, pdf)}
-    s = sbl(b, printed)
+    out = {"book": b.brief(), "printed_page": printed, "pdf_page": pdf, "style": st,
+           "short": short_cite(b, printed, pdf, st)}
+    s = citation(b, printed, st)
     if s:
-        out["sbl"] = s
+        out["citation"] = s
     else:
         out["note"] = "edition not in the catalog: short form from the front matter only"
     if printed is None:
         out["warning"] = "printed page unknown: cite the pdf page and say so"
+    if ref:
+        out["ref"] = C.format_ref(ref, st)
     return out
 
 
@@ -2068,6 +2099,23 @@ def tool_citations(author: str | None = None, book: str | None = None, ref: str 
             return {"error": "give author, book (with direction cited_by or cites), work_id or ref"}
     out["note"] = ("found by rules in footnotes and bibliographies: about 0.9 precision and 0.75 "
                    "recall per cited scholar (P7.1); read the page before relying on a citation")
+    return out
+
+
+def tool_names(name: str, ref: str | None = None, limit: int = 10) -> dict:
+    """A biblical proper name (Vietnamese old or new form, Latin, English, French, Greek or
+    Hebrew; hyphens and accents optional) to its UBKT 2025 Vietnamese form (P8.6)."""
+    import names as NM
+    NM.DATA_ROOT = data_root()
+    if not NM.available():
+        return {"not_available": "the UBKT names table is not installed (data/names/ubkt-2025.tsv)"}
+    ms = NM.lookup(name)
+    out = {"name": name, "ubkt": NM.to_ubkt(name, ref) if ms else None,
+           "candidates": [m.entry.brief() for m in ms[:max(1, min(int(limit or 10), 30))]]}
+    if len({c["ubkt"] for c in out["candidates"]}) > 1:
+        out["note"] = "several persons or places: pick by the reference (ref) of the passage"
+    if not ms:
+        out["note"] = "not in the UBKT handbook: keep the form the source prints"
     return out
 
 
@@ -2159,11 +2207,15 @@ def build_server(host: str = "127.0.0.1", port: int = 8765):
         return tool_bible_text(ref, versions)
 
     @mcp.tool()
-    def cite(book: str, page: str | None = None, pdf_page: int | None = None) -> dict:
-        """SBL-style citation of a book at a printed page (full note, short note,
-        bibliography). Give the printed page; with only pdf_page the printed page is looked up
-        from the page markers."""
-        return tool_cite(book, page, pdf_page)
+    def cite(book: str, page: str | None = None, pdf_page: int | None = None,
+             style: str = "chicago", ref: str | None = None) -> dict:
+        """Citation of a book at a printed page (full note, short note, bibliography entry).
+        style: "chicago" (default, Chicago Manual of Style 18, notes-bibliography) or
+        "biblicum" (rules of the Pontifical Biblical Institute, Rome); use biblicum only when
+        the user asks for it. Give the printed page; with only pdf_page the printed page is
+        looked up from the page markers. ref ("Mk 1,16-20"): also returns that Bible reference
+        written in the style (Chicago "Mark 1:16–20", Biblicum "Mk 1,16-20")."""
+        return tool_cite(book, page, pdf_page, style, ref)
 
     @mcp.tool()
     def citations(author: str | None = None, book: str | None = None, ref: str | None = None,
@@ -2176,6 +2228,15 @@ def build_server(host: str = "127.0.0.1", port: int = 8765):
         ref ("Mk 4,35-41"): the works and scholars cited most in passages on that range.
         Found by rules, so check a citation on its page (read) before relying on it."""
         return tool_citations(author, book, ref, work_id, direction, limit)
+
+    @mcp.tool()
+    def names(name: str, ref: str | None = None, limit: int = 10) -> dict:
+        """The UBKT 2025 Vietnamese form of a biblical proper name (person, place, people,
+        book), from the handbook of the Vietnamese Bishops' Bible Commission. name: any form
+        (old Vietnamese "Gia-cô-bê", Latin, English "James", French, Greek, Hebrew; hyphens and
+        accents optional). ref ("Mt 10,3") picks between persons of one name. Returns ubkt and
+        the candidates with their first reference and description."""
+        return tool_names(name, ref, limit)
 
     @mcp.prompt()
     def cite_or_not_found(question: str) -> str:

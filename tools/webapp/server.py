@@ -59,7 +59,8 @@ API (all GET, JSON unless noted)
     /api/settings                       PDF source settings (the folder link is shown masked)
     POST /api/settings                  {link, mode, cache_gb}: save to ~/.config/biblica/web.json
     POST /api/settings/test             {link}: list the folder and match it, nothing saved
-    /api/cite?book=&printed=&pdf=       SBL full and short notes (tools/cite.py)
+    /api/cite?book=&printed=&pdf=&style=  full and short notes and bibliography (tools/cite.py),
+                                        style chicago (default) or biblicum
     /api/passage_map?ref=               books that discuss a verse range
     /api/bible_text?ref=&versions=      the open Bible texts side by side
     /api/book?book=                     front matter of one book
@@ -923,7 +924,8 @@ class App:
 
     def cite(self, q: dict) -> dict:
         pdf = int(q["pdf"]) if (q.get("pdf") or "").isdigit() else None
-        res = M.tool_cite(q.get("book") or "", page=q.get("printed") or None, pdf_page=pdf)
+        res = M.tool_cite(q.get("book") or "", page=q.get("printed") or None, pdf_page=pdf,
+                          style=q.get("style") or None, ref=q.get("ref") or None)
         if "error" not in res:
             _, pages = M.load(M.resolve(q.get("book") or "").path)
             if not pages:                   # DOCX and TXT: there is no page to cite

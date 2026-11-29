@@ -29,7 +29,7 @@ export const T = {
   vi: {
     title: 'Hỏi Biblica', hideChat: 'Ẩn Hỏi Biblica', full: 'Mở rộng toàn trang', dock: 'Thu về bảng bên cạnh', newc: 'Cuộc trò chuyện mới', send: 'Gửi', stop: 'Dừng', copy: 'Sao chép', copied: 'Đã sao chép câu trả lời',
     ph: 'Hỏi Biblica bất cứ điều gì', phTip: 'Hỏi về một câu Kinh Thánh, một từ Hy Lạp, một tác giả hay một chủ đề (Enter để gửi, Shift+Enter để xuống dòng)',
-    hello: 'Hãy đặt câu hỏi về Tin Mừng Máccô hoặc Mátthêu. Trợ lý tìm trong khoảng 520 sách chú giải, đọc các đoạn liên quan và trích dẫn tác giả, tựa sách, số trang in. Bấm vào một trích dẫn để xem trang PDF.',
+    hello: 'Hãy đặt câu hỏi về Tin Mừng Marcô hoặc Matthêu. Trợ lý tìm trong khoảng 520 sách chú giải, đọc các đoạn liên quan và trích dẫn tác giả, tựa sách, số trang in. Bấm vào một trích dẫn để xem trang PDF.',
     ex: ['Ý nghĩa của "bí mật Đấng Messia" trong Mc 8,27-30?', 'Các nhà chú giải nói gì về αὐτομάτη trong Mc 4,28?', 'Ai không đồng ý rằng "tảng đá" trong Mt 16,18 là chính Phêrô?'],
     starting: 'Đang khởi động…', thinking: 'Đang suy nghĩ…', searching: 'Đang tìm trong thư viện', reading: 'Đang đọc', positions: 'Đang so sánh quan điểm',
     word_study: 'Đang tra từ', passage_map: 'Đang tìm sách bàn về', bible_text: 'Đang đọc bản văn Kinh Thánh', citing: 'Đang tạo trích dẫn', tool: 'Đang dùng',

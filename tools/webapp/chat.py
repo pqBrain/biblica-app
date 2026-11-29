@@ -144,6 +144,26 @@ def system_prompt(mcp_instructions: str = "") -> str:
     return text.replace("{{MCP_INSTRUCTIONS}}", (mcp_instructions or T.instructions()).strip())
 
 
+VI_LETTERS = re.compile(r"[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", re.I)
+
+
+def names_hint(message: str, limit: int = 25) -> str:
+    """P8.6: for a Vietnamese question, the UBKT 2025 forms of the biblical names it uses
+    (old Vietnamese, English, Latin or French forms), appended for the model only. Not the
+    whole handbook: a few entries; nothing when the table is not installed."""
+    if not VI_LETTERS.search(message or ""):
+        return ""
+    try:
+        import names as NM
+        B = sys.modules.get("biblica_mcp")          # the server's current data root, when loaded
+        if B is not None:
+            NM.DATA_ROOT = B.data_root()
+        line = NM.glossary_line(message, limit) if NM.available() else ""
+    except Exception:  # noqa: BLE001  a hint, never a failure of the turn
+        return ""
+    return f"\n\n[Tên riêng theo chuẩn UBKT 2025 cho câu hỏi này: {line}]" if line else ""
+
+
 def write_mcp_config(port: int, key: str, path: Path | None = None) -> Path:
     return CLI.write_mcp_config(port, key, path or state_dir() / "mcp.json", TOOL_CAP)
 
@@ -721,7 +741,7 @@ class ChatService:
                         rec["ttft_s"] = round(time.time() - t0, 1)
                     _sent["n"] += 1
                 t.emit(ev)
-            ctx = TurnContext(turn=t.id, message=message, model=model, emit=emit, call_tool=None,
+            ctx = TurnContext(turn=t.id, message=message + names_hint(message), model=model, emit=emit, call_tool=None,
                               cancelled=lambda: t.id in self.cancelled,
                               deadline=t0 + TURN_TIMEOUT_S + rec.get("queued_s", 0) + rec.get("waited_s", 0),
                               prompt=self.prompt,

@@ -125,7 +125,8 @@ export interface Quality {
 /** GET /api/cite */
 export interface CiteResponse {
   short: string;
-  sbl?: { full_note: string; short_note: string; bibliography?: string; missing?: string[] };
+  style?: 'chicago' | 'biblicum' | 'sbl';
+  citation?: { style: string; style_name?: string; full_note: string; short_note: string; bibliography?: string; missing?: string[] };
   pageless?: boolean;
   warning?: string;
   note?: string;

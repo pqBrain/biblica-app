@@ -115,7 +115,8 @@ FILES = (("build/index/semsearch.sqlite", 2 * MiB),
          ("build/index/citations.sqlite", 16 * MiB),           # P7.1 citation graph (tool answers not_available without it)
          ("build/catalog.sqlite", 16 * MiB),
          ("build/open/verses.sqlite", 16 * MiB),
-         ("build/open/lemmas.sqlite", 16 * MiB))
+         ("build/open/lemmas.sqlite", 16 * MiB),
+         ("data/names/ubkt-2025.tsv", 16 * MiB))             # P8.6 UBKT names (not in the public app repo, decision 0070)
 TREES = (("library", 64), ("build/books", 64))
 MODEL_PIECE = 64 * MiB
 

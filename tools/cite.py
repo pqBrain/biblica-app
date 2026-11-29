@@ -2,20 +2,33 @@
 # requires-python = ">=3.11"
 # dependencies = ["citeproc-py>=0.6", "citeproc-py-styles>=0.1", "pybtex>=0.24", "jsonschema>=4"]
 # ///
-"""SBL citations and Zotero export for the catalog (P6.8).
+"""Citations in two styles and Zotero export for the catalog (P6.8, styles P8.7).
 
 Reads `build/catalog.sqlite` (P4.16, later enriched by P4.17) and
 
-    render   renders one edition in SBL Handbook of Style (2nd ed.) form: full note, short note
-             and bibliography entry, for a printed page
+    render   renders one edition as full note, short note and bibliography entry, for a printed
+             page, in a style (`--style`):
+               chicago   Chicago Manual of Style, 18th ed. (2024), notes-bibliography (default)
+               biblicum  the Pontifical Biblical Institute's rules as its journal *Biblica*
+                         prints them (Editorial Instructions for Contributors)
+               sbl       SBL Handbook of Style, 2nd ed. (the P6.8 renderer, kept as a hidden
+                         third value)
+    ref      writes Bible references in a style (Chicago `Mark 1:16–20`, Biblicum `Mk 1,16-20`)
     export   writes `build/cite/`: `catalog.csl.json` and `catalog.bib` (one entry per edition,
-             with series and volume), `bibliography.md` (every edition as an SBL entry),
+             with series and volume), `bibliography.md` (every edition as a Chicago entry),
              `missing.csv` (editions lacking publisher, place, year or author) and `summary.md`
     check    loads the export in citeproc-py (CSL-JSON, rendered through a CSL style), checks it
              against the official CSL-JSON schema when it can be fetched, and parses the BibTeX
              with pybtex
 
-Rules (defaults chosen by Claude on 2026-11-23, see report.md "P6.8"):
+Style rules and the defaults chosen where a source is silent: decision 0071 and report.md
+"P8.7". In short: Chicago leaves out a field the catalog lacks (CMOS 18 makes the place
+optional) and lists it in `missing`; three or more authors are "First et al." in notes; series
+are written out. Biblicum gives initials and SURNAME (small capitals in html, capitals in
+md/plain), `(Series N; Place Year)` without publisher, the edition as a superscript before the
+year, the volume as a Roman numeral before the page, a bare page, names joined by an en dash.
+
+SBL rules (defaults chosen by Claude on 2026-11-23, see report.md "P6.8"):
 
 - Nothing is invented. A field the catalog lacks is **marked**: `[place missing]`,
   `[publisher missing]`, `[author missing]`, and `n.d.` for the year (the SBL form). The marks
@@ -306,7 +319,36 @@ def norm_page(page: str | int | None) -> str:
     return en_dash(str(page)) if page not in (None, "") else ""
 
 
-def cite(ed: Edition, page: str | int | None = None, markup: str = "md") -> Citation:
+STYLES = ("chicago", "biblicum", "sbl")
+DEFAULT_STYLE = "chicago"
+STYLE_NAMES = {"chicago": "Chicago (CMOS 18, notes-bibliography)",
+               "biblicum": "Pontifical Biblical Institute (Biblicum)",
+               "sbl": "SBL Handbook of Style (2nd ed.)"}
+
+
+def norm_style(style: str | None) -> str:
+    """`chicago` (default), `biblicum` (also `pbi`, `biblica`), `sbl` (hidden third value).
+    Raises ValueError on anything else."""
+    s = (style or DEFAULT_STYLE).strip().lower()
+    s = {"cmos": "chicago", "pbi": "biblicum", "biblica": "biblicum", "pib": "biblicum"}.get(s, s)
+    if s not in STYLES:
+        raise ValueError(f"unknown citation style {style!r}: use chicago or biblicum")
+    return s
+
+
+def cite(ed: Edition, page: str | int | None = None, markup: str = "md",
+         style: str | None = None) -> Citation:
+    """Full note, short note and bibliography entry for `ed` at printed `page`, in `style`
+    (chicago by default, biblicum, or sbl)."""
+    st = norm_style(style)
+    if st == "chicago":
+        return cite_chicago(ed, page, markup)
+    if st == "biblicum":
+        return cite_biblicum(ed, page, markup)
+    return cite_sbl(ed, page, markup)
+
+
+def cite_sbl(ed: Edition, page: str | int | None = None, markup: str = "md") -> Citation:
     """SBL (2nd ed.) full note, short note and bibliography entry for `ed` at printed `page`."""
     missing: list[str] = []
     authors, editors, translators = ed.of("author"), ed.of("editor"), ed.of("translator")
@@ -393,12 +435,378 @@ def cite(ed: Edition, page: str | int | None = None, markup: str = "md") -> Cita
     return _finish(full, short, bib, missing, markup)
 
 
+# ----------------------------------------------------------------------------- Chicago rendering
+
+def chicago_note_names(ps: list[Person], short: bool = False) -> str:
+    """Notes (CMOS 18, 14.76): one or two names in full, three or more: the first + et al."""
+    names = [p.family if short else p.natural() for p in ps]
+    if len(names) >= 3:
+        return f"{names[0]} et al."
+    return join_names(names)
+
+
+def chicago_bib_names(ps: list[Person]) -> str:
+    """Bibliography (CMOS 18, 14.76): up to six names, the first inverted; more than six: the
+    first three followed by et al."""
+    if len(ps) > 6:
+        return f"{ps[0].inverted()}, " + ", ".join(p.natural() for p in ps[1:3]) + ", et al."
+    return bib_names(ps)
+
+
+def chicago_pub(ed: Edition, missing: list[str]) -> str:
+    """`Place: Publisher, Year`. A field the catalog lacks is left out (CMOS 18 treats the
+    place as optional, 14.30), and named in `missing`; no year gives `n.d.`."""
+    place, pub = ed.place.strip(), ed.publisher.strip()
+    if not place:
+        missing.append("place")
+    if not pub:
+        missing.append("publisher")
+    if not ed.year:
+        missing.append("year")
+    year = str(ed.year) if ed.year else NO_DATE
+    if place and pub:
+        return f"{place}: {pub}, {year}"
+    return f"{place or pub}, {year}" if (place or pub) else year
+
+
+def cite_chicago(ed: Edition, page: str | int | None = None, markup: str = "md") -> Citation:
+    """Chicago Manual of Style (18th ed., 2024), notes-bibliography system: full note, short
+    note and bibliography entry for `ed` at printed `page`."""
+    missing: list[str] = []
+    authors, editors, translators = ed.of("author"), ed.of("editor"), ed.of("translator")
+    pg = norm_page(page)
+    full_title, short_title = (re.sub(r"(?<=\d)-(?=\d)", "–", t) for t in title_parts(ed))
+    contribution = ed.kind == "contribution" and ed.host
+    lead = authors or editors
+    lead_ed = not authors and bool(editors)
+    if lead:
+        who_note, who_short, who_bib = (chicago_note_names(lead), chicago_note_names(lead, True),
+                                        chicago_bib_names(lead))
+    else:
+        who_note = who_short = who_bib = ""
+        if ed.kind != "compilation":
+            missing.append("author")
+    ed_tag = (", ed." if len(editors) == 1 else ", eds.") if lead_ed else ""
+
+    note_mid: list[str] = []
+    bib_mid: list[str] = []
+    if editors and not lead_ed:
+        n = join_names([p.natural() for p in editors])
+        note_mid.append(f"ed. {n}")
+        bib_mid.append(f"Edited by {n}")
+    if translators:
+        n = join_names([p.natural() for p in translators])
+        note_mid.append(f"trans. {n}")
+        bib_mid.append(f"Translated by {n}")
+    if ed.edition:
+        note_mid.append(f"{ordinal(ed.edition)} ed.")
+        bib_mid.append(f"{ordinal(ed.edition)} ed.")
+    vol_note = vol_numeric = None
+    if ed.volume and not contribution:
+        vt, vol_numeric = volume_text(ed.volume)
+        note_mid.append(vt)
+        bib_mid.append(vt[0].upper() + vt[1:])
+        vol_note = en_dash(ed.volume)
+    if ed.series and not contribution:
+        name = ed.series.strip()
+        num = series_number(ed.series_number)
+        ser = f"{name}{',' if num and name[-1:].isdigit() else ''} {num}".strip()
+        note_mid.append(ser)
+        bib_mid.append(ser)
+    pub = chicago_pub(ed, missing)
+
+    if contribution:
+        names, host_title = split_host(ed.host, authors)
+        container = f"in <i>{host_title}</i>"
+        if names:
+            container += f", ed. {host_editors(names)}"
+        full = (f"{who_note}, " if who_note else "") + f"“{full_title},” {container}"
+        full += "".join(", " + m for m in note_mid) + f" ({pub})" + (f", {pg}" if pg else "") + "."
+        short = (f"{who_short}, " if who_short else "") + (
+            f"“{short_title},” {pg}." if pg else f"“{short_title}.”")
+        bib = (f"{who_bib}. " if who_bib else "") + f"“{full_title}.” In <i>{host_title}</i>"
+        bib += (f", edited by {host_editors(names)}." if names else ".")
+        bib += "".join(f" {m}." for m in bib_mid) + f" {pub}."
+        return _finish(full, short, bib, missing, markup)
+
+    head = f"{who_note}{ed_tag}, <i>{full_title}</i>" if who_note else f"<i>{full_title}</i>"
+    full = ", ".join([head] + note_mid) + f" ({pub})" + (f", {pg}" if pg else "") + "."
+    pgs = f"{vol_note}:{pg}" if vol_numeric and pg else pg
+    short = (f"{who_short}, " if who_short else "") + f"<i>{short_title}</i>" + \
+        (f", {pgs}" if pgs else "") + "."
+    bib = (f"{who_bib}{ed_tag}. " if who_bib else "") + f"<i>{full_title}</i>."
+    if bib_mid:
+        bib += " " + ". ".join(bib_mid) + "."
+    bib += f" {pub}."
+    return _finish(full, short, bib, missing, markup)
+
+
+# ----------------------------------------------------------------------------- Biblicum rendering
+
+SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+ROMAN_NUM = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"),
+             (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
+
+
+def roman(n: int) -> str:
+    out = ""
+    for v, r in ROMAN_NUM:
+        while n >= v:
+            out, n = out + r, n - v
+    return out
+
+
+def sc(name: str) -> str:
+    """Mark a surname for small capitals (`_finish` turns it into a small-caps span in html,
+    capitals in md and plain text)."""
+    return f"<sc>{name}</sc>"
+
+
+def initials(given: str) -> str:
+    """`Paul J.` -> `P.J.`, `Jean-Paul` -> `J.-P.`, `C. E. B.` -> `C.E.B.` (the *Biblica* form,
+    "W.R. BAKER")."""
+    out = []
+    for tok in given.replace(",", " ").split():
+        if tok.lower() in SUFFIXES:
+            continue
+        parts = [x for x in tok.split("-") if x]
+        out.append("-".join(x[0] + "." for x in parts if x[0].isalpha()))
+    return "".join(out)
+
+
+def pbi_name(p: Person, inverted: bool = False) -> str:
+    """`J. MARCUS`; inverted (bibliography) `MARCUS, J.`; `ORIGEN` for a single name."""
+    fam = sc(p.family) + (f" {p.suffix}" if p.suffix else "")
+    ini = initials(p.given)
+    if not ini:
+        return fam
+    return f"{fam}, {ini}" if inverted else f"{ini} {fam}"
+
+
+def pbi_names(ps: list[Person], short: bool = False, inverted: bool = False) -> str:
+    """Names joined by an en dash (*Biblica*: "A. RAPOPORT-ALBERT – G. GREENBERG"); four or more:
+    the first + et al. (a default: the instructions do not cover it)."""
+    if short:
+        names = [sc(p.family) for p in ps]
+    else:
+        names = [pbi_name(p, inverted and i == 0) for i, p in enumerate(ps)]
+    if len(names) >= 4:
+        return f"{names[0]} et al."
+    return " – ".join(names)
+
+
+def pbi_place_year(ed: Edition, missing: list[str]) -> str:
+    """`New York 2000`, `Grand Rapids, MI ²1989`: place and year, no publisher (*Biblica*); the
+    edition number as a superscript before the year."""
+    place = ed.place.strip()
+    if not place:
+        missing.append("place")
+    if not ed.publisher.strip():
+        missing.append("publisher")
+    if not ed.year:
+        missing.append("year")
+    year = str(ed.year) if ed.year else NO_DATE
+    if ed.edition and ed.edition > 1:
+        year = str(ed.edition).translate(SUPERSCRIPT) + year
+    return f"{place} {year}" if place else year
+
+
+def pbi_page(page: str | int | None) -> str:
+    """A bare page; a range with a hyphen, as the *Biblica* examples print it (378-393)."""
+    if page in (None, ""):
+        return ""
+    return re.sub(r"\s*[-–]\s*", "-", str(page).strip())
+
+
+def pbi_title(ed: Edition) -> tuple[str, str]:
+    """(full title, short title) as markup: the main title in italics and the subtitle in roman
+    (*Biblica*), after a full stop (a default)."""
+    main = ed.title.strip()
+    if ed.series and ed.covers_range and ed.lang == "en" and not re.search(r"\d", main):
+        # the volume's range, as title_parts adds it for Chicago and SBL (Mark 8,27–16,20)
+        main = f"{main} {en_dash(ed.covers_range)}"
+    main = re.sub(r"(?<=\d)-(?=\d)", "–", main)
+    _, short = title_parts(Edition(edition_id="", title=main, lang=ed.lang))
+    if ed.lang == "en":
+        main = headline(main)
+        short = headline(short)
+    full = f"<i>{main}</i>"
+    sub = ed.subtitle.strip()
+    if sub:
+        sub = headline(sub) if ed.lang == "en" else sub
+        full += f". {sub}" if not main.endswith(("?", "!", ".")) else f" {sub}"
+    return full, f"<i>{short}</i>"
+
+
+def cite_biblicum(ed: Edition, page: str | int | None = None, markup: str = "md") -> Citation:
+    """The rules of the Pontifical Biblical Institute as its journal *Biblica* prints them
+    (Editorial Instructions for Contributors): `J. MARCUS, *Mark 1–8* (AB 27; New York 2000)
+    30.` Author's initials and surname in small capitals, italic title, series with number and
+    place and year in one parenthesis, no publisher, a bare page. Short note `MARCUS, *Mark
+    1–8*, 30.` Bibliography (a default: the instructions do not give one) `MARCUS, J., *Mark
+    1–8* (AB 27; New York 2000).`"""
+    missing: list[str] = []
+    authors, editors, translators = ed.of("author"), ed.of("editor"), ed.of("translator")
+    pg = pbi_page(page)
+    full_title, short_title = pbi_title(ed)
+    contribution = ed.kind == "contribution" and ed.host
+    lead = authors or editors
+    lead_ed = not authors and bool(editors)
+    if lead:
+        who_note, who_short, who_bib = (pbi_names(lead), pbi_names(lead, short=True),
+                                        pbi_names(lead, inverted=True))
+    else:
+        who_note = who_short = who_bib = ""
+        if ed.kind != "compilation":
+            missing.append("author")
+    ed_tag = (" (ed.)" if len(editors) == 1 else " (eds.)") if lead_ed else ""
+
+    # parentheses before the publication parenthesis: (ed. X) (trans. Y)
+    pre: list[str] = []
+    if editors and not lead_ed:
+        pre.append(f"({'ed.' if len(editors) == 1 else 'eds.'} {pbi_names(editors)})")
+    if translators:
+        pre.append(f"(trans. {pbi_names(translators)})")
+    inner: list[str] = []
+    if ed.series and not contribution:
+        inner.append(f"{series_abbr(ed.series)} {series_number(ed.series_number)}".strip())
+    inner.append(pbi_place_year(ed, missing))
+    pub = "(" + "; ".join(inner) + ")"
+    vol = ""
+    if ed.volume and not contribution:
+        v = en_dash(ed.volume)
+        vol = roman(int(v)) if v.isdigit() else v.upper() if re.fullmatch(r"[ivxlc]+", v, re.I) else v
+
+    def tail(page_sep: str, with_vol: bool = True) -> str:
+        bits = [vol] if (vol and with_vol) else []
+        if pg:
+            bits.append(pg)
+        return (page_sep + ", ".join(bits)) if bits else ""
+
+    if contribution:
+        names, host_title = split_host(ed.host, authors)
+        container = f"<i>{host_title}</i>"
+        if names:
+            eds = [x.strip() for x in re.split(r"\s+-\s+", names)]
+            container += " (ed. " if len(eds) == 1 else " (eds. "
+            container += " – ".join(_pbi_host_name(x) for x in eds) + ")"
+        body = f"“{full_title.replace('<i>', '').replace('</i>', '')}”, {container}"
+        full = (f"{who_note}, " if who_note else "") + body + " " + " ".join(pre + [pub])
+        full += (f" {pg}" if pg else "") + "."
+        short = (f"{who_short}, " if who_short else "") + \
+            f"“{short_title.replace('<i>', '').replace('</i>', '')}”" + (f", {pg}" if pg else "") + "."
+        bib = (f"{who_bib}, " if who_bib else "") + body + " " + " ".join(pre + [pub]) + "."
+        return _finish(full, short, bib, missing, markup)
+
+    head = (f"{who_note}{ed_tag}, " if who_note else "") + full_title
+    full = " ".join([head] + pre + [pub]) + tail(" ") + "."
+    short = (f"{who_short}, " if who_short else "") + short_title + tail(", ") + "."
+    bib = (f"{who_bib}{ed_tag}, " if who_bib else "") + " ".join([full_title] + pre + [pub])
+    bib += (f" {vol}" if vol else "") + "."
+    return _finish(full, short, bib, missing, markup)
+
+
+def _pbi_host_name(part: str) -> str:
+    """`Allen, C. J.` or `Beale G. K.` (the catalog's host field) -> `C.J. ALLEN`."""
+    m = re.fullmatch(r"(.+?),\s*((?:[A-ZÀ-Ý]\.\s*)+)", part) or \
+        re.fullmatch(r"(.+?)\s+((?:[A-ZÀ-Ý]\.\s*)+)", part)
+    if not m:
+        return part
+    return f"{initials(m.group(2))} {sc(m.group(1))}"
+
+
+# ----------------------------------------------------------------------------- Bible references
+
+# OSIS book -> (Chicago traditional abbreviation, Biblicum abbreviation). Chicago: the
+# "traditional abbreviations" of the Manual (with periods; names of five letters or fewer are
+# not abbreviated). Biblicum: the SBL-style short forms that *Biblica*'s examples use (Gen, Rom),
+# with the two-letter Gospel forms Mt, Mk, Lk, Jn (a default: the instructions give no list).
+BOOKS = {
+    "Gen": ("Gen.", "Gen"), "Exod": ("Exod.", "Exod"), "Lev": ("Lev.", "Lev"),
+    "Num": ("Num.", "Num"), "Deut": ("Deut.", "Deut"), "Josh": ("Josh.", "Josh"),
+    "Judg": ("Judg.", "Judg"), "Ruth": ("Ruth", "Ruth"), "1Sam": ("1 Sam.", "1 Sam"),
+    "2Sam": ("2 Sam.", "2 Sam"), "1Kgs": ("1 Kings", "1 Kgs"), "2Kgs": ("2 Kings", "2 Kgs"),
+    "1Chr": ("1 Chron.", "1 Chr"), "2Chr": ("2 Chron.", "2 Chr"), "Ezra": ("Ezra", "Ezra"),
+    "Neh": ("Neh.", "Neh"), "Esth": ("Esther", "Esth"), "Job": ("Job", "Job"),
+    "Ps": ("Ps.", "Ps"), "Prov": ("Prov.", "Prov"), "Eccl": ("Eccles.", "Qoh"),
+    "Song": ("Song of Sol.", "Song"), "Isa": ("Isa.", "Isa"), "Jer": ("Jer.", "Jer"),
+    "Lam": ("Lam.", "Lam"), "Ezek": ("Ezek.", "Ezek"), "Dan": ("Dan.", "Dan"),
+    "Hos": ("Hosea", "Hos"), "Joel": ("Joel", "Joel"), "Amos": ("Amos", "Amos"),
+    "Obad": ("Obad.", "Obad"), "Jonah": ("Jon.", "Jonah"), "Mic": ("Mic.", "Mic"),
+    "Nah": ("Nah.", "Nah"), "Hab": ("Hab.", "Hab"), "Zeph": ("Zeph.", "Zeph"),
+    "Hag": ("Hag.", "Hag"), "Zech": ("Zech.", "Zech"), "Mal": ("Mal.", "Mal"),
+    "Tob": ("Tob.", "Tob"), "Jdt": ("Jth.", "Jdt"), "AddEsth": ("Add. Esth.", "Add Esth"),
+    "Wis": ("Wisd. of Sol.", "Wis"), "Sir": ("Ecclus.", "Sir"), "Bar": ("Bar.", "Bar"),
+    "EpJer": ("Ep. Jer.", "Ep Jer"), "PrAzar": ("Pr. Azar.", "Pr Azar"), "Sus": ("Sus.", "Sus"),
+    "Bel": ("Bel and Dragon", "Bel"), "PrMan": ("Pr. of Man.", "Pr Man"),
+    "1Macc": ("1 Macc.", "1 Macc"), "2Macc": ("2 Macc.", "2 Macc"), "3Macc": ("3 Macc.", "3 Macc"),
+    "4Macc": ("4 Macc.", "4 Macc"), "1Esd": ("1 Esd.", "1 Esd"), "2Esd": ("2 Esd.", "2 Esd"),
+    "Matt": ("Matt.", "Mt"), "Mark": ("Mark", "Mk"), "Luke": ("Luke", "Lk"), "John": ("John", "Jn"),
+    "Acts": ("Acts", "Acts"), "Rom": ("Rom.", "Rom"), "1Cor": ("1 Cor.", "1 Cor"),
+    "2Cor": ("2 Cor.", "2 Cor"), "Gal": ("Gal.", "Gal"), "Eph": ("Eph.", "Eph"),
+    "Phil": ("Phil.", "Phil"), "Col": ("Col.", "Col"), "1Thess": ("1 Thess.", "1 Thess"),
+    "2Thess": ("2 Thess.", "2 Thess"), "1Tim": ("1 Tim.", "1 Tim"), "2Tim": ("2 Tim.", "2 Tim"),
+    "Titus": ("Titus", "Titus"), "Phlm": ("Philem.", "Phlm"), "Heb": ("Heb.", "Heb"),
+    "Jas": ("James", "Jas"), "1Pet": ("1 Pet.", "1 Pet"), "2Pet": ("2 Pet.", "2 Pet"),
+    "1John": ("1 John", "1 Jn"), "2John": ("2 John", "2 Jn"), "3John": ("3 John", "3 Jn"),
+    "Jude": ("Jude", "Jude"), "Rev": ("Rev.", "Rev"),
+}
+
+
+def ref_text(book: str, ch: int | None, v: int | None = None, ech: int | None = None,
+             ev: int | None = None, style: str | None = None, ff: bool = False,
+             parts: str = "") -> str:
+    """One reference in a style. Chicago: `Mark 1:16–20`, `Mark 1:16–2:12`, `Mark 1–3`.
+    Biblicum (*Biblica*): `Mk 1,16-20`, `Mk 1,16 – 2,12`, `Mk 1–3`. SBL: `Mark 1:16–20`."""
+    st = norm_style(style)
+    chi, pbi = BOOKS.get(book, (book, book))
+    name = pbi if st == "biblicum" else chi if st == "chicago" else book
+    if st == "sbl":
+        name = {"Matt": "Matt", "1Sam": "1 Sam", "2Sam": "2 Sam"}.get(book, re.sub(r"^(\d)", r"\1 ", book))
+    cv, vr, chr_ = (",", "-", " – ") if st == "biblicum" else (":", "–", "–")
+    if ch is None:
+        return name
+    if v is None:
+        s = f"{name} {ch}"
+        if ech and ech != ch:
+            s += f"–{ech}"
+        return s
+    s = f"{name} {ch}{cv}{v}{parts}"
+    if ev is not None:
+        if ech is not None and ech != ch:
+            s += f"{chr_}{ech}{cv}{ev}"
+        else:
+            s += f"{vr}{ev}"
+    if ff:
+        s += "ff."
+    return s
+
+
+def format_ref(text: str, style: str | None = None, lang: str | None = None) -> str:
+    """Bible references found in `text` ("Mk 1,16-20; Mt 5:3", any language the parser reads)
+    written in `style`, joined by semicolons. Text with no reference comes back unchanged."""
+    import bibleref
+    refs = bibleref.query_refs(text, lang=lang)
+    if not refs:
+        return text
+    out: list[str] = []
+    prev = None
+    for r in refs:
+        t = ref_text(r.book, r.chapter, r.verse, r.end_chapter, r.end_verse, style, r.ff, r.parts)
+        if r.book == prev and r.chapter is not None:      # Mt 5,3; 6,9-13: the book once
+            t = t[len(ref_text(r.book, None, style=style)) + 1:]
+        out.append(t)
+        prev = r.book
+    return "; ".join(out)
+
+
 def _finish(full: str, short: str, bib: str, missing: list[str], markup: str) -> Citation:
     def fmt(s: str) -> str:
         s = re.sub(r"(?<=[A-Za-z])\.\.(?!\.)", ".", s).replace(".”.", ".”")
         s = re.sub(r"([?!])(</i>)?\.", r"\1\2", s)
         if markup == "html":
-            return s
+            return re.sub(r"<sc>(.*?)</sc>", r'<span style="font-variant:small-caps">\1</span>', s)
+        s = re.sub(r"<sc>(.*?)</sc>", lambda m: m.group(1).upper(), s)
         if markup == "plain":
             return re.sub(r"</?i>", "", s)
         return re.sub(r"</?i>", "*", s)
@@ -618,7 +1026,7 @@ def export(db: Path, out: Path, sample_page: str | None = None) -> dict:
         bib_lines.append((sort_key(e), c.bibliography))
     bib_lines.sort()
     (out / "bibliography.md").write_text(
-        "# Catalog bibliography (SBL, generated by tools/cite.py)\n\n"
+        "# Catalog bibliography (Chicago, generated by tools/cite.py)\n\n"
         + "\n\n".join(b for _, b in bib_lines) + "\n", encoding="utf-8")
     with open(out / "missing.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
@@ -698,10 +1106,14 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--db", help="catalog.sqlite (default build/catalog.sqlite)")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("render", help="SBL citation of one edition")
+    r = sub.add_parser("render", help="citation of one edition")
     r.add_argument("edition_id")
     r.add_argument("--page", help="printed page or range")
     r.add_argument("--markup", choices=["md", "html", "plain"], default="md")
+    r.add_argument("--style", choices=list(STYLES), default=DEFAULT_STYLE)
+    f = sub.add_parser("ref", help="Bible references in a style")
+    f.add_argument("text")
+    f.add_argument("--style", choices=list(STYLES), default=DEFAULT_STYLE)
     e = sub.add_parser("export", help="write build/cite/")
     e.add_argument("--out", default=str(ROOT / "build" / "cite"))
     c = sub.add_parser("check", help="validate the export")
@@ -713,11 +1125,13 @@ def main(argv: list[str] | None = None) -> int:
         if not ed:
             print(f"no edition {a.edition_id}", file=sys.stderr)
             return 1
-        cit = cite(ed, a.page, a.markup)
+        cit = cite(ed, a.page, a.markup, a.style)
         print(f"Full note:  {cit.full_note}\nShort note: {cit.short_note}\n"
               f"Bibliography: {cit.bibliography}")
         if cit.missing:
             print(f"Missing: {', '.join(cit.missing)}")
+    elif a.cmd == "ref":
+        print(format_ref(a.text, a.style))
     elif a.cmd == "export":
         print(json.dumps(export(db, Path(a.out)), indent=1))
     else:

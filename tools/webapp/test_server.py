@@ -164,7 +164,7 @@ def lib(monkeypatch, tmp_path):
                gospel=["Mark"], source="Commentari - Marco/Rossi, A., Marco (2001).pdf")
         + "<!-- p. 10 | pdf 12 -->\nIl seme cresce da sé (Mc 4,28).\n\n<!-- p. 11 | pdf 13 -->\nAltro testo.\n",
         encoding="utf-8")
-    body = "\n\n".join(f"Đoạn {i}: Chúa Giê-su nói về hạt giống (Mc 4,{i % 30 + 1})." for i in range(1, 200))
+    body = "\n\n".join(f"Đoạn {i}: Chúa Giêsu nói về hạt giống (Mc 4,{i % 30 + 1})." for i in range(1, 200))
     (d / "Nguyen, B., Mark (2022) VIET.docx.md").write_text(
         _front(book_id="bbbb00000002", author=["Nguyen, B."], title="Mark", year="2022", lang="vi",
                gospel=["Mark"], kind="docx", source="Commentari - Marco/Nguyen, B., Mark (2022) VIET.docx")
@@ -208,6 +208,11 @@ def test_read_pageless_through_http_is_200(lib):
         assert code == 200 and body["pages"][0]["printed_page"] == "10" and body["next"] == 13
         code, _, body = get(base + "/api/cite?book=aaaa00000001&pdf=12")
         assert code == 200 and "pageless" not in body and body["printed_page"] == "10"
+        assert body["style"] == "chicago"                     # P8.7: Chicago by default
+        code, _, body = get(base + "/api/cite?book=aaaa00000001&pdf=12&style=biblicum&ref=Mc+1,16-20")
+        assert code == 200 and body["style"] == "biblicum" and body["ref"] == "Mk 1,16-20"
+        code, _, body = get(base + "/api/cite?book=aaaa00000001&pdf=12&style=apa")
+        assert "unknown citation style" in body.get("error", "")
     finally:
         srv.shutdown()
 
