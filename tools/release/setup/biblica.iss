@@ -2,6 +2,8 @@
 ; Built in biblica-app's CI with Inno Setup 6 (ISCC /DAppVersion=X.Y.Z biblica.iss). Per user, no
 ; administrator. It holds no install logic: it copies install.ps1 and uninstall.ps1 from the same
 ; release, runs install.ps1 hidden and shows its progress. Re-running the exe repairs or upgrades.
+; It never asks for the owner's configuration passphrase (P8.5l, decision 0073): the install is
+; local-only, and the bundle is imported at the cutover from the tray ("Nhập cấu hình từ máy Mac…").
 ;   /INSTALLARGS="..."  extra install.ps1 arguments (advanced and tests)
 ;   /REMOVEDATA         with the uninstaller: also remove the data
 #ifndef AppVersion
@@ -33,7 +35,7 @@ Name: "vi"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 vi.WelcomeLabel1=Cài đặt Biblica
-vi.WelcomeLabel2=Trình cài đặt sẽ tải ứng dụng Biblica (có chữ ký), dữ liệu thư viện từ OneDrive (khoảng 5 GB) và cấu hình của người quản trị, rồi cho Biblica tự chạy mỗi khi đăng nhập.%n%nKhông cần quyền quản trị. Có thể mất 30 đến 60 phút.
+vi.WelcomeLabel2=Trình cài đặt sẽ tải ứng dụng Biblica (có chữ ký) và dữ liệu thư viện từ OneDrive (khoảng 5 GB), rồi cho Biblica tự chạy mỗi khi đăng nhập. Biblica dùng trên chính máy này; trang web công khai chỉ bật khi chuyển máy chủ, cùng người quản trị.%n%nKhông cần quyền quản trị. Có thể mất 30 đến 60 phút.
 vi.ButtonNext=&Tiếp >
 vi.ButtonBack=< &Quay lại
 vi.ButtonCancel=Huỷ
@@ -48,10 +50,6 @@ vi.ReadyLabel2b=Bấm "Cài đặt" để bắt đầu.
 vi.ConfirmUninstall=Gỡ Biblica khỏi máy này?
 
 [CustomMessages]
-vi.PassCaption=Gói cấu hình
-vi.PassDescription=Mật khẩu do người quản trị gửi qua tin nhắn
-vi.PassInfo=Nhập mật khẩu của gói cấu hình (6 nhóm 4 ký tự, ví dụ ABCD-EFGH-…). Nếu đây là lần cài lại và cấu hình đã có, có thể để trống.
-vi.PassLabel=Mật khẩu:
 vi.ProgCaption=Đang cài đặt Biblica
 vi.ProgDescription=Vui lòng chờ; có thể mất 30 đến 60 phút khi tải dữ liệu lần đầu.
 vi.Step_tools=Đang cài công cụ (uv, ripgrep, cloudflared)…
@@ -60,7 +58,17 @@ vi.Step_data=Đang tải dữ liệu thư viện từ OneDrive…
 vi.Step_config=Đang mở gói cấu hình…
 vi.Step_tasks=Đang đăng ký các tác vụ tự chạy…
 vi.Step_checks=Đang tự kiểm tra và khởi động máy chủ…
-vi.Failed=Cài đặt chưa xong (mã %1). Xem chi tiết bên dưới và trong %2.
+vi.Failed=Cài đặt chưa xong (mã %1).
+vi.FailedTitle=Cài đặt Biblica chưa xong
+vi.LogsAt=Nhật ký cài đặt ở thư mục: %1
+vi.NoReason=Trình cài đặt (install.ps1) dừng mà không ghi lý do. Thường là PowerShell bị chặn trên máy này, hoặc tệp cài đặt bị hỏng: tải lại BiblicaSetup rồi chạy lại. Nếu vẫn lỗi, chụp màn hình thông báo này gửi người quản trị.
+vi.TechOutput=Thông báo kỹ thuật của PowerShell:
+vi.BtnOpenLogs=Mở thư mục nhật ký
+vi.BtnCopy=Sao chép nội dung lỗi
+vi.BtnClose=Đóng
+vi.Copied=Đã sao chép nội dung lỗi. Dán (Ctrl+V) vào email hoặc tin nhắn gửi người quản trị.
+vi.FailedHeading=Biblica chưa cài xong
+vi.FailedFinish=Cài đặt dừng lại trước khi xong. Làm theo hướng dẫn trong thông báo lỗi vừa hiện, rồi chạy lại BiblicaSetup.%n%nLý do:%n%1
 vi.RemoveData=Xóa dữ liệu thư viện (khoảng 10 GB)? Chọn "No" để giữ lại cho lần cài sau.
 vi.ClaudeLogin=Đăng nhập Claude cho trợ lý "Hỏi Biblica" ngay bây giờ?%n%nTrình duyệt sẽ mở trang đăng nhập của Claude; bạn tự đăng nhập bằng tài khoản Claude của mình. Có thể làm sau, từ biểu tượng cạnh đồng hồ (chuột phải > Đăng nhập lại Claude).
 
@@ -78,18 +86,13 @@ Type: files; Name: "{userprograms}\Biblica.url"
 
 [Code]
 var
-  PassPage: TInputQueryWizardPage;
   RemoveData: Boolean;
+  InstallFailed: Boolean;
+  FailReason: String;
 
 function PowerShellExe: String;
 begin
   Result := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
-end;
-
-procedure InitializeWizard;
-begin
-  PassPage := CreateInputQueryPage(wpWelcome, CustomMessage('PassCaption'), CustomMessage('PassDescription'), CustomMessage('PassInfo'));
-  PassPage.Add(CustomMessage('PassLabel'), True);
 end;
 
 function StepLabel(const Step: String): String;
@@ -117,23 +120,91 @@ begin
   if I = 0 then Result := T else Result := Copy(T, 1, I - 1);
 end;
 
+function TailLines(const FileName: String; N: Integer): String;
+var
+  L: TArrayOfString;
+  I, First: Integer;
+begin
+  Result := '';
+  if not LoadStringsFromFile(FileName, L) then Exit;
+  First := GetArrayLength(L) - N;
+  if First < 0 then First := 0;
+  for I := First to GetArrayLength(L) - 1 do
+    if Trim(L[I]) <> '' then Result := Result + Trim(L[I]) + #13#10;
+end;
+
+procedure CopyToClipboard(const Text: String);
+var
+  F: String;
+  A: TArrayOfString;
+  Code: Integer;
+begin
+  { Inno has no clipboard call: PowerShell's Set-Clipboard reads a UTF-8 file (Vietnamese kept) }
+  F := ExpandConstant('{tmp}\biblica-error.txt');
+  SetArrayLength(A, 1);
+  A[0] := Text;
+  if SaveStringsToUTF8File(F, A, False) then
+    Exec(PowerShellExe, '-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Get-Content -Raw -Encoding UTF8 -LiteralPath ''' + F + ''' | Set-Clipboard"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+function FirstReason(const Detail: String): String;
+var
+  T: String;
+  I: Integer;
+begin
+  { the first line of the reason, for the last page (the whole text is in the dialog) }
+  T := Detail;
+  if Pos('LỖI:', T) = 1 then
+  begin
+    I := Pos(#10, T);
+    if I > 0 then T := Copy(T, I + 1, Length(T)) else T := '';
+  end;
+  I := Pos(#10, T);
+  if I > 0 then T := Copy(T, 1, I - 1);
+  Result := Trim(T);
+end;
+
+procedure ShowFailure(Code: Integer; const Reason, LogPath: String);
+var
+  Text: String;
+  R, Err: Integer;
+  HaveLogs: Boolean;
+begin
+  { the reason install.ps1 wrote, the log folder only if it exists, and two helpers: open the
+    log folder, copy the error for the owner; the dialog comes back after each until "Đóng" }
+  HaveLogs := DirExists(LogPath);
+  Text := FmtMessage(CustomMessage('Failed'), [IntToStr(Code)]) + #13#10#13#10 + Reason;
+  if HaveLogs then Text := Text + #13#10 + FmtMessage(CustomMessage('LogsAt'), [LogPath]);
+  repeat
+    if HaveLogs then
+      R := SuppressibleTaskDialogMsgBox(CustomMessage('FailedTitle'), Text, mbError, MB_YESNOCANCEL,
+        [CustomMessage('BtnOpenLogs'), CustomMessage('BtnCopy'), CustomMessage('BtnClose')], 0, IDCANCEL)
+    else
+      R := SuppressibleTaskDialogMsgBox(CustomMessage('FailedTitle'), Text, mbError, MB_OKCANCEL,
+        [CustomMessage('BtnCopy'), CustomMessage('BtnClose')], 0, IDCANCEL);
+    if HaveLogs and (R = IDYES) then
+      ShellExec('open', LogPath, '', '', SW_SHOWNORMAL, ewNoWait, Err)
+    else if (HaveLogs and (R = IDNO)) or ((not HaveLogs) and (R = IDOK)) then
+    begin
+      CopyToClipboard(Text);
+      SuppressibleMsgBox(CustomMessage('Copied'), mbInformation, MB_OK, IDOK);
+    end;
+  until (R = IDCANCEL) or (R = 0);
+end;
+
 procedure RunInstall;
 var
   Prog: TOutputProgressWizardPage;
-  ProgFile, PassFile, Params, CmdParams, Line, Detail, LogPath: String;
+  ProgFile, ErrFile, Params, CmdParams, Line, Detail, LogPath, Tech: String;
   Lines, Summary: TArrayOfString;
   Code, Waited, Stalled, LastCount, Pct, Mb: Integer;
   Done: Boolean;
 begin
   ProgFile := ExpandConstant('{tmp}\progress.txt');
-  PassFile := ExpandConstant('{tmp}\handover-pass.txt');
+  ErrFile := ExpandConstant('{tmp}\install-stderr.txt');
   LogPath := ExpandConstant('{localappdata}\Biblica\logs');
   Params := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ExpandConstant('{app}\install.ps1') + '" -NoPrompt -ProgressFile "' + ProgFile + '"';
-  if Trim(PassPage.Values[0]) <> '' then
-  begin
-    SaveStringToFile(PassFile, Trim(PassPage.Values[0]), False);
-    Params := Params + ' -HandoverPassphraseFile "' + PassFile + '"';
-  end;
   Params := Params + ' ' + ExpandConstant('{param:INSTALLARGS|}');
   Prog := CreateOutputProgressPage(CustomMessage('ProgCaption'), CustomMessage('ProgDescription'));
   Prog.Show;
@@ -141,8 +212,9 @@ begin
   try
     Prog.SetText(StepLabel('tools'), '');
     { cmd appends "D|<exit code>" after powershell ends, whatever happened inside it, so the
-      page never waits on a run that died before install.ps1 could write its own D line }
-    CmdParams := '/v:on /s /c ""' + PowerShellExe + '" ' + Params + ' & echo D^|!ERRORLEVEL!>>"' + ProgFile + '""';
+      page never waits on a run that died before install.ps1 could write its own D line; its
+      stderr goes to a file, shown when install.ps1 could not write a reason itself }
+    CmdParams := '/v:on /s /c ""' + PowerShellExe + '" ' + Params + ' 2>"' + ErrFile + '" & echo D^|!ERRORLEVEL!>>"' + ProgFile + '""';
     Log('running: cmd.exe ' + CmdParams);
     if not Exec(ExpandConstant('{cmd}'), CmdParams, ExpandConstant('{app}'), SW_HIDE, ewNoWait, Code) then
       RaiseException('cmd could not be started');
@@ -174,7 +246,6 @@ begin
         Prog.SetProgress(0, 100);
     end;
   finally
-    DeleteFile(PassFile);
     Prog.Hide;
   end;
   if not Done then Log('install.ps1: no progress for 30 min, giving up');
@@ -183,7 +254,18 @@ begin
     for Pct := 0 to GetArrayLength(Summary) - 1 do Detail := Detail + Summary[Pct] + #13#10;
   Log('install.ps1 exit code ' + IntToStr(Code) + #13#10 + Detail);
   if Code <> 0 then
-    MsgBox(FmtMessage(CustomMessage('Failed'), [IntToStr(Code), LogPath]) + #13#10#13#10 + Detail, mbError, MB_OK)
+  begin
+    InstallFailed := True;
+    if Trim(Detail) = '' then
+    begin
+      Detail := CustomMessage('NoReason');
+      Tech := TailLines(ErrFile, 12);
+      if Tech <> '' then Detail := Detail + #13#10#13#10 + CustomMessage('TechOutput') + #13#10 + Tech;
+      Log('install.ps1 stderr:' + #13#10 + Tech);
+    end;
+    FailReason := FirstReason(Detail);
+    ShowFailure(Code, Detail, LogPath);
+  end
   else if not WizardSilent then
   begin
     MsgBox(Detail, mbInformation, MB_OK);
@@ -198,6 +280,22 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then RunInstall;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  { never "Đã cài xong" after a failed install.ps1 }
+  if (CurPageID = wpFinished) and InstallFailed then
+  begin
+    WizardForm.FinishedHeadingLabel.Caption := CustomMessage('FailedHeading');
+    WizardForm.FinishedLabel.Caption := FmtMessage(CustomMessage('FailedFinish'), [FailReason]);
+  end;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  { a failed install.ps1 makes the exe exit with 1 (silent runs, CI) }
+  if InstallFailed then Result := 1 else Result := 0;
 end;
 
 function InitializeUninstall: Boolean;

@@ -179,6 +179,28 @@ jobs:
             -ReleaseDir "$fx\release" -TrustedKeyFile "$fx\pub.pem" -DataSource "$fx\data" -ConfigFrom "$fx\config" -Port 8790 -NoTunnel -SkipTools
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not (Test-Path "$env:LOCALAPPDATA\Biblica\run-server.ps1")) { throw 'launcher not repaired' }
+      - name: the configuration import alone (-ConfigOnly, as the tray's "Nhập cấu hình từ máy Mac…" runs it)
+        # P8.5l, decision 0073: BiblicaSetup asks no passphrase; the owner's bundle is imported at
+        # the cutover through this path (passphrase file read once and deleted, summary, restart)
+        shell: powershell
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fx'
+          $pp = Join-Path $env:TEMP 'ci-import-pass.txt'
+          Copy-Item "$fx\handover-pass.txt" $pp
+          $prog = Join-Path $env:TEMP 'ci-import-progress.txt'
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/install.ps1 -ConfigOnly -NoPrompt `
+            -TrustedKeyFile "$fx\pub.pem" -HandoverPassphraseFile $pp -ProgressFile $prog -Port 8790 -NoTunnel
+          $code = $LASTEXITCODE
+          Get-Content "$prog.summary.txt" -Encoding UTF8 | Write-Host
+          if ($code -ne 0) { throw "-ConfigOnly exit $code" }
+          if (Test-Path $pp) { throw 'the passphrase file was not deleted' }
+          if ((Get-Content $prog)[-1] -ne 'D|0') { throw 'no D|0 line' }
+          if (-not (Select-String -Path "$prog.summary.txt" -Pattern 'Đã nhập cấu hình' -Encoding UTF8 -Quiet)) { throw 'no import line in the summary' }
+          if ((Get-Content "$env:LOCALAPPDATA\Biblica\app\current\VERSION").Trim() -ne '9.9.9') { throw 'the app changed' }
+          $end = (Get-Date).AddSeconds(180); $s = $null
+          do { Start-Sleep 3; try { $s = Invoke-RestMethod -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:8790/api/status } catch { $s = $null } } while (-not $s -and (Get-Date) -lt $end)
+          if (-not $s) { throw 'the server did not come back after the import' }
+          Write-Host 'imported; the server answers again'
       - name: a release signed by another key is refused
         shell: powershell
         run: |
@@ -377,7 +399,8 @@ jobs:
   setup:
     # P8.5i: BiblicaSetup.exe (Inno Setup 6) built from this commit, installed with /VERYSILENT
     # (fixture release and data, the encrypted handover bundle), the tray icon and shortcuts
-    # checked, then the uninstaller (data kept). The tray's state logic runs under Pester.
+    # checked, then the uninstaller (data kept). The tray's state logic and install.ps1's error
+    # paths (P8.5l: the reason in the summary before D, the log) run under Pester.
     runs-on: windows-latest
     timeout-minutes: 40
     env:
@@ -387,12 +410,12 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
-      - name: tray state logic (Pester)
+      - name: tray state logic and installer error paths (Pester)
         shell: powershell
         run: |
           Install-Module Pester -MinimumVersion 5.5 -Force -SkipPublisherCheck -Scope CurrentUser
           Import-Module Pester -MinimumVersion 5.5
-          $r = Invoke-Pester -Path tools/release/tray -PassThru -Output Detailed
+          $r = Invoke-Pester -Path tools/release/tray, tools/release/setup -PassThru -Output Detailed
           if ($r.FailedCount -gt 0 -or $r.PassedCount -eq 0) { exit 1 }
       - name: Inno Setup and the exe
         shell: powershell
@@ -465,12 +488,50 @@ jobs:
           Write-Host '--- setup.log'; Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 60 -ErrorAction SilentlyContinue
           Get-ChildItem $env:TEMP -Recurse -Filter 'progress.txt*' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "--- $($_.FullName)"; Get-Content $_.FullName -Tail 20 }
 
+  python-env:
+    # P8.5l: the interpreter install.ps1 pins (its -Python default, x64 CPython 3.13 managed by
+    # uv; emulated on Windows on Arm, where torch and sqlite-vec have no win_arm64 wheels)
+    # builds every PC script's environment from wheels only (UV_NO_BUILD, as on the PC: no
+    # compiler there): datasync, handover, the updater and the server's --self-check, on x64
+    # and on ARM64. A field install on Windows 11 ARM took a prerelease 3.15 without a pin and
+    # tried to compile cryptography.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: environments from the pinned interpreter (wheels only)
+        shell: powershell
+        run: |
+          $m = Select-String -Path tools/release/install.ps1 -Pattern "\[string\]\`$Python = '([^']+)'" | Select-Object -First 1
+          if (-not $m) { throw 'no -Python default in install.ps1' }
+          $env:UV_PYTHON = $m.Matches[0].Groups[1].Value
+          $env:UV_PYTHON_PREFERENCE = 'only-managed'
+          $env:UV_NO_BUILD = '1'
+          $env:PYTHONUTF8 = '1'
+          Write-Host "UV_PYTHON=$env:UV_PYTHON on $env:PROCESSOR_ARCHITECTURE"
+          $py = & uv run --no-project python -c "import platform, sys; print(platform.machine(), sys.version.split()[0], sys.implementation.name)"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Write-Host "python: $py"
+          if ($py -notmatch '^AMD64 3\.13\.\d+ cpython$') { throw "expected x64 CPython 3.13, got $py" }
+          foreach ($s in 'tools/release/datasync.py', 'tools/release/handover.py', 'tools/release/updater.py') {
+            & uv run --quiet --script $s --help | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "${s}: environment failed" }
+            Write-Host "${s}: ok"
+          }
+          & uv run --script tools/webapp/server.py --self-check
+          if ($LASTEXITCODE -ne 0) { throw 'server.py --self-check failed' }
+
   release:
     # A tag vX.Y.Z: the reproducible zip, BiblicaSetup-X.Y.Z.exe, and SHA256SUMS listing both,
     # attached to the release. The maintainer checks that the zip line equals a local build and
     # signs this SHA256SUMS (tools/release/release.sh); the signing key is never in GitHub.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [tests, frontend, installer, updater, setup]
+    needs: [tests, frontend, installer, updater, setup, python-env]
     runs-on: windows-latest
     timeout-minutes: 20
     permissions:

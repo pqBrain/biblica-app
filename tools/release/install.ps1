@@ -10,6 +10,14 @@
   It is idempotent: run it again to repair or to update. Each step checks what is already there.
   Add -WhatIf to print every action without doing any of them.
 
+  Every run (except -WhatIf) is logged to %LOCALAPPDATA%\Biblica\logs\install-<time>.log, a
+  folder made first thing (P8.5l). A failure prints its reason and the fix in plain Vietnamese,
+  and with -ProgressFile writes them to <ProgressFile>.summary.txt before the D line, so
+  BiblicaSetup.exe shows them. Without -DataSource the data folder is looked for under every
+  OneDrive root (OneDriveCommercial, OneDriveConsumer, OneDrive, the OneDrive client's accounts,
+  %USERPROFILE%\OneDrive*); when it is missing the message lists what was searched and says
+  whether only a personal OneDrive is signed in.
+
   Steps:
    1. Tools: uv, ripgrep and cloudflared through winget; without winget, from their official
       download pages into %LOCALAPPDATA%\Biblica\bin. Python itself comes through uv.
@@ -56,10 +64,19 @@
   to the user's own temp folder; never on the command line).
 .PARAMETER ProgressFile
   Progress for BiblicaSetup.exe's progress page, one ASCII line per event: `P|<step>|<pct>|<mb>`,
-  and at the end `D|<exit code>`. The summary goes to <ProgressFile>.summary.txt (UTF-8).
+  and at the end `D|<exit code>`. The summary goes to <ProgressFile>.summary.txt (UTF-8), written
+  before the D line; after a failure its first line is "LỖI: cài đặt chưa xong." and the reason.
 .PARAMETER NoPrompt
-  Never ask (a hidden run): without a passphrase the configuration bundle is skipped and the
-  existing configuration is kept.
+  Never ask (a hidden run, as BiblicaSetup.exe runs it): without a passphrase the configuration
+  bundle is skipped and the existing configuration is kept. Since P8.5l the Setup never asks
+  for the passphrase: a new install is local-only (http://127.0.0.1:<port>) with a web.json made
+  here, and the owner's bundle is imported later with -ConfigOnly.
+.PARAMETER ConfigOnly
+  Only import the owner's encrypted configuration bundle (P8.5l, decision 0073): verify, ask or
+  read the passphrase, write web.json, chat_about.md and the tunnel, register and start the
+  tunnel task (-NoTunnel: registered, off), restart the server so it loads the public host
+  names. The tray menu "Nhập cấu hình từ máy Mac…" runs it with -HandoverPassphraseFile, at the
+  cutover (tools/release/cutover.md). Nothing else is installed or changed.
 .PARAMETER ConfigFrom
   Advanced: a plain folder with web.json, chat_about.md and tunnel\ instead of the bundle.
 .PARAMETER Port
@@ -75,6 +92,12 @@
   version, passed to the official installer (https://claude.ai/install.ps1); winget
   (Anthropic.ClaudeCode) is the fallback. Login is the user's own step in the browser
   (tools/release/claude-login.ps1, also in the tray menu); the installer never handles it.
+.PARAMETER Python
+  The interpreter of every `uv run` here, in the launchers and in the updater (P8.5l): a uv
+  Python request, default cpython-3.13-windows-x86_64-none (x64 CPython managed by uv, also on
+  Windows on Arm, where torch and sqlite-vec have no win_arm64 wheels). Set as UV_PYTHON with
+  UV_PYTHON_PREFERENCE=only-managed, so uv never picks a prerelease or a system Python, and
+  UV_NO_BUILD=1 (wheels only: a missing wheel fails at once with uv's reason, never a compile).
 .PARAMETER SkipClaude
   Do not install the Claude CLI.
 .PARAMETER ReleaseDir
@@ -103,6 +126,7 @@ param(
     [string]$HandoverPassphraseFile,
     [string]$ProgressFile,
     [switch]$NoPrompt,
+    [switch]$ConfigOnly,
     [string]$ConfigFrom,
     [string]$PdfLink,
     [string[]]$PublicHost,
@@ -116,6 +140,7 @@ param(
     [switch]$SetPowerPlan,
     [switch]$SkipTools,
     [string]$ClaudeVersion = 'stable',
+    [string]$Python = 'cpython-3.13-windows-x86_64-none',
     [switch]$SkipClaude,
     [switch]$SkipData,
     [switch]$NoTasks,
@@ -146,6 +171,10 @@ $Summary = New-Object System.Collections.Generic.List[string]
 $Warnings = New-Object System.Collections.Generic.List[string]
 $Utf8 = New-Object System.Text.UTF8Encoding $false
 $IsDryRun = [bool]$WhatIfPreference
+# P8.5l: one interpreter for every uv run (children inherit it; the launchers set the same)
+$env:UV_PYTHON = $Python
+$env:UV_PYTHON_PREFERENCE = 'only-managed'
+$env:UV_NO_BUILD = '1'                       # wheels only: the PC has no compiler, a source build cannot work
 
 function Write-Step([string]$Text) { Write-Host "==> $Text" -ForegroundColor Cyan }
 function Add-Summary([string]$Text) { $Summary.Add($Text) | Out-Null }
@@ -155,6 +184,7 @@ $ProgressWeights = @{ tools = 0; app = 10; data = 25; config = 85; tasks = 90; c
 function Write-InstallProgress([string]$Step, [string]$Label, [double]$Pct = -1, [double]$Mb = -1) {
     # One ASCII line per event for BiblicaSetup.exe (no-op without -ProgressFile); the exe has
     # its own Vietnamese label per step, $Label is for the console
+    $script:CurrentStep = $Step
     if (-not $ProgressFile) { return }
     $p = if ($Pct -ge 0) { $Pct } else { $ProgressWeights[$Step] }
     $line = 'P|{0}|{1}|{2}' -f $Step, [int][math]::Round($p), $(if ($Mb -ge 0) { [int][math]::Round($Mb) } else { -1 })
@@ -183,17 +213,27 @@ function Set-PrivateAcl([string]$Path) {
     }
 }
 
-function Invoke-Capture([string]$Exe, [string[]]$Arguments, [switch]$WithStderr) {
+function Invoke-Capture([string]$Exe, [string[]]$Arguments, [switch]$WithStderr, [switch]$SplitStderr) {
     # Native programs write progress to stderr; under ErrorActionPreference=Stop, Windows
-    # PowerShell 5.1 would turn that into a terminating error. Returns @{ Out; Code }.
+    # PowerShell 5.1 would turn that into a terminating error. Returns @{ Out; Err; Code }:
+    # -WithStderr mixes stderr into Out, -SplitStderr keeps it apart in Err (for error messages).
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
+    $err = @()
     try {
         if ($WithStderr) { $o = & $Exe @Arguments 2>&1 | ForEach-Object { "$_" } }
+        elseif ($SplitStderr) {
+            $ef = [System.IO.Path]::GetTempFileName()
+            try {
+                $o = & $Exe @Arguments 2>$ef
+                $code = $LASTEXITCODE
+                $err = @(Get-Content -LiteralPath $ef -ErrorAction SilentlyContinue | ForEach-Object { "$_" })
+            } finally { Remove-Item -LiteralPath $ef -Force -ErrorAction SilentlyContinue }
+        }
         else { $o = & $Exe @Arguments 2>$null }
-        $code = $LASTEXITCODE
+        if (-not $SplitStderr) { $code = $LASTEXITCODE }
     } finally { $ErrorActionPreference = $old }
-    return @{ Out = @($o); Code = $code }
+    return @{ Out = @($o); Err = $err; Code = $code }
 }
 
 # ------------------------------------------------------------------ 1. tools
@@ -396,7 +436,7 @@ function Install-App {
         $vpy = Join-Path $dl 'verify_release.py'
         Write-TextFile $vpy $VerifyPy
         $r = Invoke-Capture $Uv @('run', '--quiet', '--script', $vpy, $dl, $pem) -WithStderr
-        if ($r.Code -ne 0) { throw "release $ver REFUSED: $($r.Out -join ' ')" }
+        if ($r.Code -ne 0) { throw (New-StepError "release $ver REFUSED (uv run exit $($r.Code))" $r.Out) }
         Write-Host "    $($r.Out -join ' ')"
         $dest = Join-Path $appRoot $ver
         if (-not (Test-Path -LiteralPath (Join-Path $dest 'VERSION'))) {
@@ -462,28 +502,196 @@ function Sync-Data {
     $p.WaitForExit()
     $code = $p.ExitCode
     $outLines = @(Get-Content -LiteralPath $outF -ErrorAction SilentlyContinue)
-    Get-Content -LiteralPath $errF -ErrorAction SilentlyContinue | Select-Object -Last 5 | ForEach-Object { Write-Host "    $_" }
+    $errLines = @(Get-Content -LiteralPath $errF -ErrorAction SilentlyContinue)
+    $errLines | Select-Object -Last 5 | ForEach-Object { Write-Host "    $_" }
     Remove-Item -LiteralPath $outF, $errF -Force -ErrorAction SilentlyContinue
-    if ($code -ne 0) { throw "data sync failed (the current data, if any, is unchanged)" }
+    if ($code -ne 0) { throw (New-StepError "data sync failed, exit $code (the current data, if any, is unchanged)" ($outLines + $errLines)) }
     $r = ($outLines | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) | ConvertFrom-Json
     $what = if (Get-Prop $r 'up_to_date') { 'đã mới nhất' } else { "$(Get-Prop $r 'fetched_shards') phần tải về" }
     Add-Summary "Dữ liệu: phiên bản $(Get-Prop $r 'data_version') ($what)."
 }
 
+function Get-OneDriveRoot {
+    # Every OneDrive folder of this user, with its kind: 'work' (OneDrive for work or school,
+    # where the owner's shared Biblica folder lives), 'personal' or 'unknown'. From the
+    # environment (OneDriveCommercial, OneDriveConsumer, OneDrive), the OneDrive client's
+    # accounts in the registry (UserFolder of Business1.., Personal) and %USERPROFILE%\OneDrive*.
+    param([string]$AccountsKey = 'HKCU:\Software\Microsoft\OneDrive\Accounts')
+    $found = New-Object System.Collections.Generic.List[object]
+    $add = {
+        param([string]$Path, [string]$Kind, [string]$From)
+        if (-not $Path) { return }
+        $full = $Path.TrimEnd('\', '/')
+        $same = @($found | Where-Object { $_.Path -eq $full })
+        if ($same.Count) {
+            if ($same[0].Kind -eq 'unknown' -and $Kind -ne 'unknown') { $same[0].Kind = $Kind }
+            return
+        }
+        $found.Add([pscustomobject]@{ Path = $full; Kind = $Kind; From = $From; Exists = [bool](Test-Path -LiteralPath $full) }) | Out-Null
+    }
+    & $add $env:OneDriveCommercial 'work' 'OneDriveCommercial'
+    & $add $env:OneDriveConsumer 'personal' 'OneDriveConsumer'
+    if ($AccountsKey -and (Test-Path -LiteralPath $AccountsKey -ErrorAction SilentlyContinue)) {
+        foreach ($k in @(Get-ChildItem -LiteralPath $AccountsKey -ErrorAction SilentlyContinue)) {
+            $folder = Get-Prop (Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue) 'UserFolder'
+            $kind = if ($k.PSChildName -eq 'Personal') { 'personal' } elseif ($k.PSChildName -like 'Business*') { 'work' } else { 'unknown' }
+            & $add $folder $kind "registry $($k.PSChildName)"
+        }
+    }
+    & $add $env:OneDrive 'unknown' 'OneDrive'
+    if ($env:USERPROFILE -and (Test-Path -LiteralPath $env:USERPROFILE)) {
+        foreach ($d in @(Get-ChildItem -LiteralPath $env:USERPROFILE -Directory -Filter 'OneDrive*' -ErrorAction SilentlyContinue)) {
+            $kind = if ($d.Name -like 'OneDrive - *') { 'work' } elseif ($d.Name -eq 'OneDrive') { 'personal' } else { 'unknown' }
+            & $add $d.FullName $kind 'USERPROFILE'
+        }
+    }
+    return $found.ToArray()
+}
+
 function Find-DataSource {
     # The shared data folder added to OneDrive ("Add shortcut to My files"): a folder holding a
     # Biblica data manifest, at most three levels below a OneDrive root.
-    $roots = @($env:OneDriveCommercial, $env:OneDrive) + @(Get-ChildItem -LiteralPath $env:USERPROFILE -Directory -Filter 'OneDrive*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-    foreach ($r in ($roots | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)) {
-        $hits = @(Get-ChildItem -LiteralPath $r -Filter 'manifest.json' -Recurse -Depth 3 -ErrorAction SilentlyContinue)
+    param([object[]]$Roots = @(Get-OneDriveRoot))
+    foreach ($r in @($Roots | Where-Object { $_.Exists })) {
+        $hits = @(Get-ChildItem -LiteralPath $r.Path -Filter 'manifest.json' -Recurse -Depth 3 -ErrorAction SilentlyContinue)
         foreach ($m in $hits) {
             try {
                 $j = [System.IO.File]::ReadAllText($m.FullName, $Utf8) | ConvertFrom-Json
-                if ($j.kind -eq 'biblica-data') { return $m.DirectoryName }
+                if ((Get-Prop $j 'kind') -eq 'biblica-data') { return $m.DirectoryName }
             } catch { continue }
         }
     }
     return $null
+}
+
+function Find-PartialDataFolder {
+    # Folders named Biblica below a OneDrive root that hold no data manifest yet
+    # (the shortcut is there but OneDrive has not synced it): named in the error message.
+    param([object[]]$Roots)
+    $out = @()
+    foreach ($r in @($Roots | Where-Object { $_.Exists })) {
+        $out += @(Get-ChildItem -LiteralPath $r.Path -Directory -Recurse -Depth 2 -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -eq 'Biblica' } | ForEach-Object { $_.FullName })
+    }
+    return $out
+}
+
+function Get-DataSourceMissingMessage {
+    # The reason and the fix, in plain Vietnamese, when no Biblica data folder is found: what was
+    # searched, whether only a personal OneDrive is signed in, then step by step what to do.
+    param([object[]]$Roots, [string[]]$Partial)
+    $kindName = @{ work = 'OneDrive công việc hoặc trường học'; personal = 'OneDrive cá nhân'; unknown = 'OneDrive' }
+    $L = New-Object System.Collections.Generic.List[string]
+    $L.Add('Không tìm thấy thư mục dữ liệu Biblica trong OneDrive của máy này.')
+    $L.Add('Đã tìm trong:')
+    if (@($Roots).Count -eq 0) {
+        $L.Add('  (không có thư mục OneDrive nào: OneDrive chưa đăng nhập trên máy này)')
+    }
+    foreach ($r in @($Roots)) {
+        $L.Add("  - $($r.Path) ($($kindName[$r.Kind])$(if (-not $r.Exists) { ', thư mục không tồn tại' }))")
+    }
+    $existing = @(@($Roots) | Where-Object { $_.Exists })
+    $work = @($existing | Where-Object { $_.Kind -eq 'work' })
+    $start = 1
+    if ($existing.Count -gt 0 -and $work.Count -eq 0) {
+        $L.Add('Máy này chỉ đăng nhập OneDrive cá nhân. Thư mục dữ liệu Biblica được chia sẻ qua OneDrive công việc hoặc trường học, nên cần đăng nhập thêm tài khoản đã nhận lời mời chia sẻ.')
+    } elseif ($existing.Count -eq 0) {
+        $L.Add('Chưa có OneDrive nào trên máy này. Cần đăng nhập OneDrive bằng tài khoản công việc hoặc trường học đã nhận lời mời chia sẻ thư mục Biblica.')
+    } else {
+        $L.Add('OneDrive công việc hoặc trường học đã đăng nhập, nhưng chưa có thư mục Biblica trong đó: làm từ bước 2.')
+        $start = 2
+    }
+    if (@($Partial).Count -gt 0) {
+        $L.Add('Đã thấy thư mục Biblica nhưng chưa có dữ liệu (manifest.json); có thể OneDrive đang đồng bộ: chờ xong rồi chạy lại.')
+        foreach ($p in @($Partial)) { $L.Add("  - $p") }
+    }
+    $L.Add('Cách sửa:')
+    $steps = @(
+        'Bấm biểu tượng đám mây OneDrive cạnh đồng hồ > Cài đặt (bánh răng) > Tài khoản > Thêm tài khoản, rồi đăng nhập bằng tài khoản công việc hoặc trường học đã nhận lời mời chia sẻ thư mục Biblica.',
+        'Mở đường liên kết chia sẻ thư mục mà người quản trị đã gửi (email hoặc tin nhắn), đăng nhập cùng tài khoản đó.',
+        'Trên thư mục Biblica, bấm "Thêm lối tắt vào Tệp của tôi" (Add shortcut to My files).',
+        'Chờ OneDrive đồng bộ xong (biểu tượng đám mây không còn mũi tên xoay).',
+        'Chạy lại BiblicaSetup.'
+    )
+    for ($i = $start; $i -le $steps.Count; $i++) { $L.Add("  $i. $($steps[$i - 1])") }
+    $L.Add('Cách khác (người quản trị): chỉ rõ thư mục dữ liệu bằng -DataSource "<thư mục hoặc đường liên kết chia sẻ>" khi chạy install.ps1, hoặc BiblicaSetup.exe /INSTALLARGS="-DataSource ""<thư mục>""".')
+    return ($L -join "`r`n")
+}
+
+function New-InstallError([string]$Text) {
+    # An error whose message is already written for the user (plain Vietnamese, with the fix):
+    # Format-InstallFailure shows it as is.
+    $ex = New-Object System.Exception $Text
+    $ex.Data['biblica_user_message'] = $true
+    return $ex
+}
+
+function New-StepError([string]$Text, [object[]]$Output) {
+    # A technical error with the last lines of the command that failed (uv, datasync, the
+    # server): Format-InstallFailure shows them under the reason (P8.5l).
+    $ex = New-Object System.Exception $Text
+    $lines = @(@($Output) | ForEach-Object { "$_".TrimEnd() } | Where-Object { $_ })
+    if ($lines.Count -gt 12) { $lines = $lines[($lines.Count - 12)..($lines.Count - 1)] }
+    $ex.Data['biblica_output'] = [string[]]@($lines | ForEach-Object { if ($_.Length -gt 300) { $_.Substring(0, 300) + '…' } else { $_ } })
+    return $ex
+}
+
+$PythonBuildHint = 'Không cài được thư viện Python cho máy này: không có bản dựng sẵn cho phiên bản Python đang dùng (máy không có trình biên dịch). Tải BiblicaSetup mới nhất (chọn sẵn Python 3.13 x64) rồi chạy lại. Nếu vẫn lỗi, bấm "Sao chép nội dung lỗi" và gửi cho người quản trị.'
+
+$StepNames = @{
+    start = 'chuẩn bị'; tools = 'cài công cụ'; app = 'tải ứng dụng'; data = 'tải dữ liệu'
+    config = 'mở gói cấu hình'; tasks = 'đăng ký tác vụ tự chạy'; checks = 'kiểm tra máy chủ'
+}
+$StepHints = @{
+    start  = 'Chạy lại BiblicaSetup.'
+    tools  = 'Cần mạng Internet để tải uv, ripgrep và cloudflared. Kiểm tra kết nối mạng rồi chạy lại BiblicaSetup.'
+    app    = 'Không tải hoặc không kiểm tra được bản phát hành Biblica từ GitHub. Kiểm tra kết nối mạng rồi chạy lại BiblicaSetup.'
+    data   = 'Không đồng bộ được dữ liệu từ OneDrive. Chờ OneDrive đồng bộ xong, kiểm tra ổ C còn trống khoảng 10 GB, rồi chạy lại BiblicaSetup. Dữ liệu cũ (nếu có) vẫn giữ nguyên.'
+    config = 'Không mở được gói cấu hình. Kiểm tra mật khẩu người quản trị gửi (6 nhóm 4 ký tự) rồi chạy lại BiblicaSetup.'
+    tasks  = 'Không đăng ký được tác vụ tự chạy. Đăng xuất, đăng nhập lại Windows rồi chạy lại BiblicaSetup.'
+    checks = 'Máy chủ Biblica chưa khởi động được. Khởi động lại máy rồi chạy lại BiblicaSetup.'
+}
+
+function Format-InstallFailure {
+    # The failure as the user reads it in BiblicaSetup's dialog: the reason, what to do, and where
+    # the log is. An error made by New-InstallError is shown as is; any other gets the step it
+    # stopped at, its technical message and the step's hint.
+    param($ErrorRecord, [string]$Step, [string]$LogFile)
+    $ex = if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) { $ErrorRecord.Exception } else { $ErrorRecord }
+    $L = New-Object System.Collections.Generic.List[string]
+    if ($ex -is [System.Exception] -and $ex.Data.Contains('biblica_user_message')) {
+        $L.Add($ex.Message)
+    } else {
+        $name = if ($Step -and $StepNames.ContainsKey($Step)) { $StepNames[$Step] } else { $StepNames['start'] }
+        $hint = if ($Step -and $StepHints.ContainsKey($Step)) { $StepHints[$Step] } else { $StepHints['start'] }
+        $msg = if ($ex -is [System.Exception]) { $ex.Message } else { "$ErrorRecord" }
+        $out = @(if ($ex -is [System.Exception] -and $ex.Data.Contains('biblica_output')) { $ex.Data['biblica_output'] })
+        $L.Add("Cài đặt dừng ở bước: $name.")
+        $L.Add("Lý do (kỹ thuật): $msg")
+        if (($out -join "`n") -match 'link\.exe|maturin|cargo|[Ff]ailed to build|No solution found|no (usable |matching )?wheels|building from source is disabled') { $L.Add($PythonBuildHint) }
+        $L.Add($hint)
+        if ($out.Count) {
+            $L.Add('Các dòng cuối của lệnh bị lỗi:')
+            foreach ($o in $out) { $L.Add("    $o") }
+        }
+    }
+    if ($LogFile) { $L.Add("Nếu vẫn lỗi, gửi tệp nhật ký này cho người quản trị: $LogFile") }
+    return ($L -join "`r`n")
+}
+
+function Format-SummaryText {
+    # <ProgressFile>.summary.txt: the failure first (if any), then what was done and the warnings
+    param([string[]]$Done, [string[]]$Warn, [string]$Failure, [string]$LogFile)
+    $L = New-Object System.Collections.Generic.List[string]
+    if ($Failure) {
+        $L.Add('LỖI: cài đặt chưa xong.')
+        foreach ($x in ($Failure -split "`r?`n")) { $L.Add($x) }
+        $L.Add('')
+    }
+    foreach ($x in @($Done)) { if ($x) { $L.Add("- $x") } }
+    foreach ($x in @($Warn)) { if ($x) { $L.Add("! $x") } }
+    if ($LogFile -and -not $Failure) { $L.Add("Nhật ký: $LogFile") }
+    return ($L -join "`r`n")
 }
 
 function Get-Prop($Obj, [string]$Name) {
@@ -541,8 +749,7 @@ function Find-Handover {
         $c = Join-Path (Split-Path -Parent $DataSource) 'handover\biblica-handover.json'
         if (Test-Path -LiteralPath $c) { return $c }
     }
-    $roots = @($env:OneDriveCommercial, $env:OneDrive) + @(Get-ChildItem -LiteralPath $env:USERPROFILE -Directory -Filter 'OneDrive*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-    foreach ($r in ($roots | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)) {
+    foreach ($r in @(Get-OneDriveRoot | Where-Object { $_.Exists } | ForEach-Object { $_.Path })) {
         $hit = Get-ChildItem -LiteralPath $r -Filter 'biblica-handover.json' -Recurse -Depth 4 -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($hit) { return $hit.FullName }
     }
@@ -557,18 +764,19 @@ function Open-Handover {
     if ($ConfigFrom) { return $null }
     $src = if ($Handover) { $Handover } else { Find-Handover }
     if ($src -and $NoPrompt -and -not $HandoverPassphrase -and -not $HandoverPassphraseFile) {
-        Add-Warning 'Không có mật khẩu gói cấu hình: giữ cấu hình hiện có.'
+        # the normal Setup (P8.5l): no passphrase asked; the bundle is imported at the cutover
+        Write-Verbose "configuration bundle $(Format-Link $src) not imported (no passphrase)"
         return $null
     }
     if (-not $src) {
-        Add-Warning 'Không tìm thấy gói cấu hình (Biblica\handover) trong OneDrive: bỏ qua web.json, chat_about.md và tunnel.'
+        Write-Verbose 'no configuration bundle (Biblica\handover) in OneDrive'
         return $null
     }
     if (-not $PSCmdlet.ShouldProcess((Format-Link $src), 'verify the owner''s signed configuration bundle, ask its passphrase, decrypt it')) { return $null }
     $py = Join-Path $InstallRoot 'app\current\tools\release\handover.py'
     $pub = if ($TrustedKeyFile) { $TrustedKeyFile } else { Join-Path $InstallRoot 'app\current\tools\release\signing.pub.pem' }
     $v = Invoke-Capture $Uv @('run', '--quiet', '--script', $py, 'verify', $src, '--pubkey', $pub) -WithStderr
-    if ($v.Code -ne 0) { throw "the configuration bundle is REFUSED: $($v.Out -join ' ')" }
+    if ($v.Code -ne 0) { throw (New-StepError "the configuration bundle is REFUSED (uv run exit $($v.Code))" $v.Out) }
     $tmp = Join-Path $InstallRoot 'handover-tmp'
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
     New-Item -ItemType Directory -Path $tmp -Force | Out-Null
@@ -596,7 +804,7 @@ function Open-Handover {
                 return $tmp
             }
             $msg = ($r.Out -join ' ')
-            if ($HandoverPassphrase -or $msg -notmatch 'wrong passphrase|24 letters') { throw "the configuration bundle could not be opened: $msg" }
+            if ($HandoverPassphrase -or $msg -notmatch 'wrong passphrase|24 letters') { throw (New-StepError "the configuration bundle could not be opened (exit $($r.Code))" $r.Out) }
             Write-Warning "Mật khẩu không đúng (lần $try/3)."
         }
         throw 'wrong passphrase three times'
@@ -604,6 +812,80 @@ function Open-Handover {
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }   # no plain copy left behind
         throw
     }
+}
+
+function New-RandomKey {
+    # 32 random bytes, base64url without padding (43 characters), like secrets.token_urlsafe(32)
+    $b = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($b) } finally { $rng.Dispose() }
+    return ([Convert]::ToBase64String($b).TrimEnd('=').Replace('+', '-').Replace('/', '_'))
+}
+
+function Get-LocalOnlyNotice {
+    return "Trang web Biblica hiện chỉ dùng trên máy này (http://127.0.0.1:$Port). Trang công khai chỉ bật khi chuyển máy chủ: lúc đó người quản trị nhập cấu hình từ máy Mac (chuột phải biểu tượng B cạnh đồng hồ > Nhập cấu hình từ máy Mac…)."
+}
+
+function Get-InstalledDataSource {
+    # data_source of install.json (a local folder only), to find the bundle next to the data
+    try {
+        $j = [System.IO.File]::ReadAllText((Join-Path $InstallRoot 'install.json'), $Utf8) | ConvertFrom-Json
+        $d = Get-Prop $j 'data_source'
+        if ($d -and $d -notmatch '^https?://') { return [string]$d }
+    } catch { Write-Verbose "install.json: $_" }
+    return $null
+}
+
+function Restart-BiblicaServer {
+    # The launcher starts server.py again when it exits: stop only the live server on $Port
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
+    if (-not $PSCmdlet.ShouldProcess("server.py on port $Port", 'restart (the launcher starts it again)')) { return }
+    $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+            $_.CommandLine -and $_.CommandLine -like "*server.py*" -and $_.CommandLine -like "*--port $Port*" -and $_.CommandLine -like "*$InstallRoot*" })
+    foreach ($p in $procs) { & taskkill.exe /PID $p.ProcessId /T /F 2>$null | Out-Null }
+    if (-not $procs.Count -and -not $NoTasks) {
+        try { Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Server' } catch { Write-Verbose "start: $_" }
+    }
+}
+
+function Invoke-ConfigImport {
+    # -ConfigOnly (P8.5l, decision 0073): the owner's bundle, nothing else
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
+    if (-not $DataSource) { $script:DataSource = Get-InstalledDataSource }
+    Write-Step 'Nhập cấu hình từ máy Mac'; Write-InstallProgress 'config' 'Nhập cấu hình từ máy Mac'
+    $uv = Find-Tool 'uv.exe'; $cf = Find-Tool 'cloudflared.exe'
+    if (-not $uv) { throw (New-InstallError 'Biblica chưa được cài trên máy này (không thấy uv). Chạy BiblicaSetup trước, rồi mới nhập cấu hình.') }
+    if ($ConfigFrom) { $dir = $null }
+    else {
+        $src = if ($Handover) { $Handover } else { Find-Handover }
+        if (-not $src) {
+            throw (New-InstallError "Không tìm thấy gói cấu hình (Biblica\handover\biblica-handover.json) trong OneDrive.`r`nCách sửa: trên máy Mac, người quản trị chạy tools/release/pc_handover.sh; chờ OneDrive trên máy này đồng bộ xong, rồi nhập lại.")
+        }
+        if ($NoPrompt -and -not $HandoverPassphrase -and -not $HandoverPassphraseFile) {
+            throw (New-InstallError 'Chưa có mật khẩu của gói cấu hình. Nhập lại và gõ mật khẩu người quản trị gửi (6 nhóm 4 ký tự).')
+        }
+        $dir = Open-Handover $uv
+        if ($dir) { $script:ConfigFrom = $dir }
+    }
+    try {
+        Install-Config
+        $haveTunnel = $false
+        if ($cf -or $IsDryRun) { $haveTunnel = Install-Tunnel }
+    } finally {
+        if ($dir -and (Test-Path -LiteralPath $dir)) { Remove-Item -LiteralPath $dir -Recurse -Force }   # the plain copies
+    }
+    if ($haveTunnel -and -not $NoTasks -and $PSCmdlet.ShouldProcess('Biblica Tunnel', 'register' + $(if (-not $NoTunnel) { ' and start' }))) {
+        $logon = New-ScheduledTaskTrigger -AtLogOn -User "$($env:USERDOMAIN)\$($env:USERNAME)"
+        Register-BiblicaTask 'Biblica Tunnel' $cf "tunnel --config `"$(Join-Path $CfDir 'config.yml')`" run" (-not $NoTunnel) @($logon)
+        if (-not $NoTunnel) {
+            Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tunnel'
+            Add-Warning 'Tunnel trên máy này ĐANG CHẠY. Nếu máy Mac vẫn còn phục vụ trang web, hãy báo người quản trị chạy mac_retire.sh ngay (tools/release/cutover.md).'
+        } else { Add-Summary 'Tunnel: đã đăng ký, đang tắt (-NoTunnel).' }
+    }
+    if (-not $NoStart) { Restart-BiblicaServer }
+    Add-Summary 'Đã nhập cấu hình từ máy Mac; máy chủ khởi động lại để dùng cấu hình mới.'
 }
 
 function Install-Config {
@@ -622,6 +904,11 @@ function Install-Config {
     if ($PdfLink) { $cfg['pdf_source_link'] = $PdfLink; if (-not $cfg.ContainsKey('pdf_source_mode')) { $cfg['pdf_source_mode'] = 'auto' } }
     if ($PublicHost) { $cfg['public_hosts'] = [string[]]$PublicHost }
     if ($cfg.ContainsKey('public_hosts')) { $cfg['public_hosts'] = [string[]]@($cfg['public_hosts']) }
+    if (-not ($cfg.ContainsKey('web_token') -and $cfg['web_token'])) {
+        # P8.5l: a web.json made here when there is no bundle: a random key of its own (43
+        # characters, the server's minimum is 32), used only if the key gate is turned on later
+        $cfg['web_token'] = New-RandomKey
+    }
     Write-TextFile $webPath ($cfg | ConvertTo-Json -Depth 5)
     Set-PrivateAcl $webPath
     $about = if ($ChatAbout) { $ChatAbout } elseif ($ConfigFrom) { Join-Path $ConfigFrom 'chat_about.md' } else { $null }
@@ -630,18 +917,20 @@ function Install-Config {
         Copy-Item -LiteralPath $about -Destination $aboutDst -Force
         Set-PrivateAcl $aboutDst
     } elseif (-not (Test-Path -LiteralPath $aboutDst)) {
-        Add-Warning 'chat_about.md chưa có: trợ lý dùng đoạn giới thiệu trung tính.'
+        Write-Verbose 'chat_about.md: none, the assistant uses its neutral introduction'
     }
     $hasLink = [bool]($cfg.ContainsKey('pdf_source_link') -and $cfg['pdf_source_link'])
-    Add-Summary ("Cấu hình: $webPath" + $(if ($hasLink) { ' (có đường dẫn thư mục PDF)' } else { ' (CHƯA có đường dẫn thư mục PDF)' }))
+    Add-Summary ("Cấu hình: $webPath" + $(if ($hasLink) { ' (có đường dẫn thư mục PDF)' } else { ' (chưa có đường dẫn thư mục PDF: đặt trong trang Cài đặt nếu cần)' }))
+    if (-not (@($cfg['public_hosts']) | Where-Object { $_ })) { Add-Summary (Get-LocalOnlyNotice) }
 }
 
 function Install-Tunnel {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()
     $src = if ($ConfigFrom) { Join-Path $ConfigFrom 'tunnel' } else { $null }
-    if (-not $src -or -not (Test-Path -LiteralPath (Join-Path $src 'config.yml'))) {
-        Add-Warning 'Chưa có cấu hình tunnel (-ConfigFrom ...\tunnel): bỏ qua tunnel.'
+    if (-not $src) { Write-Verbose 'no tunnel configuration (local-only)'; return $false }
+    if (-not (Test-Path -LiteralPath (Join-Path $src 'config.yml'))) {
+        Add-Warning 'Gói cấu hình không có tunnel (tunnel\config.yml): bỏ qua tunnel.'
         return $false
     }
     if (-not $PSCmdlet.ShouldProcess($CfDir, 'write the tunnel config and credentials (this user only)')) { return $false }
@@ -679,6 +968,7 @@ Add-Type -Namespace Biblica -Name Power -MemberDefinition '[DllImport("kernel32.
 Add-Type -AssemblyName System.Windows.Forms
 $h = $WorkHours.Split('-'); $from = [int]$h[0]; $to = [int]$h[1]
 $env:Path = (@((Join-Path $root 'bin'), (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'), (Join-Path $env:USERPROFILE '.local\bin'), [Environment]::GetEnvironmentVariable('Path', 'User'), [Environment]::GetEnvironmentVariable('Path', 'Machine')) | Where-Object { $_ }) -join ';'
+$env:UV_PYTHON = '__PYTHON__'; $env:UV_PYTHON_PREFERENCE = 'only-managed'; $env:UV_NO_BUILD = '1'
 $uv = (Get-Command uv.exe -ErrorAction Stop).Source
 $rg = Get-Command rg.exe -ErrorAction SilentlyContinue
 if ($rg) { $env:RG = $rg.Source }
@@ -738,6 +1028,7 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $logDir = Join-Path $root 'logs'
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 $env:Path = (@((Join-Path $root 'bin'), (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'), (Join-Path $env:USERPROFILE '.local\bin'), [Environment]::GetEnvironmentVariable('Path', 'User'), [Environment]::GetEnvironmentVariable('Path', 'Machine')) | Where-Object { $_ }) -join ';'
+$env:UV_PYTHON = '__PYTHON__'; $env:UV_PYTHON_PREFERENCE = 'only-managed'; $env:UV_NO_BUILD = '1'
 $uv = (Get-Command uv.exe -ErrorAction Stop).Source
 $env:BIBLICA_INSTALL_ROOT = $root
 $env:PYTHONUTF8 = '1'
@@ -778,9 +1069,9 @@ function Install-TaskSet {
     param([bool]$HaveTunnel, [string]$Cloudflared)
     $runner = Join-Path $InstallRoot 'run-server.ps1'
     if (-not $PSCmdlet.ShouldProcess($runner, 'write the server and updater launchers')) { return }
-    Write-TextFile $runner ($Launcher.Replace('__PORT__', "$Port").Replace('__HOURS__', $WorkHours))
+    Write-TextFile $runner ($Launcher.Replace('__PORT__', "$Port").Replace('__HOURS__', $WorkHours).Replace('__PYTHON__', $Python))
     $urunner = Join-Path $InstallRoot 'run-updater.ps1'
-    Write-TextFile $urunner $UpdaterLauncher
+    Write-TextFile $urunner $UpdaterLauncher.Replace('__PYTHON__', $Python)
     if ($NoTasks) { return }
     if (-not $PSCmdlet.ShouldProcess("Task Scheduler $TaskPath", 'register Biblica Server (at logon), Biblica Updater (disabled), Biblica Tunnel')) { return }
     $logon = New-ScheduledTaskTrigger -AtLogOn -User "$($env:USERDOMAIN)\$($env:USERNAME)"
@@ -848,7 +1139,12 @@ function Start-AndCheck {
         if ($st -and ((Get-Prop $st 'models_ready') -or -not (Get-Prop $st 'index'))) { break }
         Start-Sleep -Seconds 5
     }
-    if (-not $st) { throw "the server did not answer on port $Port within $StartTimeoutSec s (logs: $InstallRoot\logs)" }
+    if (-not $st) {
+        $errLog = Get-ChildItem -LiteralPath (Join-Path $InstallRoot 'logs') -Filter 'server-*.err.log' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime | Select-Object -Last 1
+        $tail = if ($errLog) { @(Get-Content -LiteralPath $errLog.FullName -Tail 40 -ErrorAction SilentlyContinue) } else { @() }
+        throw (New-StepError "the server did not answer on port $Port within $StartTimeoutSec s (logs: $InstallRoot\logs)" $tail)
+    }
     Add-Summary "Máy chủ: http://127.0.0.1:$Port, ứng dụng $(Get-Prop $st 'app_version'), dữ liệu $(Get-Prop $st 'data_version'), $(Get-Prop $st 'books') sách, mô hình $(if (Get-Prop $st 'models_ready') { 'sẵn sàng' } else { 'CHƯA sẵn sàng' })."
 }
 
@@ -864,10 +1160,13 @@ function Invoke-SelfCheck {
     $rg = Get-Command rg.exe -ErrorAction SilentlyContinue
     if ($rg) { $env:RG = $rg.Source }
     $env:PYTHONUTF8 = '1'
-    $c = Invoke-Capture $Uv @('run', '--quiet', '--script', (Join-Path $InstallRoot 'app\current\tools\webapp\server.py'), '--self-check')
+    $c = Invoke-Capture $Uv @('run', '--quiet', '--script', (Join-Path $InstallRoot 'app\current\tools\webapp\server.py'), '--self-check') -SplitStderr
     $ok = $c.Code -eq 0
     $j = $null
     try { $j = ($c.Out -join "`n") | ConvertFrom-Json } catch { $j = $null }
+    # no JSON at all: the server's Python environment could not be built (P8.5l). Stop here with
+    # uv's own last lines, rather than waiting for a server that cannot start.
+    if (-not $ok -and -not $j) { throw (New-StepError "server.py --self-check could not run (uv run exit $($c.Code))" ($c.Out + $c.Err)) }
     if ($ok) { Add-Summary 'Tự kiểm tra (--self-check): đạt.' }
     else {
         $miss = if (Get-Prop $j 'missing') { ((Get-Prop $j 'missing') -join ', ') } else { 'xem kết quả ở trên' }
@@ -877,78 +1176,108 @@ function Invoke-SelfCheck {
 
 # ------------------------------------------------------------------ main
 
-Write-Host "Biblica: cài đặt cho người dùng $env:USERNAME vào $InstallRoot$(if ($IsDryRun) { ' (chạy thử -WhatIf: không thay đổi gì)' })"
-if (-not $SkipData -and -not $DataSource) {
-    $DataSource = Find-DataSource
-    if ($DataSource) { Write-Host "    Thư mục dữ liệu OneDrive: $DataSource" }
-    elseif (-not $IsDryRun -and -not (Test-Path -LiteralPath (Join-Path $InstallRoot 'data\current.json'))) {
-        throw 'Không tìm thấy thư mục dữ liệu Biblica trong OneDrive. Thêm lối tắt (Add shortcut to My files) cho thư mục được chia sẻ, chờ đồng bộ, hoặc chỉ rõ -DataSource.'
-    }
+# Every run that changes something is logged to $InstallRoot\logs\install-<time>.log, created
+# first thing, so a failure always leaves a log next to the reason BiblicaSetup.exe shows.
+$CurrentStep = 'start'
+$LogFile = $null
+if (-not $IsDryRun) {
+    try {
+        $logDir = Join-Path $InstallRoot 'logs'
+        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+        $LogFile = Join-Path $logDir ('install-{0}.log' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        Start-Transcript -LiteralPath $LogFile -Append | Out-Null
+    } catch { $LogFile = $null; Write-Verbose "log: $_" }
 }
 
 $installCode = 1
+$Failure = $null
 try {
-    $uv = $null; $cloudflared = $null
-    Write-Step 'Công cụ (uv, ripgrep, cloudflared)'; Write-InstallProgress 'tools' 'Công cụ (uv, ripgrep, cloudflared)'
-    if (-not $SkipTools) {
-        $uv = Install-Tool 'uv' 'uv.exe' 'astral-sh.uv'
-        Install-Tool 'ripgrep' 'rg.exe' 'BurntSushi.ripgrep.MSVC' | Out-Null
-        $cloudflared = Install-Tool 'cloudflared' 'cloudflared.exe' 'Cloudflare.cloudflared'
-        if (-not $SkipClaude) { Install-ClaudeCli | Out-Null }
-    } else {
-        $uv = Find-Tool 'uv.exe'; $cloudflared = Find-Tool 'cloudflared.exe'
-    }
-    if (-not $uv -and -not $IsDryRun) { throw 'uv is missing' }
-
-    Write-Step 'Ứng dụng (bản phát hành có chữ ký)'; Write-InstallProgress 'app' 'Ứng dụng (bản phát hành có chữ ký)'
-    $appVer = Install-App $uv
-    if ($appVer) { Add-Summary "Ứng dụng: phiên bản $appVer (chữ ký và sha256 đúng), $InstallRoot\app\current." }
-
-    Write-Step 'Dữ liệu (OneDrive, có chữ ký)'; Write-InstallProgress 'data' 'Dữ liệu (OneDrive, có chữ ký)'
-    if (-not $SkipData -and $DataSource) { Sync-Data $uv $(if ($appVer) { $appVer } else { '0.0.0' }) }
-
-    Write-Step 'Cấu hình và tunnel'; Write-InstallProgress 'config' 'Cấu hình và tunnel'
-    $handoverDir = $null
-    if ($uv) { $handoverDir = Open-Handover $uv }
-    if ($handoverDir) { $ConfigFrom = $handoverDir }
-    Install-Config
-    $haveTunnel = $false
-    if ($cloudflared -or $IsDryRun) { $haveTunnel = Install-Tunnel }
-
-    if ($handoverDir -and (Test-Path -LiteralPath $handoverDir)) { Remove-Item -LiteralPath $handoverDir -Recurse -Force }   # the plain copies
-
-    Write-Step 'Tác vụ tự chạy và nguồn điện'; Write-InstallProgress 'tasks' 'Tác vụ tự chạy và nguồn điện'
-    Write-InstallConfig
-    Install-TaskSet $haveTunnel $cloudflared
-    Set-Power
-    if (-not $NoTunnel -and $haveTunnel -and -not $NoTasks -and -not $NoStart -and $PSCmdlet.ShouldProcess('Biblica Tunnel', 'start')) {
-        Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tunnel'
-        Add-Warning 'Tunnel trên máy này ĐANG CHẠY. Nếu máy Mac vẫn còn phục vụ trang web, hãy báo người quản trị chạy mac_retire.sh ngay (tools/release/cutover.md).'
-    }
-
-    Write-Step 'Kiểm tra'; Write-InstallProgress 'checks' 'Kiểm tra'
-    Invoke-SelfCheck $uv
-    Start-AndCheck
-    if (-not $NoTasks -and -not $NoStart -and $PSCmdlet.ShouldProcess('Biblica Updater', 'start')) {
-        $ut = Get-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Updater' -ErrorAction SilentlyContinue
-        if ($ut -and $ut.State -ne 'Running') {
-            try { Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Updater' } catch { Add-Warning 'Chưa chạy được trình cập nhật; nó sẽ chạy ở lần đăng nhập sau.' }
-        }
-        $tt = Get-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tray' -ErrorAction SilentlyContinue
-        if ($tt -and $tt.State -ne 'Running') {
-            try { Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tray' } catch { Add-Warning 'Chưa hiện được biểu tượng cạnh đồng hồ; nó sẽ hiện ở lần đăng nhập sau.' }
+    Write-Host "Biblica: cài đặt cho người dùng $env:USERNAME vào $InstallRoot$(if ($IsDryRun) { ' (chạy thử -WhatIf: không thay đổi gì)' })"
+    if (-not $SkipData -and -not $DataSource -and -not $ConfigOnly) {
+        $roots = @(Get-OneDriveRoot)
+        $DataSource = Find-DataSource $roots
+        if ($DataSource) { Write-Host "    Thư mục dữ liệu OneDrive: $DataSource" }
+        else {
+            foreach ($r in $roots) { Write-Host "    OneDrive ($($r.Kind), $($r.From)): $($r.Path)$(if (-not $r.Exists) { ' (không tồn tại)' })" }
+            if (-not $IsDryRun -and -not (Test-Path -LiteralPath (Join-Path $InstallRoot 'data\current.json'))) {
+                throw (New-InstallError (Get-DataSourceMissingMessage $roots @(Find-PartialDataFolder $roots)))
+            }
         }
     }
 
+    if ($ConfigOnly) { Invoke-ConfigImport }
+    else {
+        $uv = $null; $cloudflared = $null
+        Write-Step 'Công cụ (uv, ripgrep, cloudflared)'; Write-InstallProgress 'tools' 'Công cụ (uv, ripgrep, cloudflared)'
+        if (-not $SkipTools) {
+            $uv = Install-Tool 'uv' 'uv.exe' 'astral-sh.uv'
+            Install-Tool 'ripgrep' 'rg.exe' 'BurntSushi.ripgrep.MSVC' | Out-Null
+            $cloudflared = Install-Tool 'cloudflared' 'cloudflared.exe' 'Cloudflare.cloudflared'
+            if (-not $SkipClaude) { Install-ClaudeCli | Out-Null }
+        } else {
+            $uv = Find-Tool 'uv.exe'; $cloudflared = Find-Tool 'cloudflared.exe'
+        }
+        if (-not $uv -and -not $IsDryRun) { throw 'uv is missing' }
+
+        Write-Step 'Ứng dụng (bản phát hành có chữ ký)'; Write-InstallProgress 'app' 'Ứng dụng (bản phát hành có chữ ký)'
+        $appVer = Install-App $uv
+        if ($appVer) { Add-Summary "Ứng dụng: phiên bản $appVer (chữ ký và sha256 đúng), $InstallRoot\app\current." }
+
+        Write-Step 'Dữ liệu (OneDrive, có chữ ký)'; Write-InstallProgress 'data' 'Dữ liệu (OneDrive, có chữ ký)'
+        if (-not $SkipData -and $DataSource) { Sync-Data $uv $(if ($appVer) { $appVer } else { '0.0.0' }) }
+
+        Write-Step 'Cấu hình và tunnel'; Write-InstallProgress 'config' 'Cấu hình và tunnel'
+        $handoverDir = $null
+        if ($uv) { $handoverDir = Open-Handover $uv }
+        if ($handoverDir) { $ConfigFrom = $handoverDir }
+        Install-Config
+        $haveTunnel = $false
+        if ($cloudflared -or $IsDryRun) { $haveTunnel = Install-Tunnel }
+
+        if ($handoverDir -and (Test-Path -LiteralPath $handoverDir)) { Remove-Item -LiteralPath $handoverDir -Recurse -Force }   # the plain copies
+
+        Write-Step 'Tác vụ tự chạy và nguồn điện'; Write-InstallProgress 'tasks' 'Tác vụ tự chạy và nguồn điện'
+        Write-InstallConfig
+        Install-TaskSet $haveTunnel $cloudflared
+        Set-Power
+        if (-not $NoTunnel -and $haveTunnel -and -not $NoTasks -and -not $NoStart -and $PSCmdlet.ShouldProcess('Biblica Tunnel', 'start')) {
+            Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tunnel'
+            Add-Warning 'Tunnel trên máy này ĐANG CHẠY. Nếu máy Mac vẫn còn phục vụ trang web, hãy báo người quản trị chạy mac_retire.sh ngay (tools/release/cutover.md).'
+        }
+
+        Write-Step 'Kiểm tra'; Write-InstallProgress 'checks' 'Kiểm tra'
+        Invoke-SelfCheck $uv
+        Start-AndCheck
+        if (-not $NoTasks -and -not $NoStart -and $PSCmdlet.ShouldProcess('Biblica Updater', 'start')) {
+            $ut = Get-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Updater' -ErrorAction SilentlyContinue
+            if ($ut -and $ut.State -ne 'Running') {
+                try { Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Updater' } catch { Add-Warning 'Chưa chạy được trình cập nhật; nó sẽ chạy ở lần đăng nhập sau.' }
+            }
+            $tt = Get-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tray' -ErrorAction SilentlyContinue
+            if ($tt -and $tt.State -ne 'Running') {
+                try { Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tray' } catch { Add-Warning 'Chưa hiện được biểu tượng cạnh đồng hồ; nó sẽ hiện ở lần đăng nhập sau.' }
+            }
+        }
+
+    }
     $installCode = 0
+} catch {
+    $err = $_
+    try { $Failure = Format-InstallFailure $err $CurrentStep $LogFile }
+    catch { $Failure = "Cài đặt dừng ở bước: $CurrentStep.`r`nLý do (kỹ thuật): $($err.Exception.Message)" }
+    Write-Host ''
+    Write-Host '================ Cài đặt Biblica CHƯA XONG ================' -ForegroundColor Red
+    foreach ($x in ($Failure -split "`r?`n")) { Write-Host "  $x" -ForegroundColor Red }
+    throw
 } finally {
     if ($ProgressFile) {
-        $txt = (@($Summary | ForEach-Object { "- $_" }) + @($Warnings | ForEach-Object { "! $_" })) -join "`r`n"
-        try {
-            [System.IO.File]::WriteAllText("$ProgressFile.summary.txt", $txt, (New-Object System.Text.UTF8Encoding $true))
-            [System.IO.File]::AppendAllText($ProgressFile, "D|$installCode`r`n", [System.Text.Encoding]::ASCII)
-        } catch { Write-Verbose "progress: $_" }
+        # the summary (with the reason on a failure) before the D line: BiblicaSetup.exe reads it
+        # as soon as it sees D
+        $txt = Format-SummaryText @($Summary) @($Warnings) $Failure $LogFile
+        try { [System.IO.File]::WriteAllText("$ProgressFile.summary.txt", $txt, (New-Object System.Text.UTF8Encoding $true)) } catch { Write-Verbose "summary: $_" }
+        try { [System.IO.File]::AppendAllText($ProgressFile, "D|$installCode`r`n", [System.Text.Encoding]::ASCII) } catch { Write-Verbose "progress: $_" }
     }
+    if ($LogFile -and $Failure) { try { Stop-Transcript | Out-Null } catch { Write-Verbose "log: $_" } }
 }
 
 Write-Host ''
@@ -960,3 +1289,4 @@ if ($Warnings.Count) {
 }
 if ($IsDryRun) { Write-Host '  (Chạy thử: chưa thay đổi gì trên máy.)' }
 Write-Host '==========================================================' -ForegroundColor Green
+if ($LogFile) { try { Stop-Transcript | Out-Null } catch { Write-Verbose "log: $_" } }

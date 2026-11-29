@@ -223,6 +223,22 @@ def wait_for(pred, timeout: float, step: float = 2.0):
     return None
 
 
+# P8.5l: the interpreter of every `uv run` on the PC (the same value as install.ps1's -Python;
+# the launchers set it too). x64 CPython managed by uv, on x64 and on Windows on Arm alike:
+# torch and sqlite-vec have no win_arm64 wheels, and without a pin uv took a prerelease 3.15
+# with no wheels at all and tried to compile cryptography (no MSVC on the PC).
+PC_PYTHON = "cpython-3.13-windows-x86_64-none"
+
+
+def pin_python(env: dict | None = None) -> None:
+    """Default UV_PYTHON, UV_PYTHON_PREFERENCE and UV_NO_BUILD on Windows (an explicit value wins)."""
+    e = os.environ if env is None else env
+    if sys.platform == "win32":
+        e.setdefault("UV_PYTHON", PC_PYTHON)
+        e.setdefault("UV_PYTHON_PREFERENCE", "only-managed")
+        e.setdefault("UV_NO_BUILD", "1")              # wheels only: the PC has no compiler
+
+
 def uv_exe() -> str:
     u = OSC.find_exe("uv", "UV") if hasattr(OSC, "find_exe") else None
     if not u:
@@ -585,6 +601,7 @@ def watch(ins: Install, interval: float = HOURLY_S) -> None:
 
 
 def main() -> int:
+    pin_python()
     for s in (sys.stdout, sys.stderr):              # a console or job in cp1252 must not break on Vietnamese
         try:
             s.reconfigure(encoding="utf-8", errors="replace")
