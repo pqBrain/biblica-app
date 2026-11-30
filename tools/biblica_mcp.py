@@ -36,7 +36,7 @@ Tools
                            cites it (verse index, else libsearch + bibleref)
     bible_text(ref, versions)
                            verses from the local open Bible texts (build/open/verses.sqlite,
-                           imported by tools/import_open.py); `not_available` when absent
+                           imported by tools/corpus/import_open.py); `not_available` when absent
     cite(book, page | pdf_page, style, ref)
                            full note, short note and bibliography entry (tools/cite.py) in
                            Chicago (default) or Biblicum (Pontifical Biblical Institute) style;

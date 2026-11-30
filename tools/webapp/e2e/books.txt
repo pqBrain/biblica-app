@@ -1,0 +1,5 @@
+# P8.5r: book ids whose source PDF the e2e journeys open (found 2026-11-30 by running the suite
+# with the PDFs served from the folder link into an empty cache). fetch_books.py keeps them in
+# experiments/e2e-books/. Add an id here when a new journey opens another book.
+98aa2180032f
+bed0d911bd2d

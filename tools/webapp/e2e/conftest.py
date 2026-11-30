@@ -74,7 +74,11 @@ def server(tmp_path_factory):
            "BIBLICA_KEYSTORE": "file:" + str(tmp / "keys"), "BIBLICA_CHAT_STATE": str(tmp / "chat-state"),
            "BIBLICA_OPENAI_BASE_URL": vendor_url, "BIBLICA_GEMINI_BASE_URL": vendor_url,
            # P8.5o: the server stops itself if this pytest process dies without its teardown
-           "BIBLICA_WEB_PARENT_PID": str(os.getpid())}
+           "BIBLICA_WEB_PARENT_PID": str(os.getpid()),
+           # P8.5r: the PDFs the journeys open, kept by fetch_books.py (the book folders may be
+           # absent: decision 0078)
+           "BIBLICA_PDF_ROOTS": os.pathsep.join(p for p in (os.environ.get("BIBLICA_PDF_ROOTS"),
+                                                             str(ROOT / "experiments" / "e2e-books")) if p)}
     log = open(tmp / "server.log", "w")
     uv = os.environ.get("UV", "uv")
     library = (ROOT / "build").exists() and os.environ.get("E2E_NO_LIBRARY") != "1"

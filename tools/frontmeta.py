@@ -1,7 +1,7 @@
 """Front matter fields for the app (P6.0e, decision 0027): `genre`, `covers`, `translation_of`.
 
 Pure functions over catalog values (title, subtitle, series, authors, work kind, covers_range,
-links); tools/library.py calls them per file and writes low-confidence values to the review
+links); tools/corpus/library.py calls them per file and writes low-confidence values to the review
 file. No book text is read.
 
 genre (a list; a book can have several), values from decision 0027:

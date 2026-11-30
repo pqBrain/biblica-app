@@ -221,14 +221,22 @@ def library_refs() -> list[PS.BookRef]:
 SOURCE = PS.PdfSource(refs=library_refs)
 
 
+def pdf_roots() -> list[Path]:
+    """Where the book folders are looked for: the checkout, the data root (P8.5a), then each
+    folder of BIBLICA_PDF_ROOTS (P8.5r, os.pathsep-separated; the e2e tests point it at the few
+    books they open, experiments/e2e-books, since the book folders may be absent)."""
+    extra = [Path(p) for p in (os.environ.get("BIBLICA_PDF_ROOTS") or "").split(os.pathsep) if p]
+    return list(dict.fromkeys((ROOT, M.data_root(), *extra)))
+
+
 def pdf_path(b: M.Book) -> Path | None:
     """The source PDF of a library book, only inside the two book folders (in the checkout or,
-    P8.5a, in the data root)."""
+    P8.5a, in the data root, or P8.5r, in BIBLICA_PDF_ROOTS)."""
     src = str(b.meta.get("source") or "").replace("\\", "/")
     parts = Path(src).parts
     if not src.lower().endswith(".pdf") or not parts or parts[0] not in BOOK_DIRS or ".." in parts:
         return None
-    for base in dict.fromkeys((ROOT, M.data_root())):
+    for base in pdf_roots():
         p = (base / src).resolve()
         try:
             p.relative_to((base / parts[0]).resolve())

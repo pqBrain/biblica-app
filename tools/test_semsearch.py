@@ -665,3 +665,63 @@ def test_vecq_knn_matches_exact_and_falls_back(tmp_path, monkeypatch, capsys, si
     assert S.semantic(con, emb, "nuovo", 3, flt) == want
     assert "stale" in capsys.readouterr().err
     con.close()
+
+
+# ---------------------------------------------------------------- P6.3d book head in BM25 and rerank
+
+def test_heading_trails_close_lower_levels():
+    lines = ["# Book", "x", "## Intro", "y", "### Note", "## Mark 1:16-20 The call", "z"]
+    got = S.heading_trails(lines, levels=2)
+    assert got == [(1, "Book"), (3, "Book — Intro"), (5, "Intro — Note"),
+                   (6, "Book — Mark 1:16-20 The call")]
+
+
+def test_fts_head_column_finds_title_and_heading(tmp_path):
+    con, emb, a, b = fts_index(tmp_path)
+    c = book(tmp_path, "c", ["<!-- p. 3 | pdf 4 -->", "## The Lakeside Vocation", "",
+                             para(320, "corpo")], book_id="bc", title="Zebedee Studies")
+    S.index_files(con, [c], emb, log=lambda *_: None)
+    con.commit()
+    db = tmp_path / "i.sqlite"
+    S.build_fts(db, log=lambda *_: None, head=False)
+    flt = S.Filters()
+    assert S.run_search(con, None, "Zebedee", 5, flt, "bm25") == []      # body-only table
+    S.fts_connect(str(db)).close()                                     # still accepted
+    assert S.FTS_HEAD_DEFAULT
+    meta = S.build_fts(db, log=lambda *_: None)
+    assert meta["version"] == S.FTS_HEAD_VERSION
+    S.fts_connect(str(db)).close()                                     # accepted, not stale
+    got = S.run_search(con, None, "Zebedee", 5, flt, "bm25")
+    assert {S.chunk_hits(con, x)[0] for x, _ in got} == {"bc"}
+    ids = [x for (x,) in con.execute("select id from chunks where book_id = 'bc' order by id")]
+    heads = S.heads_for(con, ids)
+    assert heads[ids[0]] == "Doe, J., Zebedee Studies (1990)\nThe Lakeside Vocation"
+    assert all(h.startswith("Doe, J., Zebedee Studies (1990)") for h in heads.values())
+    # body hits are unchanged: the Greek word is still found
+    assert [S.chunk_hits(con, x)[0] for x, _ in S.run_search(con, None, "εξουσια", 5, flt, "bm25")] == ["bb"]
+
+
+def test_rerank_reads_the_head_only_when_asked(tmp_path):
+    con, emb, a, b = fts_index(tmp_path)
+    db = tmp_path / "i.sqlite"
+    S.build_fts(db, log=lambda *_: None, head=True)
+    ids = [x for (x,) in con.execute("select id from chunks order by id")]
+    seen = []
+
+    class Spy(FakeReranker):
+        def score(self, query, texts):
+            seen.append(texts)
+            return super().score(query, texts)
+    ranked = [(x, 1.0) for x in ids]
+    S.rerank(con, Spy(), "rossi", ranked, depth=len(ids))
+    assert not any("Rossi, M." in t for t in seen[-1])
+    S.rerank(con, Spy(), "rossi", ranked, depth=len(ids), use_head=True)
+    assert any(t.startswith("Rossi, M., T b (1990)") for t in seen[-1])
+    assert S.heads_for(con, []) == {}
+
+
+def test_eval_mode_head_options():
+    assert S.eval_mode("rerank:rhead") == ("rerank", {"router": None, "rerank_head": True})
+    base, o = S.eval_mode("hybrid:hw2:wlex0.5")
+    assert base == "hybrid" and o["globals"]["HEAD_WEIGHT"] == 2.0
+    assert o["globals"]["ROUTER"]["words"]["weak"] == 0.5 and S.ROUTER["words"]["weak"] == 0.0

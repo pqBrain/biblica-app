@@ -4,7 +4,7 @@
 # ///
 """Bible proper names in the UBKT 2025 standard (P8.6, decision 0070).
 
-The table ``data/names/ubkt-2025.tsv`` (built by ``tools/names_ubkt.py``) holds one row per
+The table ``data/names/ubkt-2025.tsv`` (built by ``tools/corpus/names_ubkt.py``) holds one row per
 entry of the Ủy ban Kinh Thánh handbook (28.06.2025): the UBKT form, the old Vietnamese form
 (CGKPV), Hebrew/Greek, Latin, English and French. This module turns any of those forms, with
 or without hyphens, spaces or diacritics, into the UBKT form.

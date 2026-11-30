@@ -7,7 +7,7 @@
 The book JSON is the source of truth (decision 0001). This module turns book metadata (one row
 of build/triage/books.csv) and a list of per-page inputs into that JSON, attaches Bible
 references (tools/bibleref.py) and checks the result. Markdown is rendered from it by
-tools/render_md.py.
+tools/corpus/render_md.py.
 
 ## Per-page input (what a pipeline stage hands over)
 
@@ -34,7 +34,7 @@ One dict per PDF page, in any order (the writer sorts by `pdf_page`):
     }
 
 Blocks may carry `bbox` (PDF points, unrotated page space) with `bbox_source`, or `bbox: null`
-with `bbox_reason` (tools/align_boxes.py, P4.15); they are passed through.
+with `bbox_reason` (tools/ocr/align_boxes.py, P4.15); they are passed through.
 
 Rules the writer applies (so that every consumer sees the same text):
 
@@ -47,8 +47,8 @@ Rules the writer applies (so that every consumer sees the same text):
   call on the page (`[^12]` in the text) become `footnote` blocks. Everything else is `body`.
   Typed `blocks` are taken as given (only normalised).
 - Footnote calls are written in block text as `[^<printed marker>]` (the convention of
-  tools/extract_text.py and docs/groundtruth.md); `footnote_calls` lists them. Verse numbers in
-  running text stay as `[n]` (tools/verses.py).
+  tools/ocr/extract_text.py and docs/groundtruth.md); `footnote_calls` lists them. Verse numbers in
+  running text stay as `[n]` (tools/corpus/verses.py).
 - Headings are one line (newlines become spaces).
 - `refs` are always derived from the text with tools/bibleref.py (input refs are ignored), with
   the book's language and first covered book as context, and the chapter of the last reference
@@ -614,7 +614,7 @@ def triage_pages(book_id: str, path: Path = PAGES_PARQUET) -> dict[int, dict]:
 
 
 def read_extract(path: Path) -> dict[int, str]:
-    """Pages of a tools/extract_text.py `pdf` output (`<!-- pdf-page N -->` separators)."""
+    """Pages of a tools/ocr/extract_text.py `pdf` output (`<!-- pdf-page N -->` separators)."""
     s = path.read_text(encoding="utf-8")
     parts = re.split(r"^<!-- pdf-page (\d+) -->\n", s, flags=re.M)
     return {int(parts[i]): parts[i + 1] for i in range(1, len(parts), 2)}
@@ -638,7 +638,7 @@ def dump(book: dict) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    e = sub.add_parser("from-extract", help="book JSON from a tools/extract_text.py output")
+    e = sub.add_parser("from-extract", help="book JSON from a tools/ocr/extract_text.py output")
     e.add_argument("book", help="book_id, sha256 or file name in books.csv")
     e.add_argument("extract_md")
     e.add_argument("--route", default="text_layer")

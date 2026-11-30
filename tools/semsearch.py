@@ -66,7 +66,10 @@ SQLite FTS5 bm25 over the accent-folded chunk text (`fts_fold`); the terms are t
 (`lexical_plan`, common words left out); a query with a Bible reference also runs the rg side
 and RRF-fuses it with the bm25 list (P6.0k `hyb_bm25_rare`). `--lex rg` (or `lex="rg"`) keeps
 the rg-only side of decision 0031. The table is a separate file `<index>.fts5.sqlite` built by
-`fts-index` (about 75-100 s, 300 MB). When it is missing or stale (the index changed since the
+`fts-index` (about 85-100 s, 361 MB). Since P6.3d (decision 0079) it has a second column `head`
+per chunk, the book line "Author, Title (year)" and the last two headings above the chunk, so
+bm25 finds a chunk by its book's author or title or its section heading; `--no-head` builds the
+body-only table of before, which is still read. When it is missing or stale (the index changed since the
 build) the search warns once on stderr and runs rg instead; it never fails. Rebuild it after
 every re-index. Greek lemmas (P7.3, `tools/lemmas.py`): `fts-index` also writes
 `<index>.lemmas.sqlite`, and a Greek or Hebrew query word is expanded to every corpus form of its
@@ -367,6 +370,7 @@ RERANK_MODEL = "BAAI/bge-reranker-v2-m3"                      # Apache-2.0
 RERANK_REV = "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
 RERANK_LEN = 512                   # question + chunk tokens; longer chunks are cut
 RERANK_DEPTH = 30                  # fused chunks re-scored
+RERANK_HEAD = False                # P6.3d: the chunk's head (book line, headings) before its text
 
 
 class Reranker:
@@ -411,15 +415,17 @@ def default_reranker() -> Reranker:
 
 
 def rerank(con, reranker, query: str, ranked: list[tuple[int, float]], depth: int = RERANK_DEPTH,
-           ) -> list[tuple[int, float]]:
+           use_head: bool | None = None) -> list[tuple[int, float]]:
     """Re-order the first `depth` chunks by RRF (k = 60) of their fused rank and their
-    reranker rank (the reranker alone did worse than the blend); the rest keep their order."""
+    reranker rank (the reranker alone did worse than the blend); the rest keep their order.
+    `use_head` (None = RERANK_HEAD, P6.3d): the reranker reads each chunk's stored head first."""
     head, tail = ranked[:depth], ranked[depth:]
     if len(head) < 2:
         return ranked
     ph = ",".join("?" * len(head))
     text = dict(con.execute(f"select id, text from chunks where id in ({ph})", [c for c, _ in head]))
-    sc = reranker.score(query, [text.get(c, "") for c, _ in head])
+    hd = heads_for(con, [c for c, _ in head]) if (RERANK_HEAD if use_head is None else use_head) else {}
+    sc = reranker.score(query, [(hd[c] + "\n\n" if c in hd else "") + text.get(c, "") for c, _ in head])
     by_rr = sorted(range(len(head)), key=lambda j: (-sc[j], j))
     rk = {j: r for r, j in enumerate(by_rr, 1)}
     fused = {j: 1.0 / (RRF_K + j + 1) + 1.0 / (RRF_K + rk[j]) for j in range(len(head))}
@@ -1412,6 +1418,19 @@ def fuse_routed(lex: list[tuple[int, float]], sem: list[tuple[int, float]], k: i
 LEX_DEFAULT = "fts5"
 LEX_CHOICES = ("rg", "fts5")
 FTS_VERSION = "fts5-fold-1"
+# P6.3d (agentic-retrieval F-444: a document's name in the sparse index and before the reranker):
+# `fts-index --head` adds a second FTS column `head` per chunk (the book line "Author, Title
+# (year)" and the last HEAD_LEVELS headings above the chunk) and a table `head(id, text)` the
+# reranker can put before the chunk; bm25 weighs the head column HEAD_WEIGHT. On by default
+# (decision 0079). The head before the reranked chunk (RERANK_HEAD) lost recall@10 -0.012 on
+# qrels.v4 and stays off.
+FTS_HEAD_VERSION = "fts5-fold-head-1"
+FTS_VERSIONS = (FTS_VERSION, FTS_HEAD_VERSION)
+FTS_HEAD_DEFAULT = True            # P6.3d, decision 0079: qrels.v4 nDCG@10 +0.003, author/title +0.02
+HEAD_LEVELS = 2
+HEAD_WEIGHT = 1.0
+HEAD_MAX = 300                     # characters of the heading trail
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
 _FTS_MAP = str.maketrans({"đ": "d", "Đ": "d", "ς": "σ", "ø": "o", "Ø": "o", "ł": "l", "Ł": "l",
                           "ß": "ss", "æ": "ae", "Æ": "ae", "œ": "oe", "Œ": "oe"})
 FTS_TOK = re.compile(r"\w+", re.U)
@@ -1435,9 +1454,64 @@ def _index_stamp(con) -> dict:
     return {"chunks": n, "max_id": mx}
 
 
-def build_fts(src: Path, out: Path | None = None, log=_log) -> dict:
+def heading_trails(lines: list[str], levels: int = HEAD_LEVELS) -> list[tuple[int, str]]:
+    """(1-based line, trail) at every markdown heading of a library file: the last `levels`
+    headings still open at that line (a heading closes the ones at its level and below)."""
+    stack: list[tuple[int, str]] = []
+    out = []
+    for i, ln in enumerate(lines, 1):
+        m = HEADING_RE.match(ln)
+        if not m:
+            continue
+        lv = len(m.group(1))
+        stack = [x for x in stack if x[0] < lv] + [(lv, m.group(2).strip("# "))]
+        out.append((i, " — ".join(t for _, t in stack[-levels:])[:HEAD_MAX]))
+    return out
+
+
+def chunk_heads(con, lib_root: Path | None = None, levels: int = HEAD_LEVELS,
+                ids: list[int] | None = None) -> dict[int, str]:
+    """chunk id -> head text: the book line (`header`) and, on a second line, the heading
+    trail open at the chunk's first line (its own opening heading included). A library file
+    that is not on disk gives the book line from the index alone. `ids`: only those chunks."""
+    import bisect
+    root = lib_root or data_root()
+    want = None if ids is None else set(ids)
+    files = {p: au for p, au in con.execute("select path, author from files")}
+    if want is not None:
+        keep = set()
+        for k in range(0, len(ids), 900):
+            part = ids[k:k + 900]
+            keep |= {p for (p,) in con.execute(
+                f"select distinct path from chunks where id in ({','.join('?' * len(part))})", part)}
+        files = {p: au for p, au in files.items() if p in keep}
+    out: dict[int, str] = {}
+    for path in files:
+        f = root / path
+        meta, trails = {}, []
+        if f.exists():
+            lines = f.read_text(encoding="utf-8").split("\n")
+            meta, body = read_front(lines)
+            trails = [(n, t) for n, t in heading_trails(lines, levels) if n > body]
+        if not meta:
+            meta = {"author": json.loads(files[path] or "[]")}
+        book = header(meta)
+        at = [n for n, _ in trails]
+        for cid, ls in con.execute("select id, line_start from chunks where path = ?", (path,)):
+            if want is not None and cid not in want:
+                continue
+            j = bisect.bisect_right(at, ls) - 1
+            out[cid] = book + ("\n" + trails[j][1] if j >= 0 else "")
+    return out
+
+
+def build_fts(src: Path, out: Path | None = None, log=_log, head: bool | None = None,
+              lib_root: Path | None = None) -> dict:
     """Contentless FTS5 table `fts(body)` with rowid = chunk id, over the folded chunk text of
-    the index `src` (opened read-only). Written to a temporary file, then renamed over `out`."""
+    the index `src` (opened read-only). Written to a temporary file, then renamed over `out`.
+    `head` (P6.3d, None = FTS_HEAD_DEFAULT): a second column `fts(body, head)` and a stored
+    table `head(id, text)`; a body-only file (`head=False`, or built before P6.3d) still works."""
+    head = FTS_HEAD_DEFAULT if head is None else head
     out = fts_path(src) if out is None else Path(out)
     if out.resolve() == Path(src).resolve():
         raise SystemExit("refusing to write the FTS table into the semantic index")
@@ -1450,25 +1524,34 @@ def build_fts(src: Path, out: Path | None = None, log=_log) -> dict:
     d.execute("pragma journal_mode=off")
     d.execute("pragma synchronous=off")
     # columnsize=0 and detail=full as measured in P6.0k (bm25 without a stored doc length)
-    d.execute("create virtual table fts using fts5(body, content='', columnsize=0, detail=full, "
+    cols = "body, head" if head else "body"
+    d.execute(f"create virtual table fts using fts5({cols}, content='', columnsize=0, detail=full, "
               "tokenize='unicode61')")
     d.execute("create table meta(k text primary key, v text)")
     t0 = time.perf_counter()
+    heads = chunk_heads(s, lib_root) if head else {}
+    if head:
+        d.execute("create table head(id integer primary key, text text)")
+        d.executemany("insert into head values (?, ?)", sorted(heads.items()))
+        log(f"fts: {len(heads)} heads, {time.perf_counter() - t0:.0f} s")
+    ins = ("insert into fts(rowid, body, head) values (?, ?, ?)" if head
+           else "insert into fts(rowid, body) values (?, ?)")
     batch, n = [], 0
     for cid, text in s.execute("select id, text from chunks order by id"):
-        batch.append((cid, fts_fold(text)))
+        batch.append((cid, fts_fold(text), fts_fold(heads.get(cid, ""))) if head
+                     else (cid, fts_fold(text)))
         n += 1
         if len(batch) == 5000:
-            d.executemany("insert into fts(rowid, body) values (?, ?)", batch)
+            d.executemany(ins, batch)
             batch = []
             if n % 50000 == 0:
                 log(f"fts: {n} chunks, {time.perf_counter() - t0:.0f} s")
     if batch:
-        d.executemany("insert into fts(rowid, body) values (?, ?)", batch)
+        d.executemany(ins, batch)
     d.commit()
     t1 = time.perf_counter()
     d.execute("insert into fts(fts) values ('optimize')")
-    meta = stamp | {"version": FTS_VERSION, "src": str(src),
+    meta = stamp | {"version": FTS_HEAD_VERSION if head else FTS_VERSION, "src": str(src),
                     "built_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     d.executemany("insert into meta values (?, ?)", [(k, json.dumps(v)) for k, v in meta.items()])
     d.commit()
@@ -1508,7 +1591,7 @@ def fts_connect(db_file: str) -> sqlite3.Connection:
     c.execute("attach database ? as m", (ro_uri(db_file),))
     meta = {k: json.loads(v) for k, v in c.execute("select k, v from meta")}
     now = _index_stamp(_AttachedChunks(c))
-    if meta.get("version") != FTS_VERSION or any(meta.get(k) != now[k] for k in now):
+    if meta.get("version") not in FTS_VERSIONS or any(meta.get(k) != now[k] for k in now):
         c.close()
         raise FtsMissing(f"FTS table {f} is stale ({ {k: meta.get(k) for k in now} } vs {now}); "
                          f"rebuild it with `semsearch.py fts-index --db {db_file}`")
@@ -1641,14 +1724,36 @@ def bm25_search(fc, plan: list[Term], paths: list[str] | None, n: int) -> list[t
     q, _ = fts_match(plan)
     if not q or (paths is not None and not paths):
         return []
-    sql, args = "select rowid, bm25(fts) from fts where fts match ?", [q]
+    rank = f"bm25(fts, 1.0, {float(HEAD_WEIGHT)})" if fts_has_head(fc) else "bm25(fts)"
+    sql, args = f"select rowid, {rank} from fts where fts match ?", [q]
     if paths is not None:
         # `+rowid`: a bare rowid IN (...) is pushed into FTS5 as one lookup per allowed chunk
         # (5-9 s with a year or genre filter); `+` keeps it a filter on the matches (6-18 ms)
         sql += f" and +rowid in (select id from m.chunks where path in ({','.join('?' * len(paths))}))"
         args += list(paths)
-    sql += " order by bm25(fts) limit ?"
+    sql += f" order by {rank} limit ?"
     return [(c, -s) for c, s in fc.execute(sql, args + [n]).fetchall()]
+
+
+def fts_has_head(fc) -> bool:
+    """The FTS file has the P6.3d `head` column (and table)."""
+    r = fc.execute("select v from meta where k = 'version'").fetchone()
+    return bool(r) and json.loads(r[0]) == FTS_HEAD_VERSION
+
+
+def heads_for(con, ids: list[int]) -> dict[int, str]:
+    """Stored head texts of chunks from the FTS file's `head` table; {} without one."""
+    try:
+        fc = fts_connect(_db_file(con))
+    except FtsMissing:
+        return {}
+    try:
+        if not fts_has_head(fc) or not ids:
+            return {}
+        ph = ",".join("?" * len(ids))
+        return dict(fc.execute(f"select id, text from head where id in ({ph})", ids))
+    finally:
+        fc.close()
 
 
 def lexical_fts(con, plan: list[Term], flt: Filters, n: int, timing: dict | None = None,
@@ -1737,7 +1842,7 @@ def _add(timing: dict | None, stage: str, t0: float) -> float:
 def run_search(con, emb, query: str, k: int, flt: Filters, mode: str, pool: int = 100,
                reranker=None, timing: dict | None = None, parallel: bool | None = None,
                lex: str | None = None, lemma: bool | None = None, router: bool | None = None,
-               rerank_depth: int | None = None):
+               rerank_depth: int | None = None, rerank_head: bool | None = None):
     """mode semantic | rg | bm25 | hybrid | rerank (hybrid, then the first RERANK_DEPTH chunks
     re-ordered by the cross-encoder; `reranker` defaults to a shared lazy `Reranker`).
 
@@ -1766,7 +1871,7 @@ def run_search(con, emb, query: str, k: int, flt: Filters, mode: str, pool: int 
         ranked = run_search(con, emb, query, max(k, depth), flt, "hybrid", pool,
                             timing=timing, parallel=parallel, lex=lex, lemma=lemma, router=router)
         t0 = time.perf_counter()
-        out = rerank(con, reranker or default_reranker(), query, ranked, depth)[:k]
+        out = rerank(con, reranker or default_reranker(), query, ranked, depth, rerank_head)[:k]
         _add(timing, "rerank", t0)
         if timing is not None:
             timing["total"] = time.perf_counter() - t_start
@@ -1979,7 +2084,7 @@ def cmd_vecq_index(a) -> int:
 
 
 def cmd_fts_index(a) -> int:
-    print(json.dumps(build_fts(a.db, a.out)))
+    print(json.dumps(build_fts(a.db, a.out, head=not getattr(a, "no_head", False))))
     if a.out is None:
         print(json.dumps(build_vecq(a.db)))                  # P6.4c: the fast-KNN copies
     if a.out is None and not getattr(a, "no_lemmas", False):
@@ -2021,7 +2126,9 @@ def cmd_search(a) -> int:
 def eval_mode(m: str, router: bool | None = None) -> tuple[str, dict]:
     """An eval arm: a mode with options after colons, so arms can be compared in one run
     (timings interleaved per question): `hybrid:norouter`, `rerank:d50`, `rerank:d50:norouter`,
-    `hybrid:exactknn` (P6.4c: the exact vec0 KNN instead of the binary copies)."""
+    `hybrid:exactknn` (P6.4c: the exact vec0 KNN instead of the binary copies); P6.3d:
+    `rerank:rhead` (head before the chunk), `hybrid:hw2` (head column bm25 weight),
+    `hybrid:wlex0.5` (lexical list kept for words-only queries at that weight)."""
     base, *opt = m.split(":")
     out: dict = {"router": router}
     for o in opt:
@@ -2033,6 +2140,12 @@ def eval_mode(m: str, router: bool | None = None) -> tuple[str, dict]:
             out["knn"] = o[:-3]
         elif re.fullmatch(r"d\d+", o):
             out["rerank_depth"] = int(o[1:])
+        elif o == "rhead":                                 # P6.3d: head before the reranked chunk
+            out["rerank_head"] = True
+        elif re.fullmatch(r"hw[\d.]+", o):                 # P6.3d: bm25 weight of the head column
+            out.setdefault("globals", {})["HEAD_WEIGHT"] = float(o[2:])
+        elif re.fullmatch(r"wlex[\d.]+", o):               # P6.3d: words-only lexical weight
+            out.setdefault("globals", {})["ROUTER"] = ROUTER | {"words": ROUTER["words"] | {"weak": float(o[4:])}}
         else:
             raise SystemExit(f"unknown eval option {o!r} in {m!r}")
     return base, out
@@ -2069,6 +2182,9 @@ def cmd_eval(a) -> int:
             global KNN_DEFAULT
             knn_was = KNN_DEFAULT
             KNN_DEFAULT = opts.pop("knn", knn_was)
+            gl = opts.pop("globals", {})
+            g_was = {x: globals()[x] for x in gl}
+            globals().update(gl)
             runs = []
             for _ in range(max(1, a.repeat)):
                 clear_query_cache(emb)           # every run encodes its query (honest timing)
@@ -2083,6 +2199,7 @@ def cmd_eval(a) -> int:
                     stages[m].setdefault(st_, []).append(v)
                 runs.append((dt, ranked, tm))
             KNN_DEFAULT = knn_was
+            globals().update(g_was)
             if any(r[1] != runs[0][1] for r in runs):
                 print(f"warning: {q['id']} {m}: ranking changed between repeats", file=sys.stderr)
             s = score_question(q, runs[0][1], con, a.k, books)
@@ -2246,6 +2363,8 @@ def main(argv: list[str] | None = None) -> int:
     fi = sub.add_parser("fts-index", help="build the FTS5 table <index>.fts5.sqlite (P6.3)")
     fi.add_argument("--db", type=Path, default=DEFAULT_DB)
     fi.add_argument("--out", type=Path, help="default: next to the index")
+    fi.add_argument("--no-head", action="store_true",
+                    help="P6.3d: leave out the head column (book line + headings) and the head table")
     fi.add_argument("--no-lemmas", action="store_true",
                     help="skip the P7.3 lemma table <index>.lemmas.sqlite (built by default)")
     c = sub.add_parser("chunks")
