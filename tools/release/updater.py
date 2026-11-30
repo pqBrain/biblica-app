@@ -462,12 +462,22 @@ def data_channel(ins: Install, st: Status) -> str:
     cur_v, cur_dir = ins.current_data()
     cur_json = ins.data_root / "current.json"
     before = cur_json.read_bytes() if cur_json.exists() else None
+    man: dict = {}
     try:
-        want = json.loads(DS.P.Source(src).read("manifest.json")).get("data_version") if not DS.is_share_link(src) else None
+        man = json.loads(DS.P.Source(src).read("manifest.json")) if not DS.is_share_link(src) else {}
     except (OSError, ValueError):
-        want = None
+        man = {}
+    want = man.get("data_version")
     if want and want == cur_v:
         return "up_to_date"
+    need = man.get("min_app_version")
+    if need and vt(ins.current_app or "0") < vt(need):
+        # P8.5t: data for a newer app waits for it (next check, after the app channel) and is not
+        # remembered as refused
+        last = st.d.get("last") or {}
+        if (last.get("result"), last.get("version")) != ("waiting", want):     # one event, not hourly
+            st.event("data", "waiting", want, f"Dữ liệu {want} cần ứng dụng ≥ {need}; chờ cập nhật ứng dụng.")
+        return "waiting_for_app"
     if want and want in ins.refused().get("data", {}):
         return "refused_before"
     st.set(state="downloading", channel="data", target=want)
@@ -480,6 +490,9 @@ def data_channel(ins: Install, st: Status) -> str:
         msg = str(e) or type(e).__name__
         if before is not None:
             write_bytes(cur_json, before)
+        if "needs app >=" in msg:                 # P8.5t: a share link's manifest, read by sync only
+            st.event("data", "waiting", None, f"Dữ liệu mới cần ứng dụng mới hơn; chờ cập nhật ứng dụng ({msg}).")
+            return "waiting_for_app"
         v = "?"
         try:
             v = json.loads(DS.P.Source(src).read("manifest.json")).get("data_version") or "?"

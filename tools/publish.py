@@ -237,6 +237,50 @@ class Item:
     buckets: int = 64            # tree: number of tar buckets
 
 
+# P8.5t: data formats an older app cannot read. Key: the `version` a side file records in its
+# `meta` table; value: the first app release that reads it. A data release holding such a file
+# gets min_app_version >= that app (the PC's updater then waits for the app before the data),
+# and `publish --released-app X` refuses it when no released app reads it yet.
+NEEDS_APP = {
+    "fts5-fold-head-1": "0.1.12",          # P6.3d head column (decision 0079)
+}
+
+
+def sqlite_version(p: Path) -> str | None:
+    """The `version` value in a SQLite file's `meta(k, v)` table (JSON or plain), else None."""
+    import sqlite3
+    try:
+        c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        try:
+            r = c.execute("select v from meta where k = 'version'").fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not r:
+        return None
+    with contextlib.suppress(ValueError, TypeError):
+        v = json.loads(r[0])
+        return v if isinstance(v, str) else str(v)
+    return str(r[0])
+
+
+def required_app(items: list["Item"], table: dict | None = None) -> tuple[str, list[str]]:
+    """(the oldest app version that reads every shipped file, why): "0.0.0" when any app does."""
+    table = NEEDS_APP if table is None else table
+    need, why = "0.0.0", []
+    for it in items:
+        if it.kind != "file" or not it.target.endswith(".sqlite"):
+            continue
+        v = sqlite_version(it.source)
+        app = table.get(v or "")
+        if app:
+            why.append(f"{it.target}: {v} needs app >= {app}")
+            if vtuple(app) > vtuple(need):
+                need = app
+    return need, why
+
+
 def main_checkout() -> Path:
     """The checkout holding the live data: ROOT, or (in a worktree without build/) the main one."""
     if (ROOT / "build" / "index").is_dir():
@@ -770,6 +814,14 @@ def wait_uploaded(paths: list[Path], timeout: float, every: float = 15.0) -> dic
         time.sleep(every)
 
 
+def cmd_needs_app(a) -> int:
+    src = Path(a.src).expanduser() if a.src else main_checkout()
+    items, _ = default_items(src)
+    need, why = required_app([it for it in items if it.target.endswith(".sqlite")])
+    print(json.dumps({"min_app_version": need, "reasons": why}))
+    return 0
+
+
 def cmd_publish(a) -> int:
     with contextlib.suppress(OSError):
         os.nice(10)
@@ -794,6 +846,13 @@ def cmd_publish(a) -> int:
         items, notes = default_items(src)
         for n in notes:
             log(f"note: {n}")
+        need, why = required_app(items)
+        min_app = max(a.min_app_version, need, key=vtuple)
+        for w in why:
+            log(f"format: {w}")
+        if a.released_app and vtuple(min_app) > vtuple(a.released_app):
+            raise SystemExit(f"this data needs app >= {min_app} ({'; '.join(why) or '--min-app-version'}), "
+                             f"but the newest released app is {a.released_app}: release the app first")
         t0 = time.time()
         log(f"snapshot of {src} into {snap} ({len(items)} items)")
         items = snapshot(items, snap)
@@ -801,9 +860,10 @@ def cmd_publish(a) -> int:
         log(f"snapshot done in {t_snap:.1f} s; scanning and writing shards to {dest}")
         if not a.dry_run:
             dest.mkdir(parents=True, exist_ok=True)
-        rep = build_and_upload(items, dest, key, notes_vi=a.notes_vi, min_app_version=a.min_app_version,
+        rep = build_and_upload(items, dest, key, notes_vi=a.notes_vi, min_app_version=min_app,
                                threads=a.threads, dry_run=a.dry_run)
         rep["snapshot_s"] = round(t_snap, 1)
+        rep["min_app_version"], rep["min_app_reasons"] = min_app, why
         rep["notes"] = notes
         written = [Path(p) for p in rep.pop("written_paths", [])]
         if written and not a.no_wait and sys.platform == "darwin":
@@ -1247,13 +1307,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dest", help="folder to publish into (default: BIBLICA_PUBLISH_DEST, `dest` in "
                    "~/.config/biblica/publish.json, else the one <OneDrive>/.../Biblica/data with a manifest)")
     p.add_argument("--notes-vi", help="release notes in Vietnamese (prepended to the generated summary)")
-    p.add_argument("--min-app-version", default="0.0.0")
+    p.add_argument("--min-app-version", default="0.0.0",
+                   help="lowest app that may take this data (raised to what the files need, NEEDS_APP)")
+    p.add_argument("--released-app", metavar="X.Y.Z",
+                   help="newest app release (or the one this ship releases): refuse data it cannot read")
     p.add_argument("--threads", type=int, default=MAX_THREADS, help=f"hash/compress threads (max {MAX_THREADS})")
     p.add_argument("--dry-run", action="store_true", help="snapshot and scan; write nothing")
     p.add_argument("--no-wait", action="store_true", help="do not wait for OneDrive to finish uploading")
     p.add_argument("--wait-timeout", type=float, default=6 * 3600)
     p.add_argument("--keep-snapshot", action="store_true")
     p.set_defaults(fn=cmd_publish)
+    p = sub.add_parser("needs-app", help="the oldest app that reads the data as it is now (JSON)")
+    p.add_argument("--src", help="data root (default: the checkout holding build/index)")
+    p.set_defaults(fn=cmd_needs_app)
     p = sub.add_parser("sync", help="client: bring TARGET to the manifest's data version")
     p.add_argument("source", help="folder (synced OneDrive) or https base URL holding manifest.json")
     p.add_argument("target", help="local data folder (versions/, current.json, staging/)")
