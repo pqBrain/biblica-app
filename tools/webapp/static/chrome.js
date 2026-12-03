@@ -8,18 +8,23 @@ import { route } from './router.js';
 import { STATE, saveScroll } from './state.js';
 import { WS, wsTabs } from './workspace.js';
 
-export const NAV = { search: 'Search', read: 'Book', verse: 'Verse workspace', ask: 'Ask Biblica', settings: 'Settings' };
+export const NAV = { search: 'Library', verse: 'Verse workspace', settings: 'Settings' };
+/** the pages' names on a narrow phone (below 420 px) */
+export const NAV_SHORT = { search: 'Library', verse: 'Verse' };
 export function applyChrome() {
   document.documentElement.lang = UILANG;
   $$('[data-nav]').forEach(a => {
     const l = NAV[a.dataset.nav]; if (!l) return;
     const s = $('.nl', a); if (s) s.textContent = tr(l); else a.textContent = tr(l);
+    const sh = $('.ns', a); if (sh) sh.textContent = tr(NAV_SHORT[a.dataset.nav] || l);
     a.title = tr(l);
   });
-  const sec = $('#side-sec-panes'); if (sec) sec.textContent = tr('Panes');
+  const pn = $('#panes'); if (pn) pn.setAttribute('aria-label', tr('Panes'));
   $$('[data-uilang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.uilang === UILANG)));
   const g = $('.side-lang'); if (g) g.setAttribute('aria-label', tr('Language'));
   const f = $('#rp-float'); if (f) f.textContent = tr('Report an error');
+  const sr = $('#side-report .nl'); if (sr) sr.textContent = tr('Report an error on this page');
+  const mo = $('#side-more'); if (mo) { mo.title = tr('Menu'); mo.setAttribute('aria-label', tr('Menu')); }
   const sb = $('nav.side'); if (sb) sb.setAttribute('aria-label', tr('Main'));
   const fab = $('#dock-fab'); if (fab) { $('.nl', fab).textContent = tr('Ask Biblica'); fab.title = tr('Show Ask Biblica'); }
   const dk = $('#dock'); if (dk) dk.setAttribute('aria-label', tr('Ask Biblica'));

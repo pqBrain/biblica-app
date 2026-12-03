@@ -6,7 +6,7 @@
 /* ---------- panel ---------- */
 import { api, apiPost } from '../api.js';
 import { copyAnswer, md } from './markdown.js';
-import { LS_NOSAVE, S, mounted, persist, save } from './store.js';
+import { S, mounted, persist } from './store.js';
 import { send, stop, toolLabel } from './stream.js';
 import { t } from './strings.js';
 import { $, $$, closest, esc, toast } from '../dom.js';
@@ -41,7 +41,6 @@ export function mountDock() {
     <section class="chat-main">
       <header class="chat-head">
         <h2>${esc(t('title'))}</h2>
-        <span class="chip acc" id="chat-model" title="${esc(t('model'))}">${esc(S.info ? S.info.model : 'sonnet')}</span>
         <span class="grow"></span>
         <button type="button" class="btn sm" id="chat-new" title="${esc(t('newc'))}" aria-label="${esc(t('newc'))}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="cl">${esc(t('newc'))}</span></button>
         <button type="button" class="btn sm icon2 pane-hide" id="chat-hide" data-hide="chat" title="${esc(t('hideChat'))}" aria-label="${esc(t('hideChat'))}">${HIDE_ICON}</button>
@@ -52,18 +51,12 @@ export function mountDock() {
         <button type="submit" class="btn primary" id="chat-send">${esc(t('send'))}</button>
         <button type="button" class="btn danger" id="chat-stop" hidden>${esc(t('stop'))}</button>
       </form>
-      <div class="chat-save small mute" id="chat-save"><span id="chat-save-note">${esc(S.nosave ? t('noSaveOn') : t('saveNote'))}</span>
-        <label class="chat-nosave"><input type="checkbox" id="chat-nosave"${S.nosave ? ' checked' : ''}> ${esc(t('noSave'))}</label></div>
     </section>
   </div>`);
   $('#chat-new').onclick = newConversation;
   $('#chat-hide').onclick = () => toggleChat(false);
   $('#chat-form').onsubmit = e => { e.preventDefault(); send($('#chat-input').value); };
   $('#chat-stop').onclick = stop;
-  /** @type {HTMLInputElement} */ ($('#chat-nosave')).onchange = e => {
-    S.nosave = /** @type {HTMLInputElement} */ (e.target).checked; save(LS_NOSAVE, S.nosave);
-    $('#chat-save-note').textContent = S.nosave ? t('noSaveOn') : t('saveNote');
-  };
   const ta = $('#chat-input');
   ta.value = draft;
   ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(ta.value); } };
@@ -72,7 +65,7 @@ export function mountDock() {
   layout();
   renderList();
   setBusyUi();
-  if (!S.info) api('/api/chat/info').then(i => { S.info = i; const c = $('#chat-model'); if (c) c.textContent = i.model; }).catch(() => {});
+  if (!S.info) api('/api/chat/info').then(i => { S.info = i; }).catch(() => {});
 }
 /* the panel is the right pane, or fills the page when it is the only pane (P8.3r) */
 export function layout() {
@@ -99,19 +92,24 @@ export function msgHtml(m, i) {
   const st = m.live ? `<div class="msg-status" role="status"><span class="spinner"></span><span class="st">${esc(m.status || t('thinking'))}</span> <span class="el small mute"></span></div>` : '';
   const steps = (m.steps || []).length ? `<details class="msg-steps"${m.live && !m.text ? ' open' : ''}><summary>${esc(m.steps.length + ' ' + t('tools'))}</summary><ol>${m.steps.map(s => `<li><b>${esc(toolLabel(s.name))}</b> ${esc(s.res || s.detail || '')}</li>`).join('')}</ol></details>` : '';
   const err = m.error ? `<div class="msg-err">${esc(m.error)}${m.setup && !(STATE.status && STATE.status.public) ? ` <a href="#/settings?s=ai" class="msg-setup">${esc(t('openAi'))} →</a>` : ''}</div>` : '';
-  const meta = !m.live && (m.model || m.seconds) ? `<span class="small mute">${esc([m.model, m.seconds != null ? m.seconds + ' ' + t('secs') : '', m.ttft != null ? t('first') + ' ' + m.ttft + ' ' + t('secs') : ''].filter(Boolean).join(' · '))}</span>` : '';
-  const tools = !m.live && m.text ? `<div class="msg-tools"><button type="button" class="btn sm" data-copy="${i}">${esc(t('copy'))}</button>${meta}</div>` : (meta ? `<div class="msg-tools">${meta}</div>` : '');
-  return `<div class="msg asst" data-i="${i}"><div class="who">${esc(t('asst'))}</div><div class="bubble">${steps}<div class="md">${md(m.text)}</div>${st}${err}</div>${tools}${fbHtml(m, i)}</div>`;
+  // P8.3s: one quiet row of icons under an answer: copy, then helpful / not helpful
+  const fb = fbHtml(m, i);
+  const tools = !m.live && m.text ? `<div class="msg-tools${fb ? ' msg-fb' : ''}"><button type="button" class="ibtn" data-copy="${i}" title="${esc(t('copy'))}" aria-label="${esc(t('copy'))}">${I_COPY}</button>${fb}</div>` : '';
+  return `<div class="msg asst" data-i="${i}"><div class="who">${esc(t('asst'))}</div><div class="bubble">${steps}<div class="md">${md(m.text)}</div>${st}${err}</div>${tools}</div>`;
 }
 
-/* P8.3l: thumbs up / down per answer the server saved, then an optional short comment */
+const I_COPY = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="9.5" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13 7V5.5a2 2 0 0 0-2-2H5.5a2 2 0 0 0-2 2V11a2 2 0 0 0 2 2H7" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+const I_UP = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 9 9.6 3.5c1.2 0 2 .9 1.8 2.1L11 8.5h4.1a1.6 1.6 0 0 1 1.6 1.9l-1 5a1.6 1.6 0 0 1-1.6 1.3H6.5zM3.5 9h3v7.7h-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+const I_DOWN = '<svg viewBox="0 0 20 20" aria-hidden="true" style="transform:rotate(180deg)"><path d="M6.5 9 9.6 3.5c1.2 0 2 .9 1.8 2.1L11 8.5h4.1a1.6 1.6 0 0 1 1.6 1.9l-1 5a1.6 1.6 0 0 1-1.6 1.3H6.5zM3.5 9h3v7.7h-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+/* P8.3l: thumbs up / down per answer the server saved, then an optional short comment (P8.3s: icons
+   on the row of the copy button) */
 export function fbHtml(m, i) {
   if (m.live || !m.done || !m.saved || !m.turn) return '';
   const on = v => m.fb === v ? ' on' : '';
-  const thumbs = `<button type="button" class="btn sm fb${on(1)}" data-fb="${i}" data-r="1" aria-pressed="${m.fb === 1}" title="${esc(t('fbUp'))}" aria-label="${esc(t('fbUp'))}">👍</button><button type="button" class="btn sm fb${on(-1)}" data-fb="${i}" data-r="-1" aria-pressed="${m.fb === -1}" title="${esc(t('fbDown'))}" aria-label="${esc(t('fbDown'))}">👎</button>`;
+  const thumbs = `<button type="button" class="ibtn fb${on(1)}" data-fb="${i}" data-r="1" aria-pressed="${m.fb === 1}" title="${esc(t('fbUp'))}" aria-label="${esc(t('fbUp'))}">${I_UP}</button><button type="button" class="ibtn fb${on(-1)}" data-fb="${i}" data-r="-1" aria-pressed="${m.fb === -1}" title="${esc(t('fbDown'))}" aria-label="${esc(t('fbDown'))}">${I_DOWN}</button>`;
   const more = m.fb && !m.fbSent ? `<div class="fb-more"><span class="small">${esc(t('fbThanks'))}</span><textarea rows="2" maxlength="1000" class="fb-text" data-fbtext="${i}" placeholder="${esc(t('fbPh'))}" aria-label="${esc(t('fbPh'))}"></textarea><button type="button" class="btn sm" data-fbsend="${i}">${esc(t('fbSend'))}</button></div>`
     : m.fbSent ? `<span class="small mute">${esc(t('fbSent'))}</span>` : '';
-  return `<div class="msg-fb"><span class="small mute">${esc(t('fbAsk'))}</span>${thumbs}${more}</div>`;
+  return thumbs + more;
 }
 
 export function renderList() {
@@ -185,7 +183,6 @@ export function onListClick(e) {
 
 export function newConversation() {
   if (S.busy || S.messages.some(m => m.queued)) { toast(t('busy')); return; }
-  if (S.messages.length && !confirm(t('confirmNew'))) return;
   S.conv = null; S.messages = []; persist(); renderList(); layout();
   $('#chat-input').focus();
 }

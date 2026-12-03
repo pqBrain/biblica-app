@@ -145,6 +145,14 @@ class Page:
         self.page.screenshot(path=str(SHOTS / f"{name}.png"))
 
 
+def menu(page, sel):
+    """P8.3s: VI / EN, the theme and Settings are in the top bar's menu (the ⋯ button): open it
+    when the item is not on screen, then click the item."""
+    if not page.locator(sel).first.is_visible():
+        page.click("#side-more")
+    page.click(sel)
+
+
 @pytest.fixture
 def open_page(browser, server):
     made = []

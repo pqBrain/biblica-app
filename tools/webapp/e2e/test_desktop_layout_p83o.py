@@ -67,7 +67,7 @@ def _overlap(a, b) -> float:
 
 def _assert_desktop(m, w):
     assert m["tabbar"]["display"] == "none" and m["tabbar"]["h"] == 0, f"phone tab bar shown: {m['tabbar']}"
-    assert m["more"]["display"] == "none", f"phone menu button shown: {m['more']}"
+    assert m["more"]["display"] != "none", f"the top bar's menu button is missing: {m['more']}"   # P8.3s: on every width
     assert m["side"]["display"] != "none" and m["side"]["w"] > 40, f"sidebar missing: {m['side']}"
     assert m["chatOn"] and m["dock"]["w"] > 200, f"Ask not docked: {m['dock']}"
     for a, b in (("side", "view"), ("view", "dock"), ("side", "dock")):

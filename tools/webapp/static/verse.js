@@ -3,12 +3,17 @@ import { apiCached } from './api.js';
 import { cmpLabel, drawCompare, pinParam } from './compare.js';
 import { $, $$, closest, esc, toast, view } from './dom.js';
 import { UILANG, tr } from './i18n.js';
-import { drawPositions } from './positions.js';
 import { SCROLL, restoreScroll } from './state.js';
-import { LANG, cleanSnippet, cleanWord, genreClass, highlight, lemmaNote, osisLabel, pageLabel, readHref } from './text.js';
+import { cleanSnippet, cleanWord, genreClass, highlight, lemmaNote, osisLabel, pageLabel, readHref } from './text.js';
 import { narrow } from './workspace.js';
 
 export const VERSION_ORDER = ['sblgnt', 'lxx_brenton', 'wlc', 'vulgate_clementine', 'kjv', 'asv', 'douay_rheims'];
+/** P8.3s: the versions by their names, never by their codes */
+export const VERSION_NAME = /** @type {Record<string, string>} */ ({
+  sblgnt: 'SBL Greek New Testament', lxx_brenton: 'Septuagint (Brenton)', wlc: 'Westminster Leningrad Codex',
+  vulgate_clementine: 'Clementine Vulgate', kjv: 'King James Version', asv: 'American Standard Version', douay_rheims: 'Douay-Rheims',
+});
+const vname = (/** @type {string} */ v) => VERSION_NAME[v] ? tr(VERSION_NAME[v]) : v;
 export const CMP = { ref: '', ids: [], pins: {} };  // books chosen for Compare (and passages pinned from Positions)
 export const VERSE = {};
 /* keep tab and chosen books in the URL without re-rendering the workspace */
@@ -24,7 +29,8 @@ export async function Verse(p) {
     CMP.pins = Object.fromEntries((p.pin || '').split(',').filter(x => x.includes(':')).map(x => x.split(':')));
   }
   CMP.ref = ref;
-  view.innerHTML = `
+  const box = $('#res-sc') || view;              // P8.3s: the left pane of the workspace
+  box.innerHTML = `
   <form class="vhead" id="vf"><label for="vref" class="label" style="position:absolute;left:-9999px">${tr('Passage')}</label>
     <input id="vref" type="text" value="${esc(ref ? osisLabel(ref.includes('.') ? ref : '') || ref : '')}" placeholder="Mc 4,26-29">
     <button class="btn primary">${tr('Open')}</button>
@@ -42,14 +48,16 @@ export async function Verse(p) {
   $('#vtitle').textContent = osisLabel(pm.osis) || ref;
   if (!$('#vref').value || $('#vref').value === ref) $('#vref').value = osisLabel(pm.osis);
   const withRefs = (pm.books || []).filter(b => b.ref_hits > 0);
-  $('#vsub').textContent = tr('{n} books cite or comment it', { n: withRefs.length }) + (pm.truncated ? ' ' + tr('(first 200)') : '');
+  const lab = osisLabel(pm.osis);
   $('#vbody').innerHTML = `${bibleGrid(bt, pm, p)}
-    <div class="vtabs" role="tablist"><button type="button" role="tab" data-t="genre" aria-selected="${!['year', 'compare', 'positions'].includes(p.tab)}">${tr('Books by genre')} · ${withRefs.length}</button><button type="button" role="tab" data-t="year" aria-selected="${p.tab === 'year'}">${tr('By year')}</button><button type="button" role="tab" data-t="compare" aria-selected="${p.tab === 'compare'}" id="cmp-tab">${cmpLabel()}</button><button type="button" role="tab" data-t="positions" aria-selected="${p.tab === 'positions'}">${tr('Positions')}</button>
-      <span class="grow"></span><a class="small" href="#/search?q=${encodeURIComponent(osisLabel(pm.osis))}">${tr('Search all passages →')}</a></div>
+    <div class="vview"><h2 class="vview-h">${tr('{n} books cite or comment it', { n: withRefs.length })}${pm.truncated ? ' ' + tr('(first 200)') : ''}</h2>
+      <div class="vseg" role="tablist" aria-label="${tr('View by')}"><span class="vseg-l">${tr('View by')}</span><button type="button" role="tab" data-t="genre" aria-selected="${!['year', 'compare'].includes(p.tab)}">${tr('Genre')}</button><button type="button" role="tab" data-t="year" aria-selected="${p.tab === 'year'}">${tr('Year')}</button><button type="button" role="tab" data-t="compare" aria-selected="${p.tab === 'compare'}" id="cmp-tab">${cmpLabel()}</button></div>
+      <span class="grow"></span>
+      <a class="small vlink" data-pos-link href="#/search?${new URLSearchParams({ q: lab, group: 'author' })}">${tr('Authors’ positions →')}</a>
+      <a class="small vlink" href="#/search?q=${encodeURIComponent(lab)}">${tr('Search all passages →')}</a></div>
     <div id="vlist"></div>`;
   const draw = tab => {
     if (tab === 'compare') return drawCompare(ref, withRefs, pm);
-    if (tab === 'positions') return drawPositions(ref, pm);
     $('#vlist').innerHTML = tab === 'year' ? byYear(withRefs, pm) : byGenre(withRefs, pm);
     restoreScroll();
   };
@@ -72,10 +80,20 @@ export async function Verse(p) {
   });
   $$('.w', $('#vbody')).forEach(w => w.onclick = () => showWord(cleanWord(w.textContent)));
   if (p.w) showWord(p.w);
-  $$('[data-ver]', $('#vbody')).forEach(c => c.onchange = () => {
-    const vs = [...$$('[data-ver]:checked', $('#vbody'))].map(x => x.value);
-    location.hash = '#/verse?' + new URLSearchParams({ ref, versions: vs.join(',') });
-  });
+  // P8.3s: the Versions button opens a list of the texts by name; Apply shows the ticked ones
+  const vb = $('#vers-b'), vp = $('#vers-pop');
+  if (vb && vp) {
+    vb.onclick = () => { vp.hidden = !vp.hidden; vb.setAttribute('aria-expanded', String(!vp.hidden)); };
+    $('#vers-ok').onclick = () => {
+      const vs = [...$$('[data-ver]:checked', vp)].map(x => /** @type {HTMLInputElement} */ (x).value);
+      if (!vs.length) { toast(tr('Choose at least one version')); return; }
+      location.hash = '#/verse?' + new URLSearchParams({ ref, versions: vs.join(',') });
+    };
+    document.addEventListener('pointerdown', function out(e) {
+      if (!vp.isConnected) { document.removeEventListener('pointerdown', out); return; }
+      if (!vp.hidden && !vp.contains(/** @type {Node} */ (e.target)) && !vb.contains(/** @type {Node} */ (e.target))) { vp.hidden = true; vb.setAttribute('aria-expanded', 'false'); }
+    });
+  }
 }
 
 export function bibleGrid(bt, pm, p) {
@@ -90,13 +108,17 @@ export function bibleGrid(bt, pm, p) {
   const vers = [...(bt.available_versions || [])].sort((a, b) => VERSION_ORDER.indexOf(a) - VERSION_ORDER.indexOf(b));
   const shown = new Set(texts.map(t => t.version));
   const isGk = t => t.lang === 'grc' || t.lang === 'hbo';
-  return `<section class="card bt" aria-label="${tr('Bible texts')}"><div class="bt-grid" style="grid-template-columns:52px repeat(${cols}, minmax(200px, 1fr))">
-    <div class="h vn"></div>${texts.map(t => `<div class="h">${esc(tr(LANG[t.lang] || t.lang))} · ${esc(t.name)}${isGk(t) ? ` <span style="font-weight:400">${tr('(click a word for its lemma and passages)')}</span>` : ''}</div>`).join('')}
+  const tip = texts.some(isGk) ? `<span class="small mute">${tr('Click a Greek or Hebrew word for its lemma and passages.')}</span>` : '';
+  return `<section class="card bt" aria-label="${tr('Bible texts')}">
+  <div class="bt-bar"><div class="vers"><button type="button" class="btn sm vers-b" id="vers-b" aria-haspopup="true" aria-expanded="false" aria-controls="vers-pop"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5c2.5-1 4.8-.8 7 .8 2.2-1.6 4.5-1.8 7-.8v11c-2.5-1-4.8-.8-7 .8-2.2-1.6-4.5-1.8-7-.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>${tr('Versions')} · ${shown.size}<svg class="car" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="vers-pop" id="vers-pop" hidden>${vers.map(v => `<label class="ck"><input type="checkbox" data-ver value="${esc(v)}" ${shown.has(v) ? 'checked' : ''}><span>${esc(vname(v))}</span></label>`).join('')}
+      <div class="vers-f"><button type="button" class="btn primary sm" id="vers-ok">${tr('Apply')}</button></div></div></div>${tip}</div>
+  <div class="bt-grid" style="grid-template-columns:44px repeat(${cols}, minmax(140px, 1fr))">
+    <div class="h vn"></div>${texts.map(t => `<div class="h">${esc(vname(t.version))}</div>`).join('')}
     ${[...rows.entries()].map(([o, vs]) => `<div class="vn">${esc(o.split('.').slice(-1)[0])}</div>${texts.map(t => `<div class="${isGk(t) ? 'gk' : ''}" lang="${esc(t.lang)}">${isGk(t) ? (vs[t.version] || '').split(/\s+|(?<=־)/).map(w => `<span class="w">${esc(w)}</span>`).join(' ') : esc(vs[t.version] || '')}</div>`).join('')}`).join('')}
   </div>
   <div id="wstudy"></div>
-  <div class="bt-foot">${tr('Versions:')} ${vers.map(v => `<label class="ck" style="display:inline-flex;gap:4px"><input type="checkbox" data-ver value="${esc(v)}" ${shown.has(v) ? 'checked' : ''}>${esc(v)}</label>`).join(' ')}
-    <span class="grow"></span><span>${texts.map(t => `${esc(t.name)}: ${esc(t.licence || '')}`).join(' · ')}</span></div></section>`;
+  <div class="bt-foot"><span>${texts.map(t => `${esc(vname(t.version))}: ${esc(t.licence || '')}`).join(' · ')}</span></div></section>`;
 }
 
 

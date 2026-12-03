@@ -18,7 +18,7 @@ from playwright.sync_api import expect
 R = pytest.importorskip("responsive", reason="tools/webapp/e2e/responsive.py (P8.3m) not present")
 
 PHONES = ["iphone-se", "iphone-se3", "iphone-15-max", "pixel-7"]   # 320, 375, 430, 412 px
-MINE = re.compile(r"msg-fb|fb-|data-fb|chat-save|chat-nosave|chat-save-note")
+MINE = re.compile(r"msg-fb|msg-tools|ibtn|fb-|data-fb|st-hist|st-nosave")
 KEYBOARD = 300
 
 
@@ -74,9 +74,6 @@ def test_phone_feedback_and_opt_out(pw, p83l_browsers, server, dev):
     try:
         page.goto(server["base"] + "/#/ask")
         page.wait_for_selector("#chat-input")
-        expect(page.locator("#chat-save")).to_be_visible()
-        page.locator("#chat-save").scroll_into_view_if_needed()
-        R.assert_clean(mine(R.audit(page)), f"{dev} chat note")
         page.fill("#chat-input", f"Mobile journey {dev}: who is Marcus?")
         page.press("#chat-input", "Enter")
         fb = page.locator(".msg.asst .msg-fb").last
@@ -104,9 +101,11 @@ def test_phone_feedback_and_opt_out(pw, p83l_browsers, server, dev):
         page.locator(".msg.asst [data-fbsend]").last.tap()
         expect(page.locator(".msg.asst .msg-fb").last).to_contain_text(re.compile("sent|Đã gửi"))
         # the opt-out: checked, then a new answer has no feedback row
-        page.locator("#chat-nosave").check()
-        expect(page.locator("#chat-save-note")).to_contain_text(re.compile("off|tắt"))
-        page.locator("#chat-save").scroll_into_view_if_needed()
+        # P8.3s: the history opt-out is in Settings
+        page.goto(server["base"] + "/#/settings")
+        page.locator("#st-nosave").check()
+        expect(page.locator("#st-hist-note")).to_contain_text(re.compile("off|tắt"))
+        page.locator("#st-hist").scroll_into_view_if_needed()
         R.assert_clean(mine(R.audit(page)), f"{dev} opt-out")
         shot(page, f"{dev}-optout")
         assert not errors, errors

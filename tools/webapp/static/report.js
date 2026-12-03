@@ -10,7 +10,7 @@ export const REPORT = { ctx: null, target: { selected: '', block_id: null } };
 export function reportCard() {
   return `<div class="card report" id="report">
     <div class="label" style="color:var(--err)">${tr('Report a text error')}</div>
-    <p class="small mute" id="rp-hint">${tr('Select words in the text (Text), or tick “Show the blocks” and click one on the page, then report. Or report the whole page.')}</p>
+    <p class="small mute" id="rp-hint">${tr('Select words in the Text view, or tick “Show the blocks” in Book details and click one on the page, then report. Or report the whole page.')}</p>
     <form id="rp-form" hidden>
       <label class="small mute" for="rp-sel">${tr('Selected text')}</label>
       <div id="rp-sel" class="rp-sel serif"></div>

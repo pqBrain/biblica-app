@@ -125,7 +125,7 @@ def test_inputs_do_not_zoom_on_focus(pw, browsers, server):
         ctx.close()
 
 
-NAVS = "#tabbar, .ws-tabs, nav.side a[data-nav]"
+NAVS = "#tabbar, .ws-tabs, #panes"   # the panes' controls (the two pages are not panes, P8.3s)
 
 
 def _visible_navs(page):
@@ -174,9 +174,10 @@ def test_phone_menu(pw, browsers, server):
         page.wait_for_selector("#side-status .dot", state="attached")
         expect(page.locator("#side-pan")).to_be_hidden()
         page.click("#side-more")
-        for sel in ("#side-pan [data-nav=verse]", "#side-pan [data-nav=settings]", "[data-uilang=vi]", "[data-uilang=en]", "#side-theme"):
+        expect(page.locator("nav.side [data-nav=verse]")).to_be_in_viewport(ratio=1)   # P8.3s: a page of the top bar
+        for sel in ("#side-pan [data-nav=settings]", "[data-uilang=vi]", "[data-uilang=en]", "#side-theme"):
             expect(page.locator(sel)).to_be_in_viewport(ratio=1)
-        for sel in ("#side-pan [data-pane=res]", "#side-pan [data-pane=rd]", "#side-pan [data-pane=chat]"):
+        for sel in ("#panes [data-pane=res]", "#panes [data-pane=rd]", "#panes [data-pane=chat]"):
             expect(page.locator(sel)).to_be_hidden()       # those are tabs of the bar
         assert_clean(audit(page), "iphone-se menu open")
         page.click("#side-pan [data-nav=settings]")

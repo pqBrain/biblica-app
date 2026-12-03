@@ -19,12 +19,16 @@
 .msg.asst .md blockquote { margin: 0 0 10px; padding: 2px 12px; border-left: 3px solid var(--line); color: var(--ink2) }
 .msg.asst .md code { font-size: 13px; background: var(--chip); padding: 0 4px; border-radius: 4px }
 .msg.asst .md pre { background: var(--chip); padding: 8px; border-radius: 6px; overflow-x: auto }
+.md-tbl { overflow-x: auto; margin: 8px 0 12px; border: 1px solid var(--line); border-radius: 8px }
+.md-tbl table { border-collapse: collapse; width: max-content; min-width: 100%; font: inherit }
+.md-tbl th, .md-tbl td { padding: 6px 12px; border-bottom: 1px solid var(--line2); text-align: left; vertical-align: top }
+.md-tbl th { background: var(--line2); font: 600 14px/1.4 var(--sans); color: var(--ink) }
+.md-tbl tr:last-child td { border-bottom: 0 }
 .msg-status { font-size: 13px; color: var(--mute); margin-top: 6px; font-family: var(--sans) }
 .msg-err { font-size: 13px; color: var(--err); margin-top: 6px }
 .msg-steps { font-size: 12px; color: var(--mute); margin-bottom: 8px }
 .msg-steps summary { cursor: pointer }
 .msg-steps ol { margin: 4px 0 0; padding-left: 20px }
-.msg-tools { display: flex; align-items: center; gap: 10px }
 .btn.sm { height: 28px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; text-decoration: none; color: var(--ink) }
 .cite-chip { display: inline-block; font-family: var(--sans); font-size: 12px; line-height: 1.4; padding: 1px 8px; margin: 0 2px; border-radius: 999px;
   background: var(--acc-bg); color: var(--acc-ink); text-decoration: none; font-weight: 600; vertical-align: 1px; white-space: normal }
@@ -35,20 +39,20 @@
 .chat-form textarea:focus { outline: 2px solid var(--acc-bg); border-color: var(--acc) }
 .chat-form .btn { height: 44px }
 .chat-foot { padding: 0 16px 10px }
-/* P8.3l: feedback per answer, the history note and its opt-out */
-.msg-fb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px }
-.msg-fb .small, .chat-save { font-size: 14px }
-.msg-fb .btn.fb { min-width: 36px; padding: 0 8px }
-.msg-fb .btn.fb.on { background: var(--acc-bg); border-color: var(--acc) }
-.msg-fb .fb-more { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; width: 100% }
+/* P8.3l, P8.3s: under an answer, one row of icons (copy, helpful, not helpful), then the comment box */
+.msg-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 4px }
+.ibtn { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--mute); cursor: pointer }
+.ibtn svg { width: 17px; height: 17px }
+.ibtn:hover { background: var(--line2); color: var(--ink) }
+.ibtn.on { background: var(--acc-bg); color: var(--acc-ink) }
+.msg-fb .small { font-size: 14px }
+.msg-fb .fb-more { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; width: 100%; margin-top: 6px }
+.msg-fb .fb-more > .small { width: 100% }
 .msg-fb .fb-text { flex: 1 1 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: 14px/1.4 var(--sans); background: var(--panel); resize: vertical }
-.chat-save { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 0 16px 8px }
-.chat-nosave { display: inline-flex; gap: 6px; align-items: center; cursor: pointer }
+.msg-fb > .small { margin-left: 6px }
 @media (pointer: coarse) {
-  .msg-fb .btn.fb, .msg-fb [data-fbsend] { min-width: 44px; min-height: 40px; font-size: 16px }
+  .ibtn { width: 44px; height: 40px }
+  .ibtn svg { width: 20px; height: 20px }
+  .msg-fb [data-fbsend] { min-width: 44px; min-height: 40px; font-size: 16px }
   .msg-fb .fb-text { font-size: 16px }
-  .chat-nosave { min-height: 40px }
-  .chat-nosave input { width: 20px; height: 20px }
 }
-/* the keyboard is open (html.kb, P8.3m): the history note gives its room to the answer list */
-html.kb .chat-save { display: none }

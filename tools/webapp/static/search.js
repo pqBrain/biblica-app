@@ -8,7 +8,7 @@ import { UILANG, tr } from './i18n.js';
 import { MQ } from './layout.js';
 import { route } from './router.js';
 import { STATE, citeStyle } from './state.js';
-import { KIND, LANG, MODE, cleanSnippet, copyRich, genreChips, highlight, lemmaNote, osisLabel, osisOverlap, pageLabel } from './text.js';
+import { KIND, LANG, MODE, cleanSnippet, copyRich, genreChips, highlight, lemmaNote, osisLabel, osisOverlap, pageLabel, refLabel } from './text.js';
 import { READ_KEYS, SEARCH_KEYS, WS, hashParams, markOpenHit, openHref, pick, restoreResScroll, wsHref, wsSync } from './workspace.js';
 
 export function SearchPane(p) {
@@ -36,7 +36,7 @@ export function SearchPane(p) {
     <div class="rbar" id="rbar" hidden>
       <p style="margin:0" id="rcount"></p>
       <div class="rsel">
-        <select id="grp" aria-label="${tr('Group')}"><option value="">${tr('List')}</option><option value="book">${tr('By book')}</option><option value="verse">${tr('By verse')}</option></select>
+        <select id="grp" aria-label="${tr('Group')}"><option value="">${tr('List')}</option><option value="book">${tr('By book')}</option><option value="verse">${tr('By verse')}</option><option value="author" title="${tr('One passage per author: their positions')}">${tr('By author')}</option></select>
         <select id="srt" aria-label="${tr('Sort')}"><option value="">${tr('Relevance')}</option><option value="old">${tr('Oldest')}</option><option value="new">${tr('Newest')}</option></select>
       </div>
     </div>
@@ -68,6 +68,9 @@ export function SearchPane(p) {
     if (MQ.narrow.matches) { pop.style.left = pop.style.top = ''; return; }        // a bottom sheet (CSS)
     const r = fbtn.getBoundingClientRect(), left0 = $('#ws-res').getBoundingClientRect().left + 8;
     pop.style.top = Math.round(r.bottom + 6) + 'px';
+    // P8.3s: the top bar pushed the button down; the popup keeps clear of the screen's bottom (and its safe area)
+    const sab = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sa-b')) || 0;
+    pop.style.maxHeight = Math.round(window.innerHeight - r.bottom - 6 - 12 - sab) + 'px';
     pop.style.left = Math.round(Math.max(8, Math.min(left0, window.innerWidth - pop.offsetWidth - 8))) + 'px';
   };
   const openPop = () => { pop.hidden = false; placePop(); fbtn.setAttribute('aria-expanded', 'true'); const x = $('select, input', pop); if (x) x.focus(); };
@@ -112,14 +115,14 @@ function hitHref(/** @type {string} */ h) { return wsHref(pick(hashParams(h), RE
 /* a click anywhere on a result card (not on its other links or buttons) opens its page */
 document.addEventListener('click', e => {
   const c = closest(e, '#results .hit'); if (!c) return;
-  const a = /** @type {HTMLAnchorElement | null} */ (closest(e, 'a.open, a.hit-t'));
+  const a = /** @type {HTMLAnchorElement | null} */ (closest(e, 'a.hit-t'));
   if (a) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;   // a new tab: the plain link
     e.preventDefault(); location.hash = hitHref(a.getAttribute('href') || ''); return;
   }
   if (closest(e, 'a, button, input, label, select, summary')) return;
   if (String(window.getSelection() || '').trim()) return;          // selecting text, not opening
-  const o = $('a.open', c); if (o) location.hash = hitHref(o.getAttribute('href') || '');
+  const h = c.getAttribute('data-href'); if (h) location.hash = hitHref(h);   // P8.3s: the card is the Open button
 });
 /* an open ⊘ menu closes when the user clicks elsewhere */
 document.addEventListener('pointerdown', e => {
@@ -220,6 +223,7 @@ export function renderResults(v) {
   $('#rcount').innerHTML = `<strong>${tr('{n} passages', { n: hits.length + (r.end ? '' : '+') })}</strong> ${tr('in {n} books', { n: nb })} · <span class="rtime">${(ms / 1000).toFixed(2)} s</span> <span class="mute small">· ${tr('mode')} ${esc(tr(MODE[r.mode] || r.mode))}${r.note && UILANG === 'en' && !/^ref filter/.test(r.note) ? ' · ' + esc(r.note) : ''}</span>`;
   if (!hits.length) { res.innerHTML = `<div class="card empty">${tr('Not found in the library. Try other words, another language, or the mode “Meaning only”.')}</div>`; return; }
   const hq = [r.text_query || '', (r.detected || {}).ref_text ? '' : ''].join(' ');
+  if (v.g === 'author') { drawAuthors(st); return; }
   if (v.g === 'book') {
     const groups = new Map();
     for (const h of hits) { const k = h.book_id || h.path; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(h); }
@@ -284,34 +288,65 @@ export async function loadMore() {
 }
 
 
-/* P8.3q: the ⊘ menu of a result: leave its book, or one of its authors, out of the search */
+/* P8.3q, P8.3s: the ⋯ menu of a result: copy its footnote, leave its book or one of its authors
+   out of the search (in words, not icons) */
 export function xMenu(h) {
   const id = h.book_id || h.path; if (!id) return '';
-  return `<details class="xmenu"><summary class="btn" title="${tr('Leave out…')}" aria-label="${tr('Leave out…')}">⊘</summary><div class="xm-pop" role="menu">
+  return `<details class="xmenu"><summary class="btn" title="${tr('More actions')}" aria-label="${tr('More actions')}"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.6" fill="currentColor"/><circle cx="10" cy="10" r="1.6" fill="currentColor"/><circle cx="15.5" cy="10" r="1.6" fill="currentColor"/></svg></summary><div class="xm-pop" role="menu">
+    <button type="button" role="menuitem" data-cite="${esc(id)}|${esc(h.printed_page || '')}|${esc(h.pdf_page || '')}">${tr('Cite: copy the footnote')}</button>
+    <hr>
     <button type="button" role="menuitem" data-xbook="${esc(id)}">${tr('Leave out this book')}</button>
     ${familyNames(h.author).map(a => `<button type="button" role="menuitem" data-xauthor="${esc(a)}">${tr('Leave out every book by {a}', { a: esc(a) })}</button>`).join('')}</div></details>`;
 }
-export function card(h, q, inGroup) {
+/* P8.3s: Positions in the Library (formerly a tab of the Verse workspace): the best passage per
+   author for the query (the claim) and its Bible reference, ranked by relevance, not by stance */
+let posSeq = 0;
+async function drawAuthors(/** @type {any} */ st) {
+  const res = $('#results'), r = st.r, p = st.p, my = ++posSeq;
+  const claim = r.ref ? (r.text_query || '') : (p.q || '');
+  const q = { claim, ref: r.ref || '', k_authors: '12', lang: p.lang || '', gospel: p.gospel || '' };
+  res.innerHTML = `<div class="card empty"><span class="spinner"></span>${tr('Finding one passage per author…')}</div>`;
+  let j;
+  try { j = await apiCached('/api/positions', q); }
+  catch (e) {
+    if (my !== posSeq || !$('#results')) return;
+    if (e.status === 503) { setTimeout(() => my === posSeq && drawAuthors(st), 2000); return; }
+    res.innerHTML = `<div class="card empty err">${esc(e.message)}</div>`; return;
+  }
+  if (my !== posSeq || !$('#results') || STATE.search !== st) return;
+  const ps = j.positions || [];
+  $('#rcount').innerHTML = `<strong>${tr('{n} authors', { n: ps.length })}</strong> · <span class="rtime">${esc(j.elapsed_s)} s</span>`;
+  res.innerHTML = ps.length ? `<p class="small mute pos-note">${tr('One passage per author, ranked by relevance to the query, not by agreement: read each to see who holds, qualifies or rejects it.')}</p>`
+      + ps.map(x => card({ ...x, title: x.full_title || x.title, chunk_id: x.id, refs: [...new Set([x.passage, ...(x.range_refs || []), ...(x.refs || [])].filter(Boolean))] }, claim, false, `<span class="chip acc tab">#${esc(x.rank)}</span>`, rangeChip(x))).join('')
+    : `<div class="card empty">${tr('Not found in the library. Try other words, another language, or the mode “Meaning only”.')}</div>`;
+  markOpenHit();
+}
+export function rangeChip(/** @type {any} */ p) {
+  if (p.in_range === undefined) return '';
+  const t = /** @type {Record<string, string[]>} */ ({ 'comments': ['ok', 'comments this passage'], 'cites': ['', 'cites it'], 'cites in passing': ['weak', 'cites it in passing'], 'outside the range': ['warn', 'outside the range'] })[p.range_match] || ['', p.range_match];
+  const tip = p.range_match === 'outside the range' ? tr('Added because too few authors cite or comment this range') : `${tr('Matched:')} ${(p.range_refs || []).map(refLabel).join(', ') || (p.passage ? refLabel(p.passage) : '')}`;
+  return `<span class="chip ${t[0]}" title="${esc(tip)}">${esc(tr(t[1] || ''))}</span>`;
+}
+export function card(h, q, inGroup, pre = '', post = '') {
   const href = openHref(h.book_id || h.path, h.pdf_page, h.snippet, h.line);
   const title = `${esc(h.author || '')}${h.author ? ', ' : ''}<i>${esc(h.title || h.path)}</i>`;
-  const refs = (h.refs || []).slice(0, 6).map(o => `<a class="ref" href="#/verse?ref=${encodeURIComponent(o)}" title="${tr('Open the verse workspace')}">${esc(osisLabel(o))}</a>`).join('');
+  const refs = (h.refs || []).slice(0, 6).map(o => `<a class="ref" href="#/verse?ref=${encodeURIComponent(o)}" title="${tr('Open the verse workspace')}">${esc(refLabel(o))}</a>`).join('');
   const hq = q || STATE.search?.p?.q || '';
-  return `<article class="card hit" data-book="${esc(h.book_id || h.path)}" data-pdf="${esc(h.pdf_page || '')}" data-line="${esc(h.pdf_page ? '' : h.line || '')}">
-    ${inGroup ? '' : `<div class="hit-h"><a class="hit-t" href="${href}">${title}</a><span class="chip">${esc(h.year || tr('n.d.'))}</span>${genreChips(h.genre)}</div>`}
+  return `<article class="card hit" data-href="${href}" data-book="${esc(h.book_id || h.path)}" data-pdf="${esc(h.pdf_page || '')}" data-line="${esc(h.pdf_page ? '' : h.line || '')}">
+    ${inGroup ? '' : `<div class="hit-h">${pre}<a class="hit-t" href="${href}">${title}</a><span class="chip">${esc(h.year || tr('n.d.'))}</span>${genreChips(h.genre)}${post}</div>`}
     <p class="hit-s">${highlight(cleanSnippet(h.snippet), hq)}</p>${lemmaNote(h)}
     <div class="hit-f"><span class="tab">${h.pdf_page ? pageLabel(h.printed_page, h.pdf_page) : `<span style="color:var(--warn);font-weight:600">${tr('no page numbers (DOCX)')}</span>`}</span>
       <span>${esc(tr(LANG[h.lang] || h.lang || ''))}</span><span class="kind">${esc(tr(KIND[h.kind] || h.kind || ''))}</span>
       ${refs ? `<span class="refs">${refs}</span>` : ''}
       <span class="grow"></span>
-      ${xMenu(h)}
-      <button type="button" class="btn" style="height:26px;font-size:12px;padding:0 9px" data-cite="${esc(h.book_id || h.path)}|${esc(h.printed_page || '')}|${esc(h.pdf_page || '')}" title="${tr('Copy the footnote')}">${tr('Cite')}</button>
-      <a class="open" href="${href}">${tr('Open')} ${h.printed_page ? tr('p.') + ' ' + esc(h.printed_page) : h.pdf_page ? 'pdf ' + esc(h.pdf_page) : tr('at line') + ' ' + esc(h.line)}</a></div>
+      ${xMenu(h)}</div>
   </article>`;
 }
 
 document.addEventListener('click', async e => {
   const b = closest(e, '[data-cite]'); if (!b) return;
   e.preventDefault();
+  for (const d of $$('.xmenu[open]')) d.removeAttribute('open');
   const [book, printed, pdf] = b.dataset.cite.split('|');
   try {
     const c = await api('/api/cite', { book, printed, pdf, style: citeStyle() });

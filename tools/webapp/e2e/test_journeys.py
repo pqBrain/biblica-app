@@ -18,7 +18,7 @@ import urllib.request
 from urllib.parse import quote
 
 import pytest
-from conftest import DESKTOP, PHONE
+from conftest import DESKTOP, PHONE, menu
 from playwright.sync_api import expect
 
 BOOK = "bed0d911bd2d"          # Geddert, Mark: the fake chat's citation, pdf 99 = p. 98
@@ -152,7 +152,8 @@ def test_open_result_in_pdf_pane(open_page, server):
     page.keyboard.press("Escape")
     expect(page.locator("#shell")).not_to_have_class(re.compile(r"\bfocus\b"))
     # page tools drawer
-    page.click("[data-drw]")
+    page.click(".rd-more summary")
+    page.click("[data-sec-open=cite]")
     expect(page.locator("#raside")).to_have_class(re.compile(r"\bopen\b"))
     expect(page.locator("#cite #c-full")).to_be_visible(timeout=15000)
     page.click("#rclose")
@@ -221,13 +222,14 @@ def test_verse_compare_positions(open_page, server):
     expect(page.locator(".cmp-col")).to_have_count(2)
     assert "cmp=" in page.url and "tab=compare" in page.url
     p.shot("compare")
-    # positions
-    page.click("[data-t=positions]")
-    page.fill("#pos-claim", "the seed grows by itself")
-    page.press("#pos-claim", "Enter")
-    page.wait_for_selector("#pos-out .hit", timeout=90000)
-    assert page.locator("#pos-out .hit").count() >= 3
-    assert "claim=" in page.url
+    # P8.3s: Positions is a view of the Library: one passage per author on the passage
+    page.click("[data-pos-link]")
+    expect(page).to_have_url(re.compile(r"#/search\?.*group=author"))
+    page.fill("#q", "Mc 4,26-29 the seed grows by itself")
+    page.press("#q", "Enter")
+    page.wait_for_selector("#results .hit", timeout=90000)
+    assert page.locator("#results .hit").count() >= 3
+    expect(page.locator("#rcount")).to_contain_text(re.compile("authors|tác giả"))
 
 
 # ---------------------------------------------------------------- Ask Biblica panel
@@ -262,7 +264,7 @@ def test_chat_panel_show_hide_persist(open_page):
     page = p.go()
     expect(page.locator("#chat-root")).to_be_visible()
     expect(page.locator("#shell")).to_have_class(re.compile(r"\bchat-on\b"))
-    sw = page.locator("nav.side a[data-pane=chat]")
+    sw = page.locator("#panes [data-pane=chat]")
     expect(sw).to_have_attribute("aria-pressed", "true")
     page.click("#chat-hide")
     expect(page.locator("#shell")).not_to_have_class(re.compile(r"\bchat-on\b"))
@@ -298,12 +300,12 @@ def test_chat_turn_and_citation_opens_pdf(open_page, server):
     page.reload()
     ready(page, p)
     expect(page.locator(".msg.asst .cite-chip")).to_have_count(1)
-    # P8.3q: on the verse page a chip opens the page in the workspace Reader (#/read), the one
-    # reader of Search and Ask; the panel has no preview of its own and stays open
+    # P8.3q, P8.3s: on the Verse workspace a chip opens the page in the Reader beside the verse
+    # (the one reader of every page); the panel has no preview of its own and stays open
     page.click("[data-nav=verse]")
     page.wait_for_selector("#vf")
     page.click(".cite-chip")
-    page.wait_for_url(re.compile(rf"#/read\?book={BOOK}"))
+    page.wait_for_url(re.compile(rf"#/verse\?.*book={BOOK}"))
     page.wait_for_selector("#strip .pg[data-state=on] img", timeout=60000)
     expect(page.locator("#rd .rd-title")).to_contain_text("Geddert")
     expect(page.locator("#chat-root")).to_be_visible()
@@ -351,18 +353,18 @@ def test_chat_reconnect_after_dropped_stream(open_page, server):
 def test_language_toggle(open_page):
     p = open_page()
     page = p.go()
-    page.click("[data-uilang=vi]")
+    menu(page, "[data-uilang=vi]")
     expect(page.locator("html")).to_have_attribute("lang", "vi")
-    expect(page.locator("[data-nav=search] .nl")).to_have_text("Tìm kiếm")
+    expect(page.locator("[data-nav=search] .nl")).to_have_text("Thư viện")
     expect(page.locator("#chat-root h2")).to_have_text("Hỏi Biblica")
     expect(page.locator("#qgo")).to_have_text("Tìm kiếm")             # P8.3k: without a reload
     page.reload()
     ready(page, p)
-    expect(page.locator("[data-nav=search] .nl")).to_have_text("Tìm kiếm")
+    expect(page.locator("[data-nav=search] .nl")).to_have_text("Thư viện")
     expect(page.locator("#qgo")).to_have_text("Tìm kiếm")
     p.shot("search-vi")
-    page.click("[data-uilang=en]")
-    expect(page.locator("[data-nav=search] .nl")).to_have_text("Search")
+    menu(page, "[data-uilang=en]")
+    expect(page.locator("[data-nav=search] .nl")).to_have_text("Library")
     expect(page.locator("#chat-root h2")).to_have_text("Ask Biblica")
 
 
@@ -393,22 +395,22 @@ def test_language_switch_relabels_open_workspace(open_page, server):
     # hits on the open page are marked; how many depends on the index (P4.38: 3 after the fold-in)
     on0 = page.locator("#results .hit.on").count()
     assert on0 >= 1
-    page.click("[data-uilang=vi]")
+    menu(page, "[data-uilang=vi]")
     expect(page.locator("#qgo")).to_have_text("Tìm kiếm")
     expect(page.locator("#fbtn .fl")).to_have_text("Bộ lọc")
     expect(page.locator("[data-wtab=res]")).to_have_text("Kết quả")
     expect(page.locator("#grp option").first).to_have_text("Danh sách")
-    expect(page.locator("[data-drw] .tl")).to_have_text("Công cụ trang", timeout=30000)
-    expect(page.locator("#results .hit .open").first).to_contain_text("Mở")
+    expect(page.locator("[data-mode=text]")).to_have_text("Bản văn", timeout=30000)
+    expect(page.locator("#results .hit .xmenu summary").first).to_have_attribute("aria-label", "Thêm thao tác")
     assert page.locator("#results .hit").count() == n
     assert page.input_value("#q") == "draft not sent"
     assert page.url == url
     expect(page.locator("#jpdf")).to_have_value(pdf, timeout=30000)
     assert abs(page.evaluate("document.getElementById('res-sc').scrollTop") - y0) < 40
     expect(page.locator("#results .hit.on")).to_have_count(on0)
-    page.click("[data-uilang=en]")
+    menu(page, "[data-uilang=en]")
     expect(page.locator("#qgo")).to_have_text("Search")
-    expect(page.locator("[data-drw] .tl")).to_have_text("Page tools", timeout=30000)
+    expect(page.locator("[data-mode=text]")).to_have_text("Text", timeout=30000)
     assert len([c for c in calls if "after=" not in c]) == 1, calls
 
 
@@ -422,10 +424,9 @@ def test_language_switch_phone_keeps_tab(open_page, server):
     expect(page.locator("#ws")).to_have_attribute("data-tab", "book")
     page.click("#tabbar [data-bt=res]")                   # P8.3m: the tab bar, VI/EN in the menu
     expect(page.locator("#ws")).to_have_attribute("data-tab", "res")
-    page.click("#side-more")
-    page.click("[data-uilang=vi]")
-    expect(page.locator("#tabbar [data-bt=res] .tl")).to_have_text("Tìm kiếm")
-    expect(page.locator("#tabbar [data-bt=ask] .tl")).to_have_text("Hỏi")
+    menu(page, "[data-uilang=vi]")
+    expect(page.locator("#tabbar [data-bt=res] .tl")).to_have_text("Kết quả")   # P8.3s: the names of the top bar's switches
+    expect(page.locator("#tabbar [data-bt=ask] .tl")).to_have_text("Hỏi Biblica")
     expect(page.locator("#ws")).to_have_attribute("data-tab", "res")
     no_hscroll(page)
 
@@ -437,7 +438,7 @@ def test_vietnamese_reference_labels(open_page, server):
     p = open_page()
     page = p.go("#/verse?ref=" + quote("Mc 4,26-29"))
     expect(page.locator("#vtitle")).to_have_text(re.compile(r"Mark 4:26"), timeout=60000)
-    page.click("[data-uilang=vi]")
+    menu(page, "[data-uilang=vi]")
     page.reload()
     expect(page.locator("#vtitle")).to_have_text("Mc 4,26-29", timeout=60000)
     page.goto(p.base + "/#/search?q=" + quote("mc 4,13"))
@@ -454,18 +455,18 @@ def test_theme_light_dark_system(open_page):
     page = p.go()
     html = page.locator("html")
     expect(html).to_have_attribute("data-theme", "light")          # light by default, even on a dark device
-    page.click("#side-theme")
+    menu(page, "#side-theme")
     expect(html).to_have_attribute("data-theme", "dark")
     expect(html).to_have_attribute("data-theme-pref", "dark")
     p.shot("search-dark")
-    page.click("#side-theme")
+    menu(page, "#side-theme")
     expect(html).to_have_attribute("data-theme-pref", "system")
     expect(html).to_have_attribute("data-theme", "dark")
     page.emulate_media(color_scheme="light")
     expect(html).to_have_attribute("data-theme", "light")
     page.reload()
     expect(html).to_have_attribute("data-theme-pref", "system")
-    page.click("#side-theme")
+    menu(page, "#side-theme")
     expect(html).to_have_attribute("data-theme-pref", "light")
     expect(page.locator("#side-theme .nl")).to_have_text("Light")
 
@@ -526,25 +527,25 @@ def test_reader_hides_and_ask_shares_it(open_page, server):
     expect(sh).to_have_class(re.compile(r"\brd-off\b"))
     expect(page.locator("#rd")).to_be_hidden()
     expect(page.locator("#ws-res")).to_be_visible()
-    expect(page.locator("nav.side a[data-pane=rd]")).to_have_attribute("aria-pressed", "false")
-    page.click("nav.side a[data-pane=rd]")
+    expect(page.locator("#panes [data-pane=rd]")).to_have_attribute("aria-pressed", "false")
+    page.click("#panes [data-pane=rd]")
     expect(sh).not_to_have_class(re.compile(r"\brd-off\b"))
     page.evaluate("window.__strip = document.querySelector('#strip')")
     # only Ask Biblica: it fills the page; its hide button goes (one pane always stays)
-    page.click("nav.side a[data-pane=res]")
-    page.click("nav.side a[data-pane=rd]")
+    page.click("#panes [data-pane=res]")
+    page.click("#panes [data-pane=rd]")
     expect(sh).to_have_class(re.compile(r"\bask-full\b"))
     expect(page.locator("#view")).to_be_hidden()
     expect(page.locator("#chat-hide")).to_be_hidden()
-    page.click("nav.side a[data-pane=chat]")
+    page.click("#panes [data-pane=chat]")
     expect(sh).to_have_class(re.compile(r"\bask-full\b"))
     expect(page.locator("#toast")).to_contain_text("At least one pane")
-    page.click("nav.side a[data-pane=rd]")
+    page.click("#panes [data-pane=rd]")
     expect(page.locator("#rd")).to_be_visible()
     assert page.evaluate("document.querySelector('#strip') === window.__strip"), "the Reader was rebuilt"
     # #/ask keeps the book in the same Reader
-    page.click("nav.side a[data-pane=res]")
-    page.evaluate("location.hash = document.querySelector('[data-nav=ask]').getAttribute('href')")
+    page.click("#panes [data-pane=res]")
+    page.evaluate("location.hash = '#/ask?' + new URLSearchParams([...new URLSearchParams(location.hash.split('?')[1])].filter(([k]) => ['book', 'pdf', 'hl', 'line', 'printed'].includes(k)))")
     page.wait_for_url(re.compile(r"#/ask\?book="))
     expect(page.locator("#rd")).to_be_visible()
     expect(page.locator("#chat-root")).to_be_visible()
@@ -596,11 +597,10 @@ def test_desktop_1440_layout(open_page, server):
         expect(page.locator(sel)).to_be_visible()
     expect(page.locator(".ws-tabs")).to_be_hidden()
     no_hscroll(page)
-    # the menu folds to icons and back
-    page.click("#side-tg")
-    mini = "side-mini" in (page.get_attribute("#shell", "class") or "")
-    page.click("#side-tg")
-    assert mini != ("side-mini" in (page.get_attribute("#shell", "class") or ""))
+    # P8.3s: the top bar holds the two pages and the three switches, all on
+    expect(page.locator("[data-nav=search]")).to_have_class(re.compile(r"\bon\b"))
+    for k in ("res", "rd", "chat"):
+        expect(page.locator(f"#panes [data-pane={k}]")).to_have_attribute("aria-pressed", "true")
     # hide the results with their hide button, bring them back with the menu's switch (Alt+1)
     page.click("#ws-res [data-hide=res]")
     expect(page.locator("#shell")).to_have_class(re.compile(r"\bres-off\b"))
@@ -615,7 +615,6 @@ def test_chat_thumbs_feedback_reaches_admin(open_page, server):
     need_fake(server)
     p = open_page()
     page = p.go()
-    expect(page.locator("#chat-save-note")).to_contain_text(re.compile("saved|lưu"))
     ask(page, "Feedback journey: who is Marcus?")
     fb = page.locator(".msg.asst .msg-fb").last
     expect(fb).to_be_visible(timeout=30000)
@@ -632,17 +631,19 @@ def test_chat_thumbs_feedback_reaches_admin(open_page, server):
 def test_chat_history_opt_out(open_page, server):
     need_fake(server)
     p = open_page()
-    page = p.go()
-    page.check("#chat-nosave")
-    expect(page.locator("#chat-save-note")).to_contain_text(re.compile("off|tắt"))
+    page = p.go("#/settings")
+    expect(page.locator("#st-hist-note")).to_contain_text(re.compile("saved|lưu"))
+    page.check("#st-nosave")                                   # P8.3s: the opt-out is in Settings
+    expect(page.locator("#st-hist-note")).to_contain_text(re.compile("off|tắt"))
+    page.goto(p.base + "/#/search")
+    ready(page, p)
     ask(page, "Opt-out journey: private question")
     expect(page.locator(".msg.asst [data-copy]").last).to_be_visible(timeout=30000)
     expect(page.locator(".msg.asst .msg-fb")).to_have_count(0)
     with urllib.request.urlopen(p.base + "/api/admin/history?q=Opt-out") as r:
         assert json.load(r)["rows"] == []
-    page.reload()
-    ready(page, p)
-    expect(page.locator("#chat-nosave")).to_be_checked()      # kept per browser
+    page.goto(p.base + "/#/settings")
+    expect(page.locator("#st-nosave")).to_be_checked()        # kept per browser
 
 
 def test_admin_page_on_localhost(open_page, server):
@@ -695,6 +696,8 @@ def test_settings_ai_key_test_and_answer(open_page, server):
     expect(box.locator(".ai-card[data-p=openai]")).to_be_visible(timeout=15000)
     expect(box.locator("#ai-order li")).to_have_count(5)
     bad, good = "sk-proj-" + "e2eBAD" * 6 + "nope", "sk-proj-" + "e2eOK" * 7 + "good"
+    if page.locator("#ai-key-openai").is_hidden():          # P8.3s: a provider's key and model open on demand
+        page.click("[data-open=openai]")
     try:
         page.fill("#ai-key-openai", bad)
         page.click("[data-savekey=openai]")

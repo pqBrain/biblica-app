@@ -6,7 +6,7 @@ import { $, $$, esc } from './dom.js';
 import { tr } from './i18n.js';
 import { UI, applyLayout, toggleFocus } from './layout.js';
 import { renderPage } from './pagetext.js';
-import { READER, fillText } from './pdfview.js';
+import { READER } from './pdfview.js';
 import { reportCard, setupReport } from './report.js';
 import { citeStyle, setCiteStyle } from './state.js';
 import { LANG, copyRich, mdInline } from './text.js';
@@ -37,14 +37,14 @@ export function rdHead(m, badge) {
     ${m ? `<button type="button" class="btn icon" id="b-close" title="${tr('Close the book')}" aria-label="${tr('Close the book')}">${ICON.close}</button>` : ''}
   </div>`;
 }
-/* the drawer: citation, page text, error report, book details; one shown at a time */
+/* the drawer: citation, book details, error report; one shown at a time (P8.3s: opened from the
+   ⋯ menu of the toolbar, the report from the top bar's menu; the page text is the Text view) */
+const SEC_NAME = /** @type {Record<string, string>} */ ({ cite: 'Cite', info: 'Book details', report: 'Report an error' });
 export function rdDrawer(m, pg, withText, withTools) {
-  const secs = [['cite', 'Cite'], ...(withText ? [['text', 'Text']] : []), ['report', 'Report'], ['info', 'Book']];
   return `<aside class="raside" id="raside" aria-label="${tr('Page tools')}" data-show="">
-    <div class="rs-head"><div class="seg" role="tablist">${secs.map(([k, l]) => `<button type="button" role="tab" data-sec-b="${k}" aria-pressed="false">${tr(l)}</button>`).join('')}</div><span class="grow"></span>
+    <div class="rs-head"><strong class="rs-title" id="rs-title"></strong><span class="grow"></span>
       <button type="button" class="btn icon" id="rclose" aria-label="${tr('Close')}" title="${tr('Close (Esc)')}">${ICON.close}</button></div>
     <div class="card cite" id="cite" data-sec="cite"><div class="label">${tr('Citation')}</div><div class="mute small"><span class="spinner"></span>${tr('Loading…')}</div></div>
-    ${withText ? `<div class="card textcard" data-sec="text"><div class="label">${tr('Text of this page')}</div><p class="small mute" style="margin:4px 0 0">${tr('Select words to report an error in them.')}</p><div class="text" id="text"></div></div>` : ''}
     <div data-sec="report">${reportCard()}</div>
     <div data-sec="info" class="rs-info">
       ${withTools ? `<a class="btn sm openpdf" id="openpdf" target="_blank" rel="noopener" title="${tr('The whole PDF in a new tab')}">${tr('Open the whole PDF')} ↗</a>` : ''}
@@ -58,27 +58,39 @@ export function showDrawer(sec, force) {
   if (!force && a.classList.contains('open') && a.dataset.show === sec) return closeDrawer();
   a.dataset.show = sec; a.classList.add('open');
   READER.drawer = sec;
-  $$('[data-sec-b]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.secB === sec)));
-  $$('[data-drw]').forEach(b => b.setAttribute('aria-pressed', 'true'));
+  const t = $('#rs-title'); if (t) t.textContent = tr(SEC_NAME[sec] || '');
   READER.lastSec = sec;
-  if (sec === 'text' && READER.cur) fillText(READER.cur);
   if (sec === 'info') loadCitations();
   a.scrollTop = 0;
 }
 export function closeDrawer() {
   const a = $('#raside'); if (!a) return;
   a.classList.remove('open'); READER.drawer = null;
-  $$('[data-drw]').forEach(b => b.setAttribute('aria-pressed', 'false'));
   if ($('#rp-float')) $('#rp-float').hidden = true;
 }
 export function bindDrawer() {
-  $$('[data-sec-b]').forEach(b => b.onclick = () => showDrawer(b.dataset.secB, true));
-  // one toolbar button for the page tools: it opens the drawer on the last section used
-  $$('[data-drw]').forEach(b => b.onclick = () => { if (READER.drawer) closeDrawer(); else showDrawer(READER.lastSec || 'cite', true); });
+  // P8.3s: the ⋯ menu of the toolbar: Cite, Book details
+  $$('[data-sec-open]').forEach(b => b.onclick = () => {
+    const d = b.closest('details'); if (d) d.removeAttribute('open');
+    showDrawer(b.dataset.secOpen || 'cite', true);
+  });
   $('#rclose').onclick = closeDrawer;
   if ($('#b-close')) $('#b-close').onclick = () => { const q = hashParams(location.hash); for (const k of READ_KEYS) delete q[k]; location.hash = WS.name === 'ask' ? '#/ask' : WS.name === 'read' ? '#/search?' + new URLSearchParams(WS.sp) : '#/search?' + new URLSearchParams(q); };
 }
-export const DRW_BTNS = withText => `<button type="button" class="btn tools" data-drw="tools" aria-pressed="false" title="${tr(withText ? 'Citation, text of this page, report an error, book details' : 'Citation, report an error, book details')}">${ICON.tools}<span class="tl">${tr('Page tools')}</span></button>`;
+/* P8.3s: the right end of the toolbar: PDF / Text (when the book has a PDF here), then ⋯ */
+export const DRW_BTNS = (/** @type {boolean} */ withPdf) => `${withPdf ? `<div class="rmode" role="tablist" aria-label="${tr('View')}"><button type="button" role="tab" data-mode="pdf" aria-selected="true">PDF</button><button type="button" role="tab" data-mode="text" aria-selected="false">${tr('Text')}</button></div>` : ''}
+  <details class="xmenu rd-more"><summary class="btn icon" title="${tr('More')}" aria-label="${tr('More')}"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.6" fill="currentColor"/><circle cx="10" cy="10" r="1.6" fill="currentColor"/><circle cx="15.5" cy="10" r="1.6" fill="currentColor"/></svg></summary><div class="xm-pop" role="menu">
+    <button type="button" role="menuitem" data-sec-open="cite">${tr('Cite this page')}</button>
+    <button type="button" role="menuitem" data-sec-open="info">${tr('Book details')}</button>
+    ${withPdf ? `<hr class="xm-n xm-n1">
+    <button type="button" role="menuitem" class="xm-n xm-n3 xm-pdf" data-act="mode-text">${tr('Show the text')}</button>
+    <button type="button" role="menuitem" class="xm-n xm-n3 xm-txt" data-act="mode-pdf">${tr('Show the PDF')}</button>
+    <button type="button" role="menuitem" class="xm-n xm-n1 xm-pdf" data-act="zin">${tr('Zoom in')}</button>
+    <button type="button" role="menuitem" class="xm-n xm-n1 xm-pdf" data-act="zout">${tr('Zoom out')}</button>
+    <button type="button" role="menuitem" class="xm-n xm-n1 xm-pdf" data-act="zfit">${tr('Fit width')}</button>
+    <button type="button" role="menuitem" class="xm-n xm-n1 xm-pdf xm-sp" data-act="spread">${tr('One page / two pages')}</button>
+    <button type="button" role="menuitem" class="xm-n xm-n1 xm-pdf" data-act="hl">${tr('Back to the passage found by the search')}</button>
+    <button type="button" role="menuitem" class="xm-n xm-n2" data-act="jpdf">${tr('Go to a PDF page…')}</button>` : ''}</div></details>`;
 /* keys of the middle pane: ← → pages, + − zoom, F focus, Esc closes the drawer then focus mode */
 export function readerKeys(step) {
   document.onkeydown = e => {

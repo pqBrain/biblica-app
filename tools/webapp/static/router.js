@@ -6,7 +6,6 @@ import { $, $$ } from './dom.js';
 import { DOCK, MQ, applyLayout, bump, saveUi } from './layout.js';
 import { Settings } from './settings.js';
 import { SCROLL, SS, STATE, saveScroll, setLast } from './state.js';
-import { Verse } from './verse.js';
 import { Workspace, leaveWorkspace } from './workspace.js';
 
 export function route() {
@@ -14,9 +13,11 @@ export function route() {
   const [path, qs] = h.slice(1).split('?');
   const params = Object.fromEntries(new URLSearchParams(qs || ''));
   const name = (path.replace(/^\//, '') || 'search');
-  const ws = !['verse', 'settings'].includes(name);   // search, read, ask, and unknown routes
+  const ws = name !== 'settings';   // search, read, ask, verse (P8.3s) and unknown routes
   // the pages (Verse, Settings); the three panes' switches are set by applyLayout
-  $$('[data-nav]:not([data-pane])').forEach(a => a.classList.toggle('on', a.dataset.nav === name));
+  // P8.3s: two pages in the top bar, Library (search, read, ask) and Verse workspace
+  const page = ['verse', 'settings'].includes(name) ? name : 'search';
+  $$('[data-nav]').forEach(a => { a.classList.toggle('on', a.dataset.nav === page); if (a.dataset.nav === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if (name === 'search' || name === 'verse' || name === 'read') setLast(name, h);
   if (name !== 'ask') { STATE.from = h; SS.set('from', h); }   // where Ask's back link goes
   if ($('#rp-float')) $('#rp-float').hidden = true;
@@ -37,8 +38,8 @@ export function route() {
   window.scrollTo(0, 0);
   document.onkeydown = null;
   applyLayout();
-  ({ verse: Verse, settings: Settings }[name] || Verse)(params);
-  if (name !== 'verse') SCROLL.locked = false;
+  Settings(params);
+  SCROLL.locked = false;
 }
 window.addEventListener('hashchange', e => {
   // keep the scroll of the page we leave (the debounced save may not have run yet)

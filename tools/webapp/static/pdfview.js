@@ -4,7 +4,7 @@ import { $, $$, esc, toQuery, toast } from './dom.js';
 import { tr } from './i18n.js';
 import { UI, applyLayout, saveUi } from './layout.js';
 import { renderPage } from './pagetext.js';
-import { DRW_BTNS, ICON, ReaderPageless, ReaderText, SRC_LABEL, bindDrawer, loadCite, metaRows, qualityBadge, rdDrawer, rdHead, readerKeys, showDrawer } from './reader.js';
+import { DRW_BTNS, ICON, ReaderPageless, ReaderText, SRC_LABEL, bindDrawer, loadCite, metaRows, qualityBadge, rdDrawer, rdHead, readerKeys } from './reader.js';
 import { REPORT, selectBlock, setupReport } from './report.js';
 import { LAST, LS, setLast } from './state.js';
 import { mb, osisLabel } from './text.js';
@@ -27,6 +27,7 @@ export async function Reader(p) {
   const pane = $('#rd'); if (!pane) return;
   if (READER.cleanup) { READER.cleanup(); READER.cleanup = null; }
   READER.ready = false; READER.drawer = null;
+  pane.classList.remove('mtext');
   if (!p.book) {
     const last = LAST.read && LAST.read !== '#/read' && /book=/.test(LAST.read) ? LAST.read : null;
     pane.innerHTML = `${rdHead(null)}<div class="rd-empty">
@@ -77,6 +78,7 @@ export async function Reader(p) {
     <section class="strip" id="strip" aria-label="${tr('PDF pages')}" style="--pgw:${R.zoom / 100}" tabindex="-1">
       <div class="pdfnote" id="pdfnote" hidden></div><div id="rows"></div>
     </section>
+    <section class="rd-text rd-tv" aria-label="${tr('Text')}"><p class="small mute rd-tv-h">${tr('The text of this page as Biblica reads it. Select words to report an error in them.')}</p><div class="card text" id="text"></div></section>
     ${rdDrawer(m, pg0, true, true)}
   </div>`;
   const strip = sc();
@@ -101,6 +103,9 @@ export async function Reader(p) {
   R.cleanup = () => { if (R.io) R.io.disconnect(); ro.disconnect(); strip.removeEventListener('scroll', onScroll); clearTimeout(R.infoT); clearTimeout(rzT); R.ready = false; };
   // toolbar
   const step = d => {
+    if (R.mode === 'text') {                                   // P8.3s: the Text view turns one page at a time
+      const x = R.pages[R.byPdf.get(R.cur) + d]; if (x) goPage(x.pdf); return;
+    }
     const ri = R.rowOf[R.byPdf.get(R.cur)] + d;
     if (ri >= 0 && ri < R.rows.length) goPage(R.pages[R.rows[ri][0]].pdf, true);
   };
@@ -122,6 +127,17 @@ export async function Reader(p) {
   spreadLabel();
   $('#b-hl').onclick = () => goPage(tgt, false, true);
   bindDrawer();
+  $$('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode || 'pdf'));
+  // P8.3s: in a narrow Book pane the toolbar stays on one line: its other buttons are in the ⋯ menu
+  const ACT = /** @type {Record<string, () => void>} */ ({
+    'mode-text': () => setMode('text'), 'mode-pdf': () => setMode('pdf'),
+    zin: () => $('#zin').click(), zout: () => $('#zout').click(), zfit: () => $('#zfit').click(),
+    spread: () => $('#b-spread').click(), hl: () => $('#b-hl').click(),
+    jpdf: () => { const v = parseInt(prompt(tr('PDF page (1 to {n})', { n: pages[pages.length - 1].pdf }), String(R.cur || '')) || '', 10); const x = v ? nearestPdf(v) : null; if (x) goPage(x); },
+  });
+  $$('[data-act]').forEach(b => b.onclick = () => { const d = b.closest('details'); if (d) d.removeAttribute('open'); (ACT[b.dataset.act || ''] || (() => {}))(); });
+  if (!p.hl) $$('[data-act="hl"]').forEach(b => b.remove());
+  if (LS.get('reader.mode') === 'text') setMode('text');
   $('#showblocks').onchange = e => { strip.classList.toggle('allblocks', /** @type {HTMLInputElement} */ (e.target).checked); drawBlocks(R.cur); };
   readerKeys(step);
   setupReport(r, { book: m.book_id || p.book, pdf_page: tgt, printed_page: pg0.printed_page, route: r.geometry && r.geometry.route });
@@ -179,7 +195,19 @@ export function nearestPdf(v) {
 }
 /* the y of an element inside the strip's scroll area */
 export function stripY(el) { const s = sc(); return el.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop; }
+/* P8.3s: the Reader shows the PDF pages, or the text of the page on screen (kept per browser) */
+export function setMode(/** @type {string} */ mode) {
+  const R = READER, body = $('#rd .rd-body'); if (!body) return;
+  const was = R.mode; R.mode = mode === 'text' ? 'text' : 'pdf';
+  body.classList.toggle('mtext', R.mode === 'text');
+  $('#rd').classList.toggle('mtext', R.mode === 'text');
+  $$('[data-mode]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === R.mode)));
+  LS.set('reader.mode', R.mode);
+  if (R.mode === 'text' && R.cur) fillText(R.cur);
+  if (R.mode === 'pdf' && was === 'text' && R.cur) requestAnimationFrame(() => goPage(R.cur, false));
+}
 export function goPage(pdf, smooth, toPassage) {
+  if (READER.mode === 'text') { setCurrent(pdf); fillText(pdf); return; }
   const el = $('#pg-' + pdf), s = sc(); if (!el || !s) return;
   let y = stripY(el) - 8;
   const R = READER, g = R.r.geometry, hb = (R.r.blocks || []).find(b => (R.r.hl_blocks || []).includes(b.id));
@@ -235,11 +263,12 @@ export async function pageInfo(pdf) {
   Object.assign(REPORT.ctx, { pdf_page: pg.pdf_page, printed_page: pg.printed_page, route: r.geometry && r.geometry.route });
   REPORT.target = { selected: '', block_id: null };
   if ($('#rp-open')) $('#rp-open').textContent = tr('Report an error on {pg}', { pg: pg.printed_page ? tr('p.') + ' ' + pg.printed_page : 'pdf ' + pg.pdf_page });
-  if (R.drawer === 'text') fillText(pdf);
+  if (R.mode === 'text') fillText(pdf);
   drawBlocks(pdf);
 }
 export function fillText(pdf) {
-  const r = READER.info.get(pdf); if (!r || !$('#text')) return;
+  const r = READER.info.get(pdf); if (!$('#text')) return;
+  if (!r) { $('#text').innerHTML = `<span class="spinner"></span>${tr('Loading…')}`; return; }   // pageInfo fills it
   $('#text').innerHTML = renderPage(r.pages[0].markdown, pdf === READER.tgt ? READER.hl : '', r);
 }
 export async function pdfReady(book) {
@@ -259,7 +288,7 @@ export async function pdfReady(book) {
     if (st.state === 'none') {
       note.hidden = false;
       note.innerHTML = `<div class="err">${tr('The PDF of this book cannot be shown here ({why}). Its text is shown instead.', { why: esc(st.error || st.reason || tr('not found')) })}</div>`;
-      showDrawer('text', true);
+      setMode('text');
       return false;
     }
     note.hidden = true;

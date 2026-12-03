@@ -13,9 +13,12 @@ import { DOCK, MQ, applyLayout, bump, dragWidth, panes, saveUi } from './layout.
 import { READER, Reader, goPage } from './pdfview.js';
 import { SearchPane } from './search.js';
 import { LAST, SS, saveScroll, setLast } from './state.js';
+import { Verse } from './verse.js';
 
 export const SEARCH_KEYS = ['q', 'mode', 'where', 'gospel', 'lang', 'genre', 'author', 'xauthor', 'xbook', 'year_from', 'year_to', 'k', 'group', 'sort', 'lemma'];
 export const READ_KEYS = ['book', 'pdf', 'hl', 'line', 'printed', 'at'];
+/** P8.3s: the Verse workspace's own params (its left pane), beside the Reader's */
+export const VERSE_KEYS = ['ref', 'versions', 'tab', 'cmp', 'pin', 'w'];
 /** the workspace: keys of the search and book on screen, the narrow-screen tab, the params */
 export const WS = { sKey: /** @type {string | null} */ (null), rKey: /** @type {string | null} */ (null), tab: 'res', /** @type {string | null} */ want: null, last: '#/search', name: 'search',
   sp: /** @type {Record<string, string>} */ ({}), rp: /** @type {Record<string, string>} */ ({}), st: 0, /** @type {IntersectionObserver | null} */ moreIo: null };
@@ -31,6 +34,7 @@ export function hashParams(h) { return Object.fromEntries(new URLSearchParams(St
 function qs(o) { const s = String(new URLSearchParams(o)); return s ? '?' + s : ''; }
 /* the URL of the workspace with these reader params (the route and the search on the left stay) */
 export function wsHref(rp) {
+  if (WS.name === 'verse') return '#/verse' + qs({ ...pick(hashParams(location.hash), VERSE_KEYS), ...rp });
   if (WS.name === 'read') return '#/read' + qs(rp);
   if (WS.name === 'ask') return '#/ask' + qs(rp);
   return '#/search' + qs({ ...WS.sp, ...rp });
@@ -46,6 +50,7 @@ export function openHref(book, pdf, hl, line) {
 export function openBookParams() { return pick({ ...WS.rp, at: WS.rp.at || (READER.ready ? READER.cur : '') }, READ_KEYS); }
 /* the sidebar's Search link comes back to this search with this book and page; Ask keeps the book */
 export function wsSync() {
+  if (WS.name === 'verse') return;
   const rp = pick(hashParams(location.hash), READ_KEYS);
   setLast('search', '#/search' + qs({ ...WS.sp, ...rp }));
   const a = $('[data-nav="ask"]'); if (a) a.setAttribute('href', '#/ask' + qs(rp));
@@ -58,8 +63,9 @@ export function leaveWorkspace() {
 
 export function Workspace(p, name) {
   const prev = $('#ws') ? WS.name : null;
-  WS.name = name === 'read' || name === 'ask' ? name : 'search';
-  const sp = pick(WS.name === 'search' ? p : hashParams(LAST.search), SEARCH_KEYS);
+  WS.name = ['read', 'ask', 'verse'].includes(name) ? name : 'search';
+  const verse = WS.name === 'verse';
+  const sp = verse ? pick(p, VERSE_KEYS) : pick(WS.name === 'search' ? p : hashParams(LAST.search), SEARCH_KEYS);
   const rp = pick(p, READ_KEYS);
   if (!$('#ws')) {
     if (READER.cleanup) { READER.cleanup(); READER.cleanup = null; }
@@ -75,13 +81,21 @@ export function Workspace(p, name) {
     WS.sKey = WS.rKey = null;
     $('.ws-tabs', $('#ws')).addEventListener('click', e => { const b = closest(e, '[data-wtab]'); if (b) tabbarGo(b.dataset.wtab || 'res'); });
     dragWidth($('#res-gutter'), 'resW', x => x - $('#ws-res').getBoundingClientRect().left, 260, 720);
+    // P8.3s: on the Verse workspace a book link opens its page in the Reader beside the verse
+    $('#res-sc').addEventListener('click', e => {
+      if (WS.name !== 'verse' || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+      const a = /** @type {HTMLAnchorElement | null} */ (closest(e, 'a[href^="#/read?"]')); if (!a) return;
+      e.preventDefault(); location.hash = wsHref(pick(hashParams(a.getAttribute('href')), READ_KEYS));
+    });
     $('#res-sc').addEventListener('scroll', () => {
       clearTimeout(WS.st); const k = 'res:' + WS.sKey, y = $('#res-sc').scrollTop;
       WS.st = setTimeout(() => saveScroll(k, y), 150);
     }, { passive: true });
   }
   WS.sp = sp; WS.rp = rp;
-  const sk = JSON.stringify(sp), rk = JSON.stringify({ ...rp, at: undefined });
+  // the Verse pane is drawn again only for another passage or other versions (its tab, the books
+  // chosen for Compare and the word studied are kept in the URL by verse.js itself)
+  const sk = verse ? 'verse:' + JSON.stringify(pick(p, ['ref', 'versions'])) : JSON.stringify(sp), rk = JSON.stringify({ ...rp, at: undefined });
   const sNew = sk !== WS.sKey, rNew = rk !== WS.rKey;
   const ask = WS.name === 'ask';
   if (rNew) WS.tab = rp.book ? 'book' : ask ? 'ask' : 'res';
@@ -89,7 +103,8 @@ export function Workspace(p, name) {
   if (ask && prev !== 'ask') WS.tab = 'ask';             // coming to Ask: the chat first
   if (WS.want) { WS.tab = WS.want; WS.want = null; }      // the phone tab bar asked for a pane
   if (rNew && rp.book && !panes().rd) { if (!MQ.wide.matches && panes().res) bump('res'); bump('rd'); saveUi(); }   // opening a page shows the Reader
-  if (sNew) { WS.sKey = sk; SearchPane(sp); }
+  $('#ws').classList.toggle('ws-verse', verse);
+  if (sNew) { WS.sKey = sk; if (verse) Verse(sp); else SearchPane(sp); }
   if (rNew) { WS.rKey = rk; Reader(rp); }
   else if (rp.at && READER.ready && +rp.at !== READER.cur && READER.byPdf && READER.byPdf.has(+rp.at)) goPage(+rp.at);
   markOpenHit();
@@ -104,20 +119,28 @@ export function wsTabs() {
   }
   markTabbar();
 }
-/* P8.3m: the phone tab bar (Search / Book / Ask, index.html #tabbar): labels and the tab on
-   screen; the last search URL, so Search and Book come back to it from Settings */
+/** P8.3s: a pane's icon, the same everywhere: the top bar's switches hold them */
+function paneIcon(/** @type {string} */ t) {
+  const el = $(`#panes [data-pane="${t === 'book' ? 'rd' : t === 'ask' ? 'chat' : 'res'}"] svg`);
+  return el ? el.outerHTML : '';
+}
+/* P8.3m, P8.3s: the phone tab bar picks the pane on screen, with the names and icons of the top
+   bar's switches (Results / Book / Ask Biblica); the last search URL, so Results and Book
+   come back to it from Settings */
 export function markTabbar() {
   const bar = $('#tabbar'); if (!bar) return;
   const h = location.hash, ws = $('#ws');
-  if (ws && /^#\/(search|read)/.test(h)) WS.last = h;
-  const on = ws && /^#\/(search|read|ask)/.test(h || '#/search') ? WS.tab : '';
-  const L = /** @type {Record<string, string>} */ ({ res: 'Search', book: 'Book', ask: 'Ask' });
+  if (ws && /^#\/(search|read|verse)/.test(h)) WS.last = h;
+  const on = ws && /^#\/(search|read|ask|verse)/.test(h || '#/search') ? WS.tab : '';
+  const L = /** @type {Record<string, string>} */ ({ res: 'Results', book: 'Book', ask: 'Ask Biblica' });
   $$('[data-bt]', bar).forEach(b => {
     const t = b.dataset.bt || '';
     if (t === on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     const l = $('.tl', b); if (l) l.textContent = tr(L[t]);
+    const ic = paneIcon(t), old = $('svg', b);
+    if (ic && old && old.outerHTML !== ic) old.outerHTML = ic;
   });
-  bar.setAttribute('aria-label', tr('Sections'));
+  bar.setAttribute('aria-label', tr('Panes'));
   const m = $('#side-more'); if (m) { m.setAttribute('aria-label', tr('Menu')); m.title = tr('Menu'); }
 }
 /** a pane of the workspace on a narrow screen (the phone tab bar, the tabs above the panes):

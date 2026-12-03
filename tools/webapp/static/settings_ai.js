@@ -8,13 +8,13 @@ import { UILANG } from './i18n.js';
 
 const L = {
   en: {
-    h: 'AI for the Ask chat', intro: 'The Ask chat needs one AI provider: paste an API key from Anthropic (Claude), OpenAI or Google (Gemini), or sign in to Claude. The first ready provider of the order answers; if it fails before writing, the next one does.',
+    h: 'AI for Ask Biblica', intro: 'The first ready provider of this list answers; if it fails before writing, the next one does. Tick the ones to use and move them to change the order.',
     local: 'AI settings can be changed only on the computer that runs Biblica (open http://127.0.0.1:8770/#/settings there).',
     active: 'Answering now: {p}', none: 'No AI is ready: paste a key below, or sign in to Claude (right-click the B icon > Sign in to Claude again).',
     ready: 'ready', notReady: 'not ready', key: 'API key', saved: 'Saved: {m}', noKey: 'no key', paste: 'Paste the API key', pasteOpt: 'API key (optional)',
     save: 'Save', test: 'Test', del: 'Delete key', model: 'Model', effort: 'Thinking', low: 'low (faster)', medium: 'medium', high: 'high (slower)',
     baseUrl: 'Base URL', modelId: 'Model id', getKey: 'Get a key', order: 'Order', up: 'Move up', down: 'Move down', use: 'Use',
-    saveOrder: 'Save order', keySaved: 'Key saved. It is never shown again.', keyDeleted: 'Key deleted', cfgSaved: 'Saved', testing: 'Testing…',
+    saveOrder: 'Save order', setup: 'Set up', edit: 'Edit', close: 'Close', saveCfg: 'Save model', orderSaved: 'Order saved', keyNow: 'Key: {m}', keySaved: 'Key saved. It is never shown again.', keyDeleted: 'Key deleted', cfgSaved: 'Saved', testing: 'Testing…',
     ok: 'Works: {s} s, model {m}', fail: 'Does not work: {e}', confirmDel: 'Delete the {p} key?', storage: 'Keys are kept on this computer only ({ks}); never in logs, chat history, data updates or GitHub.',
     cli: 'Uses your Claude subscription through the Claude app. To sign in: right-click the B icon next to the clock > Sign in to Claude again.',
     compat: 'Any OpenAI-compatible server: OpenRouter (https://openrouter.ai/api/v1), LM Studio (http://127.0.0.1:1234/v1), Ollama (http://127.0.0.1:11434/v1). Costs are not counted for it.',
@@ -28,13 +28,13 @@ const L = {
     why: { 'no API key': 'no key', 'the claude CLI is not logged in': 'Claude is not signed in', 'the claude CLI is not installed': 'the Claude app is not installed', cap: 'daily spend cap reached', 'no base URL': 'no base URL', 'no model': 'no model' },
   },
   vi: {
-    h: 'AI cho ô Hỏi', intro: 'Ô Hỏi cần một nhà cung cấp AI: dán API key của Anthropic (Claude), OpenAI hoặc Google (Gemini), hoặc đăng nhập Claude. Nhà cung cấp sẵn sàng đầu tiên theo thứ tự sẽ trả lời; nếu lỗi trước khi viết, nhà cung cấp kế tiếp trả lời.',
+    h: 'AI cho Hỏi Biblica', intro: 'Nhà cung cấp sẵn sàng đầu tiên trong danh sách sẽ trả lời; nếu lỗi trước khi viết, nhà cung cấp kế tiếp trả lời. Đánh dấu những nhà cung cấp muốn dùng và di chuyển để đổi thứ tự.',
     local: 'Chỉ thay đổi cài đặt AI được trên máy đang chạy Biblica (mở http://127.0.0.1:8770/#/settings trên máy đó).',
     active: 'Đang trả lời: {p}', none: 'Chưa có AI để trả lời: dán API key bên dưới, hoặc đăng nhập Claude (chuột phải biểu tượng B > Đăng nhập lại Claude).',
     ready: 'sẵn sàng', notReady: 'chưa sẵn sàng', key: 'API key', saved: 'Đã lưu: {m}', noKey: 'chưa có khóa', paste: 'Dán API key', pasteOpt: 'API key (không bắt buộc)',
     save: 'Lưu', test: 'Kiểm tra', del: 'Xóa khóa', model: 'Mô hình', effort: 'Mức suy nghĩ', low: 'thấp (nhanh hơn)', medium: 'vừa', high: 'cao (chậm hơn)',
     baseUrl: 'Địa chỉ gốc (base URL)', modelId: 'Mã mô hình', getKey: 'Lấy khóa', order: 'Thứ tự', up: 'Lên', down: 'Xuống', use: 'Dùng',
-    saveOrder: 'Lưu thứ tự', keySaved: 'Đã lưu khóa. Khóa sẽ không bao giờ hiện lại.', keyDeleted: 'Đã xóa khóa', cfgSaved: 'Đã lưu', testing: 'Đang kiểm tra…',
+    saveOrder: 'Lưu thứ tự', setup: 'Thiết lập', edit: 'Sửa', close: 'Đóng', saveCfg: 'Lưu mô hình', orderSaved: 'Đã lưu thứ tự', keyNow: 'Khóa: {m}', keySaved: 'Đã lưu khóa. Khóa sẽ không bao giờ hiện lại.', keyDeleted: 'Đã xóa khóa', cfgSaved: 'Đã lưu', testing: 'Đang kiểm tra…',
     ok: 'Dùng được: {s} giây, mô hình {m}', fail: 'Không dùng được: {e}', confirmDel: 'Xóa khóa {p}?', storage: 'Khóa chỉ được lưu trên máy này ({ks}); không bao giờ nằm trong nhật ký, lịch sử trò chuyện, bản cập nhật dữ liệu hay GitHub.',
     cli: 'Dùng gói Claude của bạn qua ứng dụng Claude. Để đăng nhập: chuột phải biểu tượng B cạnh đồng hồ > Đăng nhập lại Claude.',
     compat: 'Mọi máy chủ tương thích OpenAI: OpenRouter (https://openrouter.ai/api/v1), LM Studio (http://127.0.0.1:1234/v1), Ollama (http://127.0.0.1:11434/v1). Chi phí của nó không được tính.',
@@ -70,19 +70,44 @@ export function testLine(res) {
   return `<span class="err">✗ ${esc(t('fail', { e: msgOf(res.code) || res.error || '?' }))}</span>`;
 }
 
-/* the section's own few rules (kept here, not in app.css, so layout work there does not collide) */
-const CSS = `.ai-card { border-top: 1px solid var(--line); padding: 12px 0 4px; margin-top: 12px }
-.ai-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap }
-.ai-card input[type=text], .ai-card input[type=password] { width: min(460px, 100%) }
-.ai-card .label { display: block; margin: 10px 0 4px } .ai-card select { display: block }
-.ai-card input, .ai-card select { font-size: 16px } .ai-mv { min-width: 40px; min-height: 36px }
-.ai-card .ok, #ai-order .ok { color: var(--ok) } .ai-out { margin-top: 6px; min-height: 1.2em }
-.ai-order { padding-left: 22px; margin: 4px 0 8px } .ai-order li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 3px 0 }
-.ai-order li label { min-width: 210px }`;
+/* the section's own rules (kept here, not in app.css, so layout work there does not collide).
+   P8.3s: one compact row per provider (use, order, state); its key and model open on demand */
+const CSS = `.st-ai-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }
+.ai-now { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600 }
+.ai-now.ok { background: var(--ok-bg); color: var(--ok) } .ai-now.warn { background: var(--warn-bg); color: var(--ink) }
+.ai-list { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden }
+.ai-card + .ai-card { border-top: 1px solid var(--line) }
+.ai-row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 10px 6px 12px }
+.ai-rank { width: 18px; text-align: center; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums }
+.ai-card:not(.used) .ai-rank { visibility: hidden }
+.ai-use { display: flex; align-items: center; gap: 10px; min-width: 0; font-weight: 600; cursor: pointer }
+.ai-use input { width: 18px; height: 18px; margin: 0; flex: none }
+.ai-card:not(.used) .ai-use span { color: var(--mute); font-weight: 500 }
+.ai-st { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--line2); color: var(--mute); white-space: nowrap }
+.ai-st.ok { background: var(--ok-bg); color: var(--ok) }
+.ai-row .grow { flex: 1 1 auto }
+.ai-mv { width: 32px; min-height: 32px; padding: 0; justify-content: center; color: var(--ink2) }
+.ai-mv:disabled { opacity: .35 }
+.ai-row [data-open] { min-width: 84px; justify-content: center }
+.ai-body { padding: 4px 16px 16px 50px; display: grid; gap: 10px; background: var(--bg) }
+.ai-body[hidden] { display: none }
+.ai-body .note { margin: 6px 0 0; color: var(--ink2); font-size: 13px }
+.ai-body .fld { display: grid; gap: 4px } .ai-body .fld > span { font-size: 13px; font-weight: 600; color: var(--ink2) }
+.ai-body .two { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 12px }
+.ai-body input[type=text], .ai-body input[type=password], .ai-body select { width: 100%; font-size: 15px }
+.ai-body .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.ai-body .row input { flex: 1 1 220px; min-width: 0 }
+.ai-body .hint { font-size: 13px; color: var(--mute) }
+.ai-out { min-height: 1.2em; font-size: 13px } .ai-out .ok, .ai-card .ok { color: var(--ok) }
+@media (max-width: 640px) { .ai-body { padding-left: 16px } .ai-body .two { grid-template-columns: 1fr }
+  .ai-row { flex-wrap: wrap; row-gap: 6px; padding-bottom: 10px } .ai-row .grow { flex: 1 0 100%; height: 0 } .ai-row [data-mv="-1"] { margin-left: 28px } .ai-row [data-open] { margin-left: auto } }`;
 function css() {
-  if (document.getElementById('ai-css')) return;
+  const old = document.getElementById('ai-css'); if (old && old.textContent === CSS) return;
+  if (old) old.remove();
   const el = document.createElement('style'); el.id = 'ai-css'; el.textContent = CSS; document.head.append(el);
 }
+/** the providers whose settings are open (kept across a redraw) */
+const OPEN = new Set();
 
 /** Draw the section into #st-ai. */
 export async function drawAi(scroll = false) {
@@ -90,7 +115,7 @@ export async function drawAi(scroll = false) {
   css();
   let s;
   try { s = await call('/api/admin/state'); } catch (e) {
-    box.innerHTML = `<h2>${esc(t('h'))}</h2><p class="small">${esc(e.status === 403 ? t('local') : e.message)}</p>`;
+    box.innerHTML = `<h2>${esc(t('h'))}</h2><p class="st-desc">${esc(e.status === 403 ? t('local') : e.message)}</p>`;
     return;
   }
   const st = Object.fromEntries((s.providers || []).map(p => [p.name, p]));
@@ -99,39 +124,52 @@ export async function drawAi(scroll = false) {
   const all = [...order, ...(s.all_providers || []).filter(n => !order.includes(n))];
   const cfg = s.provider_cfg || {};
   const models = s.provider_models || {};
-  const status = n => { const p = st[n]; if (!p) return `<span class="small mute">${esc(t('notReady'))}</span>`; return p.ok ? `<span class="small ok">● ${esc(t('ready'))}</span>` : `<span class="small mute">○ ${esc(t('notReady'))}${p.why ? ' · ' + esc(whyOf(p.why)) : ''}</span>`; };
-  const effortSel = n => `<label class="label" for="ai-effort-${n}">${esc(t('effort'))}</label><select id="ai-effort-${n}" data-effort="${n}">${['low', 'medium', 'high'].map(v => `<option value="${v}" ${(cfg[n] || {}).effort === v || (!(cfg[n] || {}).effort && v === 'medium') ? 'selected' : ''}>${esc(t(v))}</option>`).join('')}</select>`;
-  const card = n => {
-    if (n === 'claude_cli') return `<div class="ai-card" data-p="${n}"><div class="ai-head"><b>${esc(NAMES[n])}</b> ${status(n)}</div><p class="small mute">${esc(t('cli'))}</p></div>`;
+  if (!first && !OPEN.size) { const k = all.find(n => KEYED.includes(n) && n !== 'openai_compat'); if (k) OPEN.add(k); }   // nothing answers: show where a key goes
+  const status = n => { const p = st[n]; return p && p.ok ? `<span class="ai-st ok">${esc(t('ready'))}</span>` : `<span class="ai-st">${esc(p && p.why ? whyOf(p.why) : t('notReady'))}</span>`; };
+  const effortSel = n => `<label class="fld"><span>${esc(t('effort'))}</span><select id="ai-effort-${n}" data-effort="${n}">${['low', 'medium', 'high'].map(v => `<option value="${v}" ${(cfg[n] || {}).effort === v || (!(cfg[n] || {}).effort && v === 'medium') ? 'selected' : ''}>${esc(t(v))}</option>`).join('')}</select></label>`;
+  const body = n => {
+    if (n === 'claude_cli') return `<p class="note">${esc(t('cli'))}</p>`;
     const c = cfg[n] || {};
     const mask = (s.keys || {})[n];
-    const keyRow = `<label class="label" for="ai-key-${n}">${esc(t('key'))}</label>
-      <div class="row"><input type="password" id="ai-key-${n}" data-key="${n}" autocomplete="off" spellcheck="false" placeholder="${esc(mask ? t('saved', { m: mask }) : (n === 'openai_compat' ? t('pasteOpt') : t('paste')))}">
-      <button class="btn primary" data-savekey="${n}">${esc(t('save'))}</button>${mask ? `<button class="btn" data-delkey="${n}">${esc(t('del'))}</button>` : ''}</div>
-      <div class="small mute">${mask ? esc(t('saved', { m: mask })) : esc(t('noKey'))}${KEY_URL[n] ? ` · <a href="${KEY_URL[n]}" target="_blank" rel="noopener noreferrer">${esc(t('getKey'))} ↗</a>` : ''}</div>`;
-    const list = models[n] || [];
-    const modelRow = n === 'openai_compat'
-      ? `<label class="label" for="ai-url-${n}">${esc(t('baseUrl'))}</label><input type="text" id="ai-url-${n}" data-url="${n}" spellcheck="false" value="${esc(c.base_url || '')}" placeholder="http://127.0.0.1:1234/v1">
-         <label class="label" for="ai-model-${n}">${esc(t('modelId'))}</label><input type="text" id="ai-model-${n}" data-model="${n}" spellcheck="false" value="${esc(c.model || '')}" placeholder="openai/gpt-oss-20b">`
-      : `<label class="label" for="ai-model-${n}">${esc(t('model'))}</label><input type="text" id="ai-model-${n}" data-model="${n}" list="ai-models-${n}" spellcheck="false" value="${esc(c.model || list[0] || '')}">
-         <datalist id="ai-models-${n}">${list.map(m => `<option value="${esc(m)}">`).join('')}</datalist>`;
     const note = n === 'openai_compat' ? t('compat') : n === 'gemini' ? `${t('paid')} ${t('free')}` : t('paid');
-    return `<div class="ai-card" data-p="${n}"><div class="ai-head"><b>${esc(NAMES[n])}</b> ${status(n)}</div>
-      <p class="small mute">${esc(note)}</p>${keyRow}${modelRow}${n !== 'openai_compat' ? effortSel(n) : ''}
-      <div class="row"><button class="btn" data-savecfg="${n}">${esc(t('save'))} ${esc(t('model').toLowerCase())}</button><button class="btn" data-test="${n}">${esc(t('test'))}</button></div>
-      <div class="small ai-out" id="ai-out-${n}" role="status" aria-live="polite"></div></div>`;
+    const list = models[n] || [];
+    const keyRow = `<div class="fld"><span>${esc(t('key'))}</span>
+      <div class="row"><input type="password" id="ai-key-${n}" data-key="${n}" autocomplete="off" spellcheck="false" placeholder="${esc(n === 'openai_compat' ? t('pasteOpt') : t('paste'))}">
+      <button class="btn primary" data-savekey="${n}">${esc(t('save'))}</button>${mask ? `<button class="btn" data-delkey="${n}">${esc(t('del'))}</button>` : ''}</div>
+      <div class="hint">${mask ? esc(t('keyNow', { m: mask })) : esc(t('noKey'))}${KEY_URL[n] ? ` · <a href="${KEY_URL[n]}" target="_blank" rel="noopener noreferrer">${esc(t('getKey'))} ↗</a>` : ''}</div></div>`;
+    const modelRow = n === 'openai_compat'
+      ? `<div class="two"><label class="fld"><span>${esc(t('baseUrl'))}</span><input type="text" id="ai-url-${n}" data-url="${n}" spellcheck="false" value="${esc(c.base_url || '')}" placeholder="http://127.0.0.1:1234/v1"></label>
+         <label class="fld"><span>${esc(t('modelId'))}</span><input type="text" id="ai-model-${n}" data-model="${n}" spellcheck="false" value="${esc(c.model || '')}" placeholder="openai/gpt-oss-20b"></label></div>`
+      : `<div class="two"><label class="fld"><span>${esc(t('model'))}</span><input type="text" id="ai-model-${n}" data-model="${n}" list="ai-models-${n}" spellcheck="false" value="${esc(c.model || list[0] || '')}">
+         <datalist id="ai-models-${n}">${list.map(m => `<option value="${esc(m)}">`).join('')}</datalist></label>${effortSel(n)}</div>`;
+    return `<p class="note">${esc(note)}</p>${keyRow}${modelRow}
+      <div class="row"><button class="btn" data-savecfg="${n}">${esc(t('saveCfg'))}</button><button class="btn" data-test="${n}">${esc(t('test'))}</button></div>
+      <div class="ai-out" id="ai-out-${n}" role="status" aria-live="polite"></div>`;
   };
-  box.innerHTML = `<h2>${esc(t('h'))}</h2>
-    <p class="small">${esc(t('intro'))}</p>
-    <div class="st-sum ${first ? 'ok' : 'warn'}" id="ai-active"><b>${first ? esc(t('active', { p: NAMES[first.name] || first.name })) : esc(t('none'))}</b></div>
-    <h3 class="label">${esc(t('order'))}</h3>
-    <ol class="ai-order" id="ai-order">${all.map(n => `<li data-n="${n}"><label><input type="checkbox" data-use="${n}" ${order.includes(n) ? 'checked' : ''}> ${esc(NAMES[n] || n)}</label> ${status(n)}
-      <button class="btn ai-mv" data-mv="-1" aria-label="${esc(t('up'))}" title="${esc(t('up'))}">↑</button><button class="btn ai-mv" data-mv="1" aria-label="${esc(t('down'))}" title="${esc(t('down'))}">↓</button></li>`).join('')}</ol>
-    <div class="row"><button class="btn" id="ai-saveorder">${esc(t('saveOrder'))}</button></div>
-    ${all.map(card).join('')}
-    <p class="small mute">${esc(t('storage', { ks: s.keystore || '' }))}</p>`;
+  const row = (n, i) => {
+    const used = order.includes(n), open = OPEN.has(n);
+    return `<li class="ai-card${used ? ' used' : ''}" data-p="${n}" data-n="${n}">
+    <div class="ai-row"><span class="ai-rank">${used ? order.indexOf(n) + 1 : ''}</span>
+      <label class="ai-use"><input type="checkbox" data-use="${n}" ${used ? 'checked' : ''}><span>${esc(NAMES[n] || n)}</span></label>${status(n)}
+      <span class="grow"></span>
+      <button class="btn ai-mv" data-mv="-1" aria-label="${esc(t('up'))}" title="${esc(t('up'))}" ${i === 0 ? 'disabled' : ''}>↑</button><button class="btn ai-mv" data-mv="1" aria-label="${esc(t('down'))}" title="${esc(t('down'))}" ${i === all.length - 1 ? 'disabled' : ''}>↓</button>
+      <button class="btn sm" data-open="${n}" aria-expanded="${open}" aria-controls="ai-body-${n}">${esc(open ? t('close') : (st[n] && st[n].ok) || (s.keys || {})[n] ? t('edit') : t('setup'))}</button></div>
+    <div class="ai-body" id="ai-body-${n}" ${open ? '' : 'hidden'}>${body(n)}</div></li>`;
+  };
+  box.innerHTML = `<div class="st-ai-head"><h2>${esc(t('h'))}</h2>
+      <span class="ai-now ${first ? 'ok' : 'warn'}" id="ai-active">${first ? '● ' + esc(t('active', { p: NAMES[first.name] || first.name })) : esc(t('none'))}</span></div>
+    <p class="st-desc">${esc(t('intro'))}</p>
+    <ol class="ai-list" id="ai-order" aria-label="${esc(t('order'))}">${all.map(row).join('')}</ol>
+    <p class="st-foot">${esc(t('storage', { ks: s.keystore || '' }))}</p>`;
   wire(box);
   if (scroll) box.scrollIntoView({ block: 'start' });
+}
+
+/** the providers ticked, in the list's order (saved at once: no Save button) */
+async function saveOrder(box) {
+  const o = [...box.querySelectorAll('#ai-order li')].filter(li => /** @type {HTMLInputElement} */ (li.querySelector('[data-use]')).checked).map(li => /** @type {HTMLElement} */ (li).dataset.n);
+  if (!o.length) { drawAi(); return; }
+  await call('/api/admin/config', { order: o }); toast(t('orderSaved')); drawAi();
 }
 
 function wire(box) {
@@ -142,12 +180,14 @@ function wire(box) {
     try {
       if (d.mv) {
         const li = b.closest('li'); const sib = d.mv === '-1' ? li.previousElementSibling : li.nextElementSibling;
-        if (sib) { if (d.mv === '-1') sib.before(li); else sib.after(li); }
-        b.focus();
-      } else if (b.id === 'ai-saveorder') {
-        const o = [...box.querySelectorAll('#ai-order li')].filter(li => /** @type {HTMLInputElement} */ (li.querySelector('[data-use]')).checked).map(li => /** @type {HTMLElement} */ (li).dataset.n);
-        if (!o.length) return;
-        await call('/api/admin/config', { order: o }); toast(t('cfgSaved')); drawAi();
+        if (sib) { if (d.mv === '-1') sib.before(li); else sib.after(li); await saveOrder(box); }
+      } else if (d.open) {
+        const n = d.open, on = !OPEN.has(n);
+        if (on) OPEN.add(n); else OPEN.delete(n);
+        const bd = $('#ai-body-' + n); if (bd) bd.hidden = !on;
+        b.setAttribute('aria-expanded', String(on));
+        b.textContent = on ? t('close') : t('edit');
+        if (on) { const k = $('#ai-key-' + n); if (k) k.focus(); }
       } else if (d.savekey) {
         const n = d.savekey; const inp = /** @type {HTMLInputElement} */ ($('#ai-key-' + n)); const v = inp.value.trim(); if (!v) { inp.focus(); return; }
         b.disabled = true;
@@ -165,6 +205,7 @@ function wire(box) {
       } else if (d.test) runTest(d.test);
     } catch (e) { const n = d.savekey || d.delkey || d.savecfg || d.test; if (n && out(n)) out(n).innerHTML = `<span class="err">${esc(e.message)}</span>`; else toast(e.message); }
   };
+  box.onchange = ev => { const el = /** @type {HTMLInputElement} */ (ev.target); if (el.dataset.use) saveOrder(box).catch(e => toast(e.message)); };
   box.onkeydown = ev => {
     const el = /** @type {HTMLInputElement} */ (ev.target);
     if (ev.key === 'Enter' && el.dataset.key) { ev.preventDefault(); /** @type {HTMLElement} */ (box.querySelector(`[data-savekey="${el.dataset.key}"]`)).click(); }

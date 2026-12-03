@@ -66,13 +66,18 @@ def v_book_spread(page, base):
 def v_book_zoom(page, base):
     _book(page, base)
     for _ in range(3):
-        page.click("#zin")
+        if page.locator("#zin").is_visible():
+            page.click("#zin")
+        else:                                       # P8.3s: a narrow Book pane: zoom is in the ⋯ menu
+            page.click(".rd-more summary")
+            page.click("[data-act=zin]")
     page.wait_for_timeout(300)
 
 
 def v_page_tools(page, base):
     _book(page, base)
-    page.click("[data-drw]")
+    page.click(".rd-more summary")                  # P8.3s: the toolbar's ⋯ menu
+    page.click("[data-sec-open=cite]")
     page.wait_for_selector("#raside.open")
     page.wait_for_timeout(300)
 
@@ -80,9 +85,9 @@ def v_page_tools(page, base):
 def v_citations(page, base):
     """P7.1: the Book section of the page tools, with the citation lists loaded."""
     _book(page, base)
-    page.click("[data-drw]")
+    page.click(".rd-more summary")
+    page.click("[data-sec-open=info]")
     page.wait_for_selector("#raside.open")
-    page.click("[data-sec-b=info]")
     page.wait_for_selector("#citebox[data-done] .label", timeout=30000)
     page.wait_for_selector("#citebox .spinner", state="detached", timeout=30000)
     page.wait_for_timeout(300)
@@ -129,7 +134,7 @@ def v_verse(page, base):
 def v_dock(page, base):
     """Ask Biblica beside the results, or its tab on a narrow screen."""
     _results(page, base)
-    for sel in (".ws-tabs [data-wtab=ask]", "#tabbar [data-bt=ask]", "nav.side a[data-pane=chat][aria-pressed=false]"):
+    for sel in (".ws-tabs [data-wtab=ask]", "#tabbar [data-bt=ask]", "#panes [data-pane=chat][aria-pressed=false]"):
         if page.locator(sel).is_visible():
             page.click(sel)
             break

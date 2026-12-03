@@ -8,6 +8,7 @@
    below 1200 px) and a switch goes back to the workspace. What the user chose is kept in
    localStorage (key biblica.ui): menu, the three panes and the order they were turned on, focus
    mode, page mode (one page or two-page spread), pane widths. */
+import { REPORT } from './report.js';
 import { $, $$, closest, toast } from './dom.js';
 import { tr } from './i18n.js';
 import { LS, STATE } from './state.js';
@@ -19,27 +20,39 @@ export const MQ = { wide: window.matchMedia('(min-width: 1200px)'), narrow: wind
 export const DOCK = { over: false };                 // the chat drawer on Verse and Settings below 1200 px (not remembered)
 export const PANES = /** @type {const} */ (['res', 'rd', 'chat']);
 /** each pane's name in the menu and its tab below 900 px */
-export const PANE_NAME = { res: 'Search', rd: 'Book', chat: 'Ask Biblica' };
+export const PANE_NAME = { res: 'Results', rd: 'Book', chat: 'Ask Biblica' };
+/** a pane's name: the same on every page and every width (P8.3s) */
+export function paneName(/** @type {string} */ k) { return PANE_NAME[k]; }
 export const PANE_TAB = { res: 'res', rd: 'book', chat: 'ask' };
-export function sideMini() { return UI.side ? UI.side === 'mini' : !MQ.big.matches; }
+/** P8.3s: no left menu any more (a top bar), so it never folds */
+export function sideMini() { return false; }
+/** P8.3s: the panes chosen on the Verse workspace are its own (the Book stays off there until a
+    book is opened); Search, Read and Ask share the others */
+const VERSE_PANES = { res: true, rd: false, chat: true, order: ['chat', 'rd', 'res'] };
+function PS() {
+  if (WS.name !== 'verse' || !wsMode()) return UI;
+  if (!UI.verse || typeof UI.verse !== 'object') UI.verse = { ...VERSE_PANES, order: [...VERSE_PANES.order] };
+  return UI.verse;
+}
 function wsMode() { const sh = $('#shell'); return !!sh && sh.classList.contains('ws-mode'); }
 /** the #/ask route (a link to Ask: it turns Ask Biblica on) */
 export function askRoute() { const sh = $('#shell'); return !!sh && sh.classList.contains('ask-route'); }
 /** the panes on screen in the workspace (900 px and wider): those the user turned on, never none,
     at most two below 1200 px (the one turned on longest ago gives way, until the screen widens) */
 export function panes() {
-  const on = { res: !!UI.res, rd: !!UI.rd, chat: !!UI.chat };
+  const s = PS(), on = { res: !!s.res, rd: !!s.rd, chat: !!s.chat };
   if (!on.res && !on.rd && !on.chat) on.res = true;
   if (!MQ.wide.matches && on.res && on.rd && on.chat) {
-    const order = [...(Array.isArray(UI.order) ? UI.order : []), ...PANES];
+    const order = [...(Array.isArray(s.order) ? s.order : []), ...PANES];
     const old = order.find(k => k in on && on[k]); if (old) on[old] = false;
   }
   return on;
 }
 /** turn a pane on and make it the newest (it is the last to give way on a narrow screen) */
 export function bump(/** @type {'res' | 'rd' | 'chat'} */ k) {
-  UI[k] = true;
-  UI.order = [...(Array.isArray(UI.order) ? UI.order : PANES).filter(x => x !== k && PANES.includes(x)), k];
+  const s = PS();
+  s[k] = true;
+  s.order = [...(Array.isArray(s.order) ? s.order : PANES).filter(x => x !== k && PANES.includes(x)), k];
 }
 export function resOn() { return wsMode() && MQ.narrow.matches ? WS.tab === 'res' : panes().res; }
 export function rdOn() { return wsMode() && MQ.narrow.matches ? WS.tab === 'book' : panes().rd; }
@@ -72,15 +85,17 @@ export function applyLayout() {
   if (!UI.resW) sh.style.removeProperty('--res-w');
   if (!UI.chatW) sh.style.removeProperty('--chat-w');
   const fab = $('#dock-fab');
-  if (fab) fab.hidden = ws || chatOpen();
+  if (fab) fab.hidden = true;                         // P8.3s: the top bar's Ask Biblica switch
   sideToggleLabel();
-  // the menu's switches: on = the pane is on screen (below 900 px: the tab on screen)
+  // the top bar's switches: on = the pane is on screen (below 900 px: the tab on screen);
+  // on Settings only Ask Biblica is a pane (the right panel)
   $$('[data-pane]').forEach((a, i) => {
     const k = a.dataset.pane || 'res';
-    const on = ws && (nar ? WS.tab === PANE_TAB[k] : !!p[k]);
+    const on = ws ? (nar ? WS.tab === PANE_TAB[k] : !!p[k]) : k === 'chat' && chatOpen();
     a.classList.toggle('on', on);
     a.setAttribute('aria-pressed', String(on));
-    a.title = tr('Show or hide the {p} pane (Alt+{n})', { p: tr(PANE_NAME[k]), n: i + 1 });
+    const l = $('.nl', a); if (l) l.textContent = tr(paneName(k));
+    a.title = tr('Show or hide the {p} pane (Alt+{n})', { p: tr(paneName(k)), n: i + 1 });
   });
   // a pane's own hide button goes when it is the only pane left
   $$('[data-hide]').forEach(b => { b.hidden = !nar && ws && n === 1 && !!p[b.dataset.hide || '']; });
@@ -99,7 +114,7 @@ export function setPane(k, on) {
   on = on === undefined ? !before[k] : !!on;
   if (!on) {
     if (before[k] && Object.values(before).filter(Boolean).length === 1) { toast(tr('At least one pane stays open')); return; }
-    UI[k] = false;
+    PS()[k] = false;
     if (k === 'rd') UI.focus = false;
   } else {
     bump(k);
@@ -114,7 +129,7 @@ export function setPane(k, on) {
     tab); from Verse or Settings it goes back to the workspace with that pane on */
 export function paneClick(/** @type {'res' | 'rd' | 'chat'} */ k) {
   if (MQ.narrow.matches) { tabbarGo(PANE_TAB[k]); return; }
-  if (!wsMode()) { bump(k); saveUi(); location.hash = STATE.lastSearchHash || '#/search'; return; }
+  if (!wsMode()) { if (k === 'chat') { toggleChat(); return; } bump(k); saveUi(); location.hash = STATE.lastSearchHash || '#/search'; return; }
   setPane(k);
 }
 export function toggleChat(on) {
@@ -128,13 +143,10 @@ export function toggleChat(on) {
 }
 export function toggleRes(on) { setPane('res', on); }
 export function toggleRd(on) { setPane('rd', on); }
-export function toggleFocus(on) { UI.focus = on === undefined ? !UI.focus : !!on; if (UI.focus) UI.rd = true; saveUi(); applyLayout(); }
+export function toggleFocus(on) { UI.focus = on === undefined ? !UI.focus : !!on; if (UI.focus) PS().rd = true; saveUi(); applyLayout(); }
 document.addEventListener('click', e => {
-  const sw = /** @type {HTMLElement | null} */ (closest(e, 'a[data-pane]'));
-  if (sw) {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;     // a new tab: the plain link
-    e.preventDefault(); paneClick(/** @type {any} */ (sw.dataset.pane)); return;
-  }
+  const sw = /** @type {HTMLElement | null} */ (closest(e, '[data-pane]'));
+  if (sw) { e.preventDefault(); paneClick(/** @type {any} */ (sw.dataset.pane)); return; }
   const t = closest(e, '[data-tg]'); if (!t) return;
   e.preventDefault();
   if (t.dataset.tg === 'chat') toggleChat();
@@ -178,8 +190,11 @@ export function phoneNav() {
   if (bar) bar.addEventListener('click', e => { const b = closest(e, '[data-bt]'); if (b) tabbarGo(b.dataset.bt || ''); });
   if (!more || !side) return;
   const close = () => { side.classList.remove('more-open'); more.setAttribute('aria-expanded', 'false'); };
+  const rep = $('#side-report');
+  if (rep) rep.addEventListener('click', () => { close(); if (REPORT.open && $('#rp-open')) { if (!panes().rd) setPane('rd', true); REPORT.open(); } });
   more.addEventListener('click', () => {
     const on = !side.classList.contains('more-open');
+    if (rep) rep.hidden = !(on && $('#rp-open') && WS.name !== 'settings');   // P8.3s: a book is open
     side.classList.toggle('more-open', on); more.setAttribute('aria-expanded', String(on));
   });
   document.addEventListener('pointerdown', e => {

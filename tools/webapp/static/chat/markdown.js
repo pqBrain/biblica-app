@@ -13,28 +13,45 @@ export function inline(s) {
   });
   out = out.replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
     .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>')
     .replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, '$1<em>$2</em>')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   return out.replace(/\u0000(\d+)\u0000/g, (_, i) => chips[+i]);
 }
+const TSEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+/** the cells of a table row: the outer pipes dropped, split on the pipes not escaped */
+function cells(/** @type {string} */ row) {
+  return row.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
+}
 export function md(src) {
   const lines = String(src || '').replace(/\r/g, '').split('\n');
-  let html = '', para = [], list = null, quote = [], code = null;
+  let html = '', para = [], list = null, quote = [], code = null, tbl = [];
   const flushPara = () => { if (para.length) { html += `<p>${para.map(inline).join('<br>')}</p>`; para = []; } };
   const flushList = () => { if (list) { html += `<${list.tag}>${list.items.map(i => `<li>${inline(i)}</li>`).join('')}</${list.tag}>`; list = null; } };
   const flushQuote = () => { if (quote.length) { html += `<blockquote>${md(quote.join('\n'))}</blockquote>`; quote = []; } };
-  const flush = () => { flushPara(); flushList(); flushQuote(); };
+  // P8.3s: GitHub tables (| a | b |, then |---|:--:|), scrolled sideways when too wide
+  const flushTable = () => {
+    if (!tbl.length) return;
+    const rows = tbl; tbl = [];
+    if (rows.length < 2 || !TSEP.test(rows[1])) { para.push(...rows); flushPara(); return; }
+    const al = cells(rows[1]).map(c => /^:-+:$/.test(c) ? 'center' : /-:$/.test(c) ? 'right' : '');
+    const td = (tag, c, i) => `<${tag}${al[i] ? ` style="text-align:${al[i]}"` : ''}>${inline(c)}</${tag}>`;
+    html += `<div class="md-tbl"><table><thead><tr>${cells(rows[0]).map((c, i) => td('th', c, i)).join('')}</tr></thead><tbody>${rows.slice(2).map(r => `<tr>${cells(r).map((c, i) => td('td', c, i)).join('')}</tr>`).join('')}</tbody></table></div>`;
+  };
+  const flush = () => { flushPara(); flushList(); flushQuote(); flushTable(); };
   for (const ln of lines) {
     if (code !== null) {
       if (/^```/.test(ln)) { html += `<pre><code>${esc(code.join('\n'))}</code></pre>`; code = null; } else code.push(ln);
       continue;
     }
     if (/^```/.test(ln)) { flush(); code = []; continue; }
+    if (/^\s*\|.*\|\s*$/.test(ln)) { flushPara(); flushList(); flushQuote(); tbl.push(ln); continue; }
+    flushTable();
     let m;
     if ((m = ln.match(/^>\s?(.*)$/))) { flushPara(); flushList(); quote.push(m[1]); continue; }
     flushQuote();
-    if ((m = ln.match(/^(#{1,4})\s+(.*)$/))) { flush(); const n = Math.min(4, m[1].length + 1); html += `<h${n}>${inline(m[2])}</h${n}>`; continue; }
+    if ((m = ln.match(/^(#{1,6})\s+(.*)$/))) { flush(); const n = Math.min(5, m[1].length + 1); html += `<h${n}>${inline(m[2])}</h${n}>`; continue; }
     if (/^\s*([-*_])\s*\1\s*\1[\s\-*_]*$/.test(ln)) { flush(); html += '<hr>'; continue; }
     if ((m = ln.match(/^\s*[-*•]\s+(.*)$/))) { flushPara(); if (!list || list.tag !== 'ul') { flushList(); list = { tag: 'ul', items: [] }; } list.items.push(m[1]); continue; }
     if ((m = ln.match(/^\s*\d+[.)]\s+(.*)$/))) { flushPara(); if (!list || list.tag !== 'ol') { flushList(); list = { tag: 'ol', items: [] }; } list.items.push(m[1]); continue; }

@@ -169,9 +169,26 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .bt-grid .w { cursor: pointer; border-radius: 2px }
 .bt-grid .w:hover { background: var(--mark) }
 .bt-foot { padding: 10px 14px; font-size: 12px; color: var(--mute); display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: center }
-.vtabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; flex-wrap: wrap; align-items: center }
-.vtabs button { padding: 10px 16px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--ink2) }
-.vtabs button[aria-selected="true"] { border-bottom-color: var(--acc); color: var(--acc-ink); font-weight: 600 }
+/* P8.3s: the Verse workspace: Versions button, and the books' View by */
+.bt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; border-bottom: 1px solid var(--line2) }
+.vers { position: relative }
+.bt-bar .btn.vers-b { gap: 6px; height: 32px; font-size: 14px; font-weight: 600 }
+.vers-b svg { width: 16px; height: 16px }
+.vers-b .car { width: 14px; height: 14px; color: var(--mute) }
+.vers-pop { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: min(300px, 80vw); padding: 8px; display: flex; flex-direction: column; gap: 2px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 14px 36px rgba(27,30,36,.18) }
+.vers-pop[hidden] { display: none }
+.vers-pop .ck { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px; border-radius: 8px; font-size: 14px; cursor: pointer }
+.vers-pop .ck:hover { background: var(--line2) }
+.vers-f { display: flex; justify-content: flex-end; padding: 6px 0 0 }
+.vview { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 22px 0 14px }
+.vview-h { margin: 0; font-size: 17px; font-family: var(--serif) }
+.vseg { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: var(--line2); border: 1px solid var(--line) }
+.vseg-l { padding: 0 8px 0 10px; font-size: 13px; color: var(--mute) }
+.vseg button { height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--ink2); font-weight: 600; font-size: 14px; cursor: pointer; white-space: nowrap }
+.vseg button[aria-selected="true"] { background: var(--panel); color: var(--acc-ink); box-shadow: 0 1px 2px rgba(27,30,36,.14), 0 0 0 1px var(--line) }
+.vview .vlink { white-space: nowrap }
+@media (max-width: 479px) { .vseg-l { display: none } .vseg button { padding: 0 10px } .vview .grow { display: none } }
 .vbooks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start }
 .vgroup { display: flex; flex-direction: column; gap: 6px }
 .vgroup h2 { margin: 0 0 2px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--acc-ink) }
@@ -216,8 +233,14 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .pdfload .bar { width: 70%; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden }
 .pdfload .bar i { display: block; height: 100%; background: var(--acc); transition: width .3s }
 .page-h { font-size: 22px; margin: 0 0 14px }
-.settings { max-width: 860px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px }
-.settings h2 { font-size: 17px; margin: 0 }
+.settings { max-width: 860px; margin: 0 auto 16px; padding: 20px 24px 22px; display: flex; flex-direction: column; gap: 10px }
+.settings h2 { font-size: 18px; margin: 0 }
+#view > .page-h { max-width: 860px; margin-left: auto; margin-right: auto }
+.page-sub { max-width: 860px; margin: -8px auto 18px; color: var(--mute); font-size: 14px }
+.settings .st-desc { margin: -4px 0 4px; color: var(--ink2); font-size: 14px; line-height: 1.5 }
+.settings .st-foot { margin: 4px 0 0; color: var(--mute); font-size: 13px; line-height: 1.5 }
+.settings .label { font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink2); margin-top: 6px }
+.settings .meta-list { padding: 0; font-size: 14px }
 .settings p { margin: 0 }
 .settings .row { display: flex; gap: 8px }
 .settings .row input[type=text] { flex: 1 1 auto; min-width: 0 }

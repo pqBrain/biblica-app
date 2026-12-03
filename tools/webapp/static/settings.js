@@ -5,23 +5,24 @@ import { tr } from './i18n.js';
 import { STATE } from './state.js';
 import { mb } from './text.js';
 import { drawAi } from './settings_ai.js';
+import { LS_NOSAVE, S as CHAT, save } from './chat/store.js';
 
 export async function Settings(params = {}) {
   view.innerHTML = `<div class="card empty"><span class="spinner"></span>${tr('Loading settings…')}</div>`;
-  if (STATE.status && STATE.status.public) { view.innerHTML = `<div class="card empty">${tr('Settings are available only on the Mac that runs Biblica.')}</div>`; return; }
+  if (STATE.status && STATE.status.public) { view.innerHTML = `<h1 class="page-h">${tr('Settings')}</h1>${historyCard()}<div class="card empty">${tr('The other settings are available only on the Mac that runs Biblica.')}</div>`; wireHistory(); return; }
   let s;
   try { s = await api('/api/settings'); } catch (e) { view.innerHTML = `<div class="card empty err">${esc(e.message)}</div>`; return; }
   const c = s.cache;
   view.innerHTML = `
   <h1 class="page-h">${tr('Settings')}</h1>
-  <section class="card settings" id="st-ai"><h2>AI</h2><div class="small mute"><span class="spinner"></span>${tr('Loading…')}</div></section>
+  <section class="card settings" id="st-ai"><h2>${tr('AI')}</h2><div class="small mute"><span class="spinner"></span>${tr('Loading…')}</div></section>
   <section class="card settings">
     <h2>${tr('PDF source')}</h2>
-    <p class="small">${tr("The Reader shows the original PDF page. It reads the PDF from the local book folders when they are on this Mac{found}{off}, otherwise from <b>one shared OneDrive or SharePoint folder</b>. Paste the folder's link, shared as <i>Anyone with the link can view</i>. A book is fetched only when you open it.", { found: s.local_folders.length ? ` (${tr('found:')} ${s.local_folders.map(esc).join(', ')})` : ` (${tr('none found')})`, off: s.local_disabled ? `, <b>${tr('switched off by BIBLICA_NO_LOCAL_PDFS')}</b>` : '' })}</p>
+    <p class="st-desc">${tr("The Reader shows the original PDF page. It reads the PDF from the local book folders when they are on this Mac{found}{off}, otherwise from <b>one shared OneDrive or SharePoint folder</b>. Paste the folder's link, shared as <i>Anyone with the link can view</i>. A book is fetched only when you open it.", { found: s.local_folders.length ? ` (${tr('found:')} ${s.local_folders.map(esc).join(', ')})` : ` (${tr('none found')})`, off: s.local_disabled ? `, <b>${tr('switched off by BIBLICA_NO_LOCAL_PDFS')}</b>` : '' })}</p>
     <label class="label" for="st-link">${tr('Folder link')}</label>
     <div class="row"><input type="text" id="st-link" autocomplete="off" spellcheck="false" placeholder="${s.link_set ? tr('Saved: {l} (paste a new link to replace it)', { l: esc(s.link_masked) }) : 'https://<tenant>-my.sharepoint.com/:f:/g/personal/…'}">
       <button class="btn" id="st-test">${tr('Test')}</button><button class="btn primary" id="st-save">${tr('Save')}</button>${s.link_set ? `<button class="btn" id="st-clear">${tr('Remove link')}</button>` : ''}</div>
-    <div class="small mute">${tr('The link gives access to the folder: it is kept only in {f} on this Mac, never in the repo or the logs.', { f: esc(s.config) })}</div>
+    <div class="st-foot">${tr('The link gives access to the folder: it is kept only in {f} on this Mac, never in the repo or the logs.', { f: esc(s.config) })}</div>
     <label class="label" for="st-mode">${tr('Use')}</label>
     <select id="st-mode">
       <option value="auto" ${s.mode === 'auto' ? 'selected' : ''}>${tr('Local book folders first, then the shared folder')}</option>
@@ -32,12 +33,14 @@ export async function Settings(params = {}) {
   </section>
   <section class="card settings">
     <h2>${tr('PDF cache')}</h2>
-    <p class="small">${tr('Books below {n} MB are downloaded whole once; bigger books are read in parts (HTTP Range) as you turn the pages. The least recently used books are removed above the cap.', { n: esc(s.whole_max_mb) })}</p>
+    <p class="st-desc">${tr('Books below {n} MB are downloaded whole once; bigger books are read in parts (HTTP Range) as you turn the pages. The least recently used books are removed above the cap.', { n: esc(s.whole_max_mb) })}</p>
     <dl class="meta-list"><dt>${tr('Folder')}</dt><dd class="small">${esc(c.dir)}</dd><dt>${tr('Used')}</dt><dd>${tr('{a} of {b} GB', { a: mb(c.bytes), b: (c.cap_bytes / 1e9).toFixed(1) })} · ${tr('{n} books', { n: esc(c.books) })}</dd></dl>
     <label class="label" for="st-cap">${tr('Cap (GB)')}</label>
     <div class="row"><input type="number" id="st-cap" min="0.5" max="500" step="0.5" value="${(c.cap_bytes / 1e9).toFixed(1)}"><button class="btn" id="st-capsave">${tr('Save cap')}</button></div>
   </section>
+  ${historyCard()}
   <section class="card settings" id="st-update"><h2>${tr('Updates')}</h2><div class="small mute"><span class="spinner"></span>${tr('Loading…')}</div></section>`;
+  wireHistory();
   drawUpdates();
   drawAi(params.s === 'ai');                 // P8.3p: #/settings?s=ai opens on this section
   const out = $('#st-out');
@@ -59,6 +62,19 @@ export async function Settings(params = {}) {
   $('#st-capsave').onclick = async () => {
     try { await apiPost('/api/settings', { cache_gb: parseFloat($('#st-cap').value) }); toast(tr('Cap saved')); Settings(); }
     catch (e) { toast(e.message); }
+  };
+}
+/* P8.3s: Ask Biblica's history: the note and the opt-out live here, not under the question box */
+function historyCard() {
+  return `<section class="card settings" id="st-hist"><h2>${tr('Ask Biblica history')}</h2>
+    <p class="st-desc" id="st-hist-note">${tr(CHAT.nosave ? 'History is off in this browser: new questions are not saved and cannot get feedback.' : 'Conversations are saved on the Biblica server to improve the app.')}</p>
+    <label class="ck st-nosave"><input type="checkbox" id="st-nosave"${CHAT.nosave ? ' checked' : ''}> ${tr('Do not save my history')}</label></section>`;
+}
+function wireHistory() {
+  const c = /** @type {HTMLInputElement | null} */ ($('#st-nosave')); if (!c) return;
+  c.onchange = () => {
+    CHAT.nosave = c.checked; save(LS_NOSAVE, CHAT.nosave);
+    $('#st-hist-note').textContent = tr(CHAT.nosave ? 'History is off in this browser: new questions are not saved and cannot get feedback.' : 'Conversations are saved on the Biblica server to improve the app.');
   };
 }
 export function folderSummary(f) {

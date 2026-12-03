@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gentium+Book+Plus:ital,wght@0,400;0,700;1,400;1,700&family=Noto+Sans:wght@400;500;600;700&display=swap">
 <!-- P8.3o: the phone navigation stays hidden even when touch.css fails to load (a Windows PC
      reset the overflow of its listen backlog, and the tab bar showed unstyled on a desktop) -->
-<style>.tabbar, .side-more { display: none } @media (min-width: 768px) { .tabbar, .side-more { display: none !important } }</style>
+<style>.tabbar { display: none } .side-pan { display: none } @media (min-width: 768px) { .tabbar { display: none !important } }</style>
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="chat.css">
 <link rel="stylesheet" href="layout.css">
@@ -22,30 +22,32 @@
 </head>
 <body>
 <div class="shell" id="shell">
-  <nav class="side" aria-label="Main">
-    <div class="side-top">
-      <a class="brand" href="#/search"><span class="brand-name">Biblica</span><span class="brand-b" aria-hidden="true">B</span><span class="brand-v">v0</span></a>
-      <button type="button" class="side-tg" id="side-tg" aria-label="Hide the menu" title="Hide the menu"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <button type="button" class="side-more" id="side-more" aria-label="Menu" aria-expanded="false" aria-controls="side-pan"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.6" fill="currentColor"/><circle cx="10" cy="10" r="1.6" fill="currentColor"/><circle cx="15.5" cy="10" r="1.6" fill="currentColor"/></svg></button>
+  <nav class="side top" aria-label="Main">
+    <a class="brand" href="#/search"><span class="brand-name">Biblica</span><span class="brand-v">v0</span></a>
+    <div class="pages" id="pages">
+      <a href="#/search" data-nav="search"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 3.5v13M8.5 3.5v13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m12 4.4 3.9 11.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M3 16.5h14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="nl">Library</span><span class="ns">Library</span></a>
+      <a href="#/verse" data-nav="verse"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.5h10M5 7.5h10M5 11.5h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.5 12.5v4M11.5 14.5h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="nl">Verse workspace</span><span class="ns">Verse</span></a>
+    </div>
+    <div class="top-r">
+    <div class="panes" id="panes" role="group" aria-label="Panes">
+      <button type="button" class="pchip" data-pane="res" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="nl">Results</span></button>
+      <button type="button" class="pchip" data-pane="rd" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5c2.5-1 4.8-.8 7 .8 2.2-1.6 4.5-1.8 7-.8v11c-2.5-1-4.8-.8-7 .8-2.2-1.6-4.5-1.8-7-.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 5.3v11" stroke="currentColor" stroke-width="1.6"/></svg><span class="nl">Book</span></button>
+      <button type="button" class="pchip" data-pane="chat" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-3.5 3v-3h0a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="nl">Ask Biblica</span></button>
+    </div>
+    <button type="button" class="side-more" id="side-more" aria-label="Menu" title="Menu" aria-expanded="false" aria-controls="side-pan"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     </div>
     <div class="side-pan" id="side-pan">
-    <div class="side-sec" id="side-sec-panes">Panes</div>
-    <a href="#/search" data-nav="search" data-pane="res" role="switch" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m12.4 12.4 4.3 4.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="nl">Search</span><span class="pst" aria-hidden="true"></span></a>
-    <a href="#/read" data-nav="read" data-pane="rd" role="switch" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5c2.5-1 4.8-.8 7 .8 2.2-1.6 4.5-1.8 7-.8v11c-2.5-1-4.8-.8-7 .8-2.2-1.6-4.5-1.8-7-.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 5.3v11" stroke="currentColor" stroke-width="1.6"/></svg><span class="nl">Book</span><span class="pst" aria-hidden="true"></span></a>
-    <a href="#/ask" data-nav="ask" data-pane="chat" role="switch" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-3.5 3v-3h0a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="nl">Ask Biblica</span><span class="pst" aria-hidden="true"></span></a>
-    <div class="side-div" role="separator"></div>
-    <a href="#/verse" data-nav="verse"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.5h10M5 7.5h10M5 11.5h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.5 12.5v4M11.5 14.5h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="nl">Verse workspace</span></a>
-    <a href="#/settings" data-nav="settings"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="nl">Settings</span></a>
-    <div class="grow"></div>
-    <div class="seg side-lang" role="group" aria-label="Language"><button type="button" data-uilang="vi" aria-pressed="false">VI</button><button type="button" data-uilang="en" aria-pressed="true">EN</button></div>
-    <button type="button" class="side-theme" id="side-theme"><svg viewBox="0 0 20 20" aria-hidden="true"></svg><span class="nl">Light</span></button>
-    <div class="side-status" id="side-status">Connecting…</div>
+      <a href="#/settings" data-nav="settings"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="nl">Settings</span></a>
+      <button type="button" class="side-report" id="side-report" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 17V3.5M4.5 4h10l-2.2 3.5 2.2 3.5h-10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg><span class="nl">Report an error on this page</span></button>
+      <div class="seg side-lang" role="group" aria-label="Language"><button type="button" data-uilang="vi" aria-pressed="false">VI</button><button type="button" data-uilang="en" aria-pressed="true">EN</button></div>
+      <button type="button" class="side-theme" id="side-theme"><svg viewBox="0 0 20 20" aria-hidden="true"></svg><span class="nl">Light</span></button>
+      <div class="side-status" id="side-status">Connecting…</div>
     </div>
   </nav>
   <main id="view" tabindex="-1"></main>
   <aside class="dock" id="dock" aria-label="Ask Biblica"><div class="dock-gutter" id="dock-gutter" aria-hidden="true"></div></aside>
 </div>
-<nav class="tabbar" id="tabbar" aria-label="Sections">
+<nav class="tabbar" id="tabbar" aria-label="Panes">
   <button type="button" data-bt="res"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m12.4 12.4 4.3 4.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="tl">Search</span></button>
   <button type="button" data-bt="book"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5c2.5-1 4.8-.8 7 .8 2.2-1.6 4.5-1.8 7-.8v11c-2.5-1-4.8-.8-7 .8-2.2-1.6-4.5-1.8-7-.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 5.3v11" stroke="currentColor" stroke-width="1.6"/></svg><span class="tl">Book</span></button>
   <button type="button" data-bt="ask"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-3.5 3v-3h0a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="tl">Ask</span></button>
