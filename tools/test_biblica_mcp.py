@@ -372,6 +372,29 @@ def test_search_index_modes_and_lazy_model(lib, index):
     assert B.tool_search("x", k=999)["k"] == B.MAX_K
 
 
+def test_search_leaves_out_authors_and_books(lib, index):
+    """P8.3q: not_author (family name, accents folded) and not_book (book id) leave books out,
+    in the index search and in the rg fallback over the library files."""
+    base = {h["book_id"] for h in B.tool_search("Egypt exodus discepoli", mode="hybrid", k=20)["hits"]}
+    assert {"aaaaaaaaaaaa", "bbbbbbbbbbbb"} <= base
+    for kw in ({"not_author": ["Smith"]}, {"not_author": "smith, nobody"}, {"not_book": ["bbbbbbbbbbbb"]}):
+        got = {h["book_id"] for h in B.tool_search("Egypt exodus discepoli", mode="hybrid", k=20, **kw)["hits"]}
+        assert "bbbbbbbbbbbb" not in got and "aaaaaaaaaaaa" in got, kw
+    got = {h["book_id"] for h in B.tool_search("Egypt exodus discepoli", mode="semantic", k=20,
+                                                not_author=["Rossi"], not_book="bbbbbbbbbbbb")["hits"]}
+    assert not got & {"aaaaaaaaaaaa", "bbbbbbbbbbbb"}
+    assert S.Filters(not_author=" , ").paths(S.connect(B.index_db())) is None   # empty list: no filter
+
+
+def test_search_files_leaves_out_books(lib):
+    hits = B.search_files("Egitto|Egypt|discepoli", {}, 20)
+    assert {h["book_id"] for h in hits} >= {"bbbbbbbbbbbb"}
+    hits = B.search_files("Egitto|Egypt|discepoli", {"not_author": ["Smith"]}, 20)
+    assert "bbbbbbbbbbbb" not in {h["book_id"] for h in hits}
+    hits = B.search_files("Egitto|Egypt|discepoli", {"not_book": "bbbbbbbbbbbb"}, 20)
+    assert "bbbbbbbbbbbb" not in {h["book_id"] for h in hits}
+
+
 def test_server_lists_tools_and_prompt(lib):
     import anyio
     srv = B.build_server()
@@ -711,12 +734,13 @@ def test_http_bearer_auth_and_loopback(lib, monkeypatch):
 
 def test_main_builds_server_before_preload(monkeypatch):
     """The preload thread imports torch; started first, it held the import lock and the client's
-    initialize timed out (P8.1b pilot). The server must be built before the thread starts."""
+    initialize timed out (P8.1b pilot). The server must be built before the thread starts, and
+    stdout bound before it too (the preload redirects sys.stdout)."""
     order = []
 
-    class Srv:
-        def run(self, transport):
-            order.append(("run", transport))
+    def serve(srv, on_bound):
+        order.append("bind")
+        on_bound()
 
     class T:
         def __init__(self, target, daemon):
@@ -724,11 +748,12 @@ def test_main_builds_server_before_preload(monkeypatch):
 
         def start(self):
             order.append("thread")
-    monkeypatch.setattr(B, "build_server", lambda *a: order.append("build") or Srv())
+    monkeypatch.setattr(B, "build_server", lambda *a: order.append("build") or object())
+    monkeypatch.setattr(B, "serve_stdio", serve)
     monkeypatch.setattr(B.threading, "Thread", T)
     monkeypatch.setenv("BIBLICA_PRELOAD", "1")
     assert B.main([]) == 0
-    assert order == ["build", "thread", ("run", "stdio")]
+    assert order == ["build", "bind", "thread"]
 
 
 # ---------------------------------------------------------------- P6.10 positions

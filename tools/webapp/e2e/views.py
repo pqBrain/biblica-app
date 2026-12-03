@@ -104,7 +104,7 @@ def v_ask_long(page, base):
 def v_ask_cite(page, base):
     v_ask_long(page, base)
     page.locator(".msg.asst .cite-chip").first.click()
-    page.wait_for_selector("#chat-preview", state="visible")
+    page.wait_for_selector("#rd .rd-title", state="visible")      # P8.3q: the workspace Reader
     page.wait_for_timeout(500)
 
 
@@ -127,9 +127,9 @@ def v_verse(page, base):
 
 
 def v_dock(page, base):
-    """Ask Biblica opened as a drawer over the results (below 1200 px), or the dock beside them."""
+    """Ask Biblica beside the results, or its tab on a narrow screen."""
     _results(page, base)
-    for sel in ("#dock-fab", ".ws-tabs [data-tg=chat]", "#tabbar [data-bt=ask]"):
+    for sel in (".ws-tabs [data-wtab=ask]", "#tabbar [data-bt=ask]", "nav.side a[data-pane=chat][aria-pressed=false]"):
         if page.locator(sel).is_visible():
             page.click(sel)
             break

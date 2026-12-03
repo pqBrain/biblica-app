@@ -77,6 +77,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bibleref import PassageTracker, book_styles, find_refs, valid  # noqa: E402
+import gospel_folders as GF  # noqa: E402  (P5.9: the one folder -> Gospel map)
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = ROOT / "docs" / "book.schema.json"
@@ -84,7 +85,7 @@ BOOKS_CSV = ROOT / "build" / "triage" / "books.csv"
 PAGES_PARQUET = ROOT / "build" / "triage" / "pages.parquet"
 SCHEMA_VERSION = 1
 
-FOLDER_COVERS = {"Commentari - Marco": ["Mark"], "01.Matteo-Commentari": ["Matt"]}
+FOLDER_COVERS = {f: [b] for f, b in GF.FOLDERS.items()}   # P5.9: tools/gospel_folders.py
 FURNITURE = {"running_header", "page_number"}
 NO_REFS = FURNITURE | {"toc", "index", "bibliography", "figure"}   # bibliography: P5.3c
 BLOCK_TYPES = ["heading", "pericope_heading", "body", "scripture_quote", "footnote",

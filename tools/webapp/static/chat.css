@@ -35,10 +35,6 @@
 .chat-form textarea:focus { outline: 2px solid var(--acc-bg); border-color: var(--acc) }
 .chat-form .btn { height: 44px }
 .chat-foot { padding: 0 16px 10px }
-.pv-head { display: flex; gap: 8px; align-items: flex-start }
-.pv-label { flex: 1; font-weight: 600 }
-.pv-tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap }
-.pv-text { font-size: 15px; line-height: 1.6; white-space: normal }
 /* P8.3l: feedback per answer, the history note and its opt-out */
 .msg-fb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px }
 .msg-fb .small, .chat-save { font-size: 14px }

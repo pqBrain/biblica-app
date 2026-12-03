@@ -1,17 +1,20 @@
-/* ---------- Search workspace (P8.3g): results | PDF strip | Ask ----------
+/* ---------- the workspace (P8.3g, P8.3q): results | Reader | Ask Biblica ----------
    #/search?<search params>&<reader params> shows the results of the search on the left and the
-   book in the middle; #/read?<reader params> (links from citations, Compare, Positions, the chat,
-   old bookmarks) opens the same view with the last search on the left. Clicking a result opens
-   its page in the middle without leaving the page; Back goes to the result opened before. */
+   book in the middle; #/read?<reader params> (links from citations, Compare, Positions, old
+   bookmarks) opens the same view with the last search on the left. #/ask?<reader params> is the
+   same workspace again, with the results hidden by default and Ask Biblica as its main pane: a
+   citation opens its page in the same Reader (one reader for Search and Ask, P8.3q). Clicking a
+   result opens its page in the middle without leaving the page; Back goes to the result opened
+   before. The three panes are independent: each one is shown or hidden on its own (layout.js). */
 import { $, $$, closest, view } from './dom.js';
 import { activeFilters } from './filters.js';
 import { tr } from './i18n.js';
-import { DOCK, MQ, applyLayout, dragWidth, isAskFull } from './layout.js';
+import { DOCK, MQ, applyLayout, bump, dragWidth, panes, saveUi } from './layout.js';
 import { READER, Reader, goPage } from './pdfview.js';
 import { SearchPane } from './search.js';
 import { LAST, SS, saveScroll, setLast } from './state.js';
 
-export const SEARCH_KEYS = ['q', 'mode', 'where', 'gospel', 'lang', 'genre', 'author', 'year_from', 'year_to', 'k', 'group', 'sort', 'lemma'];
+export const SEARCH_KEYS = ['q', 'mode', 'where', 'gospel', 'lang', 'genre', 'author', 'xauthor', 'xbook', 'year_from', 'year_to', 'k', 'group', 'sort', 'lemma'];
 export const READ_KEYS = ['book', 'pdf', 'hl', 'line', 'printed', 'at'];
 /** the workspace: keys of the search and book on screen, the narrow-screen tab, the params */
 export const WS = { sKey: /** @type {string | null} */ (null), rKey: /** @type {string | null} */ (null), tab: 'res', /** @type {string | null} */ want: null, last: '#/search', name: 'search',
@@ -24,22 +27,28 @@ export const WS = { sKey: /** @type {string | null} */ (null), rKey: /** @type {
  */
 export function pick(o, ks) { const r = /** @type {Record<string, string>} */ ({}); for (const k of ks) if (o[k] != null && o[k] !== '') r[k] = o[k]; return r; }
 export function hashParams(h) { return Object.fromEntries(new URLSearchParams(String(h || '').split('?')[1] || '')); }
-/* the URL of the workspace with these reader params (the search on the left stays) */
+/** `?a=b` or '' */
+function qs(o) { const s = String(new URLSearchParams(o)); return s ? '?' + s : ''; }
+/* the URL of the workspace with these reader params (the route and the search on the left stay) */
 export function wsHref(rp) {
-  if (WS.name === 'read') return '#/read?' + new URLSearchParams(rp);
-  return '#/search?' + new URLSearchParams({ ...WS.sp, ...rp });
+  if (WS.name === 'read') return '#/read' + qs(rp);
+  if (WS.name === 'ask') return '#/ask' + qs(rp);
+  return '#/search' + qs({ ...WS.sp, ...rp });
 }
-/* a result's link: open the page in the middle, keep the search */
+/* a result's link: open the page in the middle, keep the search (and the route) */
 export function openHref(book, pdf, hl, line) {
   const rp = { book };
   if (pdf) rp.pdf = pdf; else if (line) rp.line = line;
   if (hl) rp.hl = String(hl).slice(0, 300);
-  return '#/search?' + new URLSearchParams({ ...WS.sp, ...rp });
+  return wsHref(rp);
 }
-/* the sidebar's Search link comes back to this search with this book and page */
+/** the book open in the Reader, as params for another route (Ask keeps the page you read) */
+export function openBookParams() { return pick({ ...WS.rp, at: WS.rp.at || (READER.ready ? READER.cur : '') }, READ_KEYS); }
+/* the sidebar's Search link comes back to this search with this book and page; Ask keeps the book */
 export function wsSync() {
   const rp = pick(hashParams(location.hash), READ_KEYS);
-  setLast('search', '#/search?' + new URLSearchParams({ ...WS.sp, ...rp }));
+  setLast('search', '#/search' + qs({ ...WS.sp, ...rp }));
+  const a = $('[data-nav="ask"]'); if (a) a.setAttribute('href', '#/ask' + qs(rp));
 }
 
 export function leaveWorkspace() {
@@ -48,7 +57,8 @@ export function leaveWorkspace() {
 }
 
 export function Workspace(p, name) {
-  WS.name = name === 'read' ? 'read' : 'search';
+  const prev = $('#ws') ? WS.name : null;
+  WS.name = name === 'read' || name === 'ask' ? name : 'search';
   const sp = pick(WS.name === 'search' ? p : hashParams(LAST.search), SEARCH_KEYS);
   const rp = pick(p, READ_KEYS);
   if (!$('#ws')) {
@@ -56,14 +66,14 @@ export function Workspace(p, name) {
     document.onkeydown = null;
     view.innerHTML = `<div class="wsp" id="ws">
       <div class="ws-tabs" role="tablist" aria-label="${tr('Panes')}">
-        <button type="button" role="tab" data-wtab="res">${tr('Results')}</button><button type="button" role="tab" data-wtab="book">${tr('Book')}</button><button type="button" data-tg="chat" class="ws-tab-ask">${tr('Ask Biblica')}</button>
+    <button type="button" role="tab" data-wtab="res">${tr('Results')}</button><button type="button" role="tab" data-wtab="book">${tr('Book')}</button><button type="button" role="tab" data-wtab="ask" class="ws-tab-ask">${tr('Ask Biblica')}</button>
       </div>
       <section class="ws-res" id="ws-res" aria-label="${tr('Search')}"><div class="res-sc" id="res-sc"></div></section>
       <div class="gutter" id="res-gutter" role="separator" aria-orientation="vertical" aria-label="${tr('Drag to resize the results')}" title="${tr('Drag to resize (double-click: default width)')}"></div>
       <section class="ws-rd" id="rd" aria-label="${tr('Book')}"></section>
     </div>`;
     WS.sKey = WS.rKey = null;
-    $('.ws-tabs', $('#ws')).addEventListener('click', e => { const b = closest(e, '[data-wtab]'); if (b) { WS.tab = b.dataset.wtab; wsTabs(); } });
+    $('.ws-tabs', $('#ws')).addEventListener('click', e => { const b = closest(e, '[data-wtab]'); if (b) tabbarGo(b.dataset.wtab || 'res'); });
     dragWidth($('#res-gutter'), 'resW', x => x - $('#ws-res').getBoundingClientRect().left, 260, 720);
     $('#res-sc').addEventListener('scroll', () => {
       clearTimeout(WS.st); const k = 'res:' + WS.sKey, y = $('#res-sc').scrollTop;
@@ -73,9 +83,12 @@ export function Workspace(p, name) {
   WS.sp = sp; WS.rp = rp;
   const sk = JSON.stringify(sp), rk = JSON.stringify({ ...rp, at: undefined });
   const sNew = sk !== WS.sKey, rNew = rk !== WS.rKey;
-  if (rNew) WS.tab = rp.book ? 'book' : 'res';
-  else if (sNew) WS.tab = 'res';
+  const ask = WS.name === 'ask';
+  if (rNew) WS.tab = rp.book ? 'book' : ask ? 'ask' : 'res';
+  else if (sNew && !ask) WS.tab = 'res';
+  if (ask && prev !== 'ask') WS.tab = 'ask';             // coming to Ask: the chat first
   if (WS.want) { WS.tab = WS.want; WS.want = null; }      // the phone tab bar asked for a pane
+  if (rNew && rp.book && !panes().rd) { if (!MQ.wide.matches && panes().res) bump('res'); bump('rd'); saveUi(); }   // opening a page shows the Reader
   if (sNew) { WS.sKey = sk; SearchPane(sp); }
   if (rNew) { WS.rKey = rk; Reader(rp); }
   else if (rp.at && READER.ready && +rp.at !== READER.cur && READER.byPdf && READER.byPdf.has(+rp.at)) goPage(+rp.at);
@@ -92,12 +105,12 @@ export function wsTabs() {
   markTabbar();
 }
 /* P8.3m: the phone tab bar (Search / Book / Ask, index.html #tabbar): labels and the tab on
-   screen; the last search URL, so Search and Book come back to it from Ask or Settings */
+   screen; the last search URL, so Search and Book come back to it from Settings */
 export function markTabbar() {
   const bar = $('#tabbar'); if (!bar) return;
   const h = location.hash, ws = $('#ws');
   if (ws && /^#\/(search|read)/.test(h)) WS.last = h;
-  const on = h.startsWith('#/ask') ? 'ask' : ws ? WS.tab : '';
+  const on = ws && /^#\/(search|read|ask)/.test(h || '#/search') ? WS.tab : '';
   const L = /** @type {Record<string, string>} */ ({ res: 'Search', book: 'Book', ask: 'Ask' });
   $$('[data-bt]', bar).forEach(b => {
     const t = b.dataset.bt || '';
@@ -107,10 +120,11 @@ export function markTabbar() {
   bar.setAttribute('aria-label', tr('Sections'));
   const m = $('#side-more'); if (m) { m.setAttribute('aria-label', tr('Menu')); m.title = tr('Menu'); }
 }
-/** a tab of the phone tab bar: Ask is its own page; Search and Book are the panes of the workspace */
+/** a pane of the workspace on a narrow screen (the phone tab bar, the tabs above the panes):
+    Results and Book are panes of any workspace route; Ask is the #/ask route, with the open book */
 export function tabbarGo(/** @type {string} */ t) {
-  if (t === 'ask') { if (!location.hash.startsWith('#/ask')) location.hash = '#/ask'; return; }
-  if ($('#ws')) { WS.tab = t; wsTabs(); return; }
+  DOCK.over = false;
+  if ($('#ws')) { WS.tab = t; applyLayout(); return; }
   WS.want = t; location.hash = WS.last;
 }
 export function restoreResScroll() {
@@ -129,20 +143,22 @@ export function markOpenHit() {
 export function narrow() { return MQ.narrow.matches; }
 export function hasFilters(p) { return activeFilters(p).length > 0; }
 
-/* the chat (chat/panel.js) opens a cited page in the middle pane when the workspace is on screen */
+/* Ask Biblica (chat/panel.js) opens a cited page in the Reader of the workspace: in place when the
+   workspace is on screen (Search, Read, Ask), else by going to #/read (P8.3q: no second reader) */
 export const BiblicaApp = {
-  canOpen() { return !!$('#rd') && $('#shell').classList.contains('ws-mode') && !isAskFull(); },
+  canOpen() { return !!$('#rd') && $('#shell').classList.contains('ws-mode'); },
   openPage(p) {
-    if (!this.canOpen()) return false;
     const rp = { book: p.book };
     if (p.pdf) rp.pdf = p.pdf; else if (p.line) rp.line = p.line;
     if (p.hl) rp.hl = String(p.hl).slice(0, 300);
-    if (!MQ.wide.matches) { DOCK.over = false; }
+    if (!MQ.wide.matches) DOCK.over = false;
+    if (!panes().rd) { if (panes().chat) bump('chat'); bump('rd'); saveUi(); }   // the chat that cited it stays
+    if (!this.canOpen()) { WS.want = 'book'; location.hash = '#/read' + qs(rp); return true; }
     WS.tab = 'book';
     const h = wsHref(rp);
     if (h === location.hash || JSON.stringify(rp) === JSON.stringify({ ...WS.rp, at: undefined, printed: undefined })) {
       if (READER.ready && rp.pdf && READER.byPdf && READER.byPdf.has(+rp.pdf)) goPage(+rp.pdf, false, +rp.pdf === READER.tgt);
-      applyLayout(); wsTabs();
+      applyLayout();
     } else location.hash = h;
     return true;
   },

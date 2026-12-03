@@ -254,18 +254,50 @@ def citing(con, a: int, z: int, explicit_only: bool = True, max_extra: int | Non
     return con.execute(sql + " order by book_id, chunk_id", args).fetchall()
 
 
+def ref_span(r) -> tuple[int, int] | None:
+    """(first, last) verse key of a parsed reference (its book may come from the context)."""
+    if not (r.book and r.chapter):
+        return None
+    (c1, v1), (c2, v2) = span(r)
+    return key(r.book, c1, v1), key(r.book, c2, v2)
+
+
 def query_span(ref: str) -> tuple[int, int] | None:
     refs = [r for r in BR.find_refs(ref) if r.book and r.chapter]
-    if not refs:
-        return None
-    (c1, v1), (c2, v2) = span(refs[0])
-    return key(refs[0].book, c1, v1), key(refs[0].book, c2, v2)
+    return ref_span(refs[0]) if refs else None
+
+
+_WIDTH: dict[int, tuple] = {}
+
+
+def widest(con, table: str = "verses") -> int:
+    """The widest reference (k2 - k1) in `table`, once per connection. A reference overlapping
+    [a, z] has k1 >= a - widest, so the k1 index scan can start there (P8.5x: `k1 <= z` alone
+    walked every posting before z, 0.1-0.3 s for a Matthew verse)."""
+    got = _WIDTH.get(id(con))
+    if got is None or got[0] is not con:
+        got = (con, {})
+        _WIDTH[id(con)] = got
+    if table not in got[1]:
+        got[1][table] = con.execute(f"select coalesce(max(k2 - k1), 0) from {table}").fetchone()[0]
+    return got[1][table]
+
+
+def overlapping(con, table: str, a: int, z: int, cols: str = "chunk_id, k1, k2", where: str = "",
+                limit: int | None = None) -> list[tuple]:
+    """Rows of `table` whose [k1, k2] overlaps [a, z], through the k1 index."""
+    sql = f"select {cols} from {table} where k1 between ? and ? and k2 >= ?{where}"
+    args: list = [a - widest(con, table), z, a]
+    if limit is not None:
+        sql += " limit ?"
+        args.append(limit)
+    return con.execute(sql, args).fetchall()
 
 
 def lookup(con, a: int, z: int, limit: int = 100, max_width: int | None = None) -> list[tuple[int, float]]:
     """Chunks whose references overlap [a, z], best first: a narrow reference that overlaps
     scores more than a wide one (a whole chapter or a long section), summed per chunk."""
-    rows = con.execute("select chunk_id, k1, k2 from verses where k1 <= ? and k2 >= ?", (z, a)).fetchall()
+    rows = overlapping(con, "verses", a, z)
     score: dict[int, float] = collections.defaultdict(float)
     qw = max(1, z - a + 1)
     for cid, k1, k2 in rows:
@@ -280,15 +312,14 @@ def lookup(con, a: int, z: int, limit: int = 100, max_width: int | None = None) 
 def passage_lookup(con, a: int, z: int, limit: int = 100) -> list[tuple[int, float]]:
     """Chunks whose commented passage (pericope heading, carried) overlaps [a, z]: the narrower
     the passage around the asked verses, the better; explicit references to the span add."""
-    rows = con.execute("select chunk_id, k1, k2 from passages where k1 <= ? and k2 >= ?", (z, a)).fetchall()
+    rows = overlapping(con, "passages", a, z)
     qw = max(1, z - a + 1)
     score: dict[int, float] = {}
     for cid, k1, k2 in rows:
         w = k2 - k1 + 1
         score[cid] = (min(k2, z) - max(k1, a) + 1) / max(w, qw)
     if score:
-        for cid, k1, k2 in con.execute("select chunk_id, k1, k2 from verses where k1 <= ? and k2 >= ? and implicit = 0 "
-                                       "and k2 - k1 < 60", (z, a)):
+        for cid, k1, k2 in overlapping(con, "verses", a, z, where=" and implicit = 0 and k2 - k1 < 60"):
             if cid in score:
                 score[cid] += 0.1
     return sorted(score.items(), key=lambda x: (-x[1], x[0]))[:limit]

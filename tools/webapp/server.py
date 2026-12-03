@@ -44,7 +44,7 @@ rate limited. See tools/tunnel.sh and docs/webapp.md, "Use outside this Mac".
 API (all GET, JSON unless noted)
     /api/status                         library, index and model state; `chat`: provider,
                                         ready, cli_logged_in (claude auth status, 60 s cache), note
-    /api/search?q=&mode=&gospel=&lang=&author=&year_from=&year_to=&genre=&where=&k=&lemma=0|1
+    /api/search?q=&mode=&gospel=&lang=&author=&xauthor=&xbook=&year_from=&year_to=&genre=&where=&k=&lemma=0|1
                                         mode auto|hybrid|semantic|rg|rerank; where = comma list
                                         of body,footnote,scripture,heading,back
     /api/read?book=&pdf=|printed=|line=&hl=
@@ -114,6 +114,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import biblica_mcp as M  # noqa: E402
 import libsearch as LS  # noqa: E402
 import oscompat as OSC  # noqa: E402  (P8.5a: Windows, macOS, Linux)
+import gospel_folders as GF  # noqa: E402  (P5.9: the one folder -> Gospel map)
 from oscompat import ro_uri  # noqa: E402
 
 sys.path.insert(0, str(HERE))
@@ -124,7 +125,7 @@ import admin as ADMIN  # noqa: E402  (P8.3l /admin: providers, keys, logs, histo
 import applog  # noqa: E402  (P8.3l structured logs)
 
 STATIC = HERE / "static"
-BOOK_DIRS = ("Commentari - Marco", "01.Matteo-Commentari")
+BOOK_DIRS = tuple(GF.FOLDERS)   # P5.9: tools/gospel_folders.py
 MODES = ("hybrid", "semantic", "rg", "rerank")
 WHERE_ALL = ("body", "footnote", "scripture", "heading", "back")
 KIND_OF_MARKER = {
@@ -775,6 +776,11 @@ class App:
                 "author": q.get("author") or None,
                 "year_from": int(q["year_from"]) if (q.get("year_from") or "").isdigit() else None,
                 "year_to": int(q["year_to"]) if (q.get("year_to") or "").isdigit() else None}
+        # P8.3q: leave out authors (family names) and books (book ids), comma-separated
+        for key, arg in (("xauthor", "not_author"), ("xbook", "not_book")):
+            vals = [v.strip() for v in (q.get(key) or "").split(",") if v.strip()]
+            if vals:
+                args[arg] = vals[:50]
         genre = q.get("genre") or None
         lemma = None if q.get("lemma") in (None, "") else q.get("lemma") not in ("0", "false", "off")
         # P8.3h "load more": the chunk ids already shown come back as `after`; the next page is the
@@ -829,7 +835,8 @@ class App:
         """tool_search has no genre parameter yet (P8.1b may add one): call the same
         search_index it calls, with semsearch's genre filter."""
         flt = {"gospel": args["gospel"], "lang": args["lang"], "author": args["author"],
-               "year": M.year_range(args["year_from"], args["year_to"]), "genre": genre}
+               "year": M.year_range(args["year_from"], args["year_to"]), "genre": genre,
+               "not_author": args.get("not_author"), "not_book": args.get("not_book")}
         t0 = time.perf_counter()
         allowed, note = None, None
         if ref:

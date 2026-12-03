@@ -262,22 +262,21 @@ def test_chat_panel_show_hide_persist(open_page):
     page = p.go()
     expect(page.locator("#chat-root")).to_be_visible()
     expect(page.locator("#shell")).to_have_class(re.compile(r"\bchat-on\b"))
+    sw = page.locator("nav.side a[data-pane=chat]")
+    expect(sw).to_have_attribute("aria-pressed", "true")
     page.click("#chat-hide")
     expect(page.locator("#shell")).not_to_have_class(re.compile(r"\bchat-on\b"))
-    expect(page.locator("#dock-fab")).to_be_visible()
+    expect(sw).to_have_attribute("aria-pressed", "false")
     page.reload()
     ready(page, p)
     expect(page.locator("#shell")).not_to_have_class(re.compile(r"\bchat-on\b"))
-    page.click("#dock-fab")
+    sw.click()                                           # P8.3r: the menu's switch brings it back
     expect(page.locator("#chat-root")).to_be_visible()
-    # the same panel on the verse page and full width on #/ask
+    # the same panel on the verse page
     page.fill("#chat-input", "draft kept")
     page.click("[data-nav=verse]")
     page.wait_for_selector("#vf")
     expect(page.locator("#chat-input")).to_have_value("draft kept")
-    page.click("#chat-full")
-    expect(page.locator("#shell")).to_have_class(re.compile(r"\bask-full\b"))
-    expect(page.locator("#chat-back")).to_be_visible()
 
 
 def test_chat_turn_and_citation_opens_pdf(open_page, server):
@@ -299,12 +298,16 @@ def test_chat_turn_and_citation_opens_pdf(open_page, server):
     page.reload()
     ready(page, p)
     expect(page.locator(".msg.asst .cite-chip")).to_have_count(1)
-    # on the verse page a chip opens the preview in the panel
+    # P8.3q: on the verse page a chip opens the page in the workspace Reader (#/read), the one
+    # reader of Search and Ask; the panel has no preview of its own and stays open
     page.click("[data-nav=verse]")
     page.wait_for_selector("#vf")
     page.click(".cite-chip")
-    page.wait_for_selector("#chat-preview #pv-img", state="attached", timeout=30000)
-    expect(page.locator("#chat-preview")).to_contain_text("Geddert")
+    page.wait_for_url(re.compile(rf"#/read\?book={BOOK}"))
+    page.wait_for_selector("#strip .pg[data-state=on] img", timeout=60000)
+    expect(page.locator("#rd .rd-title")).to_contain_text("Geddert")
+    expect(page.locator("#chat-root")).to_be_visible()
+    expect(page.locator("#chat-preview")).to_have_count(0)
 
 
 def test_chat_reconnect_after_dropped_stream(open_page, server):
@@ -387,6 +390,9 @@ def test_language_switch_relabels_open_workspace(open_page, server):
     y0 = page.evaluate("document.getElementById('res-sc').scrollTop")
     assert y0 > 500
     expect(page.locator("#qgo")).to_have_text("Search")
+    # hits on the open page are marked; how many depends on the index (P4.38: 3 after the fold-in)
+    on0 = page.locator("#results .hit.on").count()
+    assert on0 >= 1
     page.click("[data-uilang=vi]")
     expect(page.locator("#qgo")).to_have_text("Tìm kiếm")
     expect(page.locator("#fbtn .fl")).to_have_text("Bộ lọc")
@@ -399,7 +405,7 @@ def test_language_switch_relabels_open_workspace(open_page, server):
     assert page.url == url
     expect(page.locator("#jpdf")).to_have_value(pdf, timeout=30000)
     assert abs(page.evaluate("document.getElementById('res-sc').scrollTop") - y0) < 40
-    expect(page.locator("#results .hit.on")).to_have_count(1)
+    expect(page.locator("#results .hit.on")).to_have_count(on0)
     page.click("[data-uilang=en]")
     expect(page.locator("#qgo")).to_have_text("Search")
     expect(page.locator("[data-drw] .tl")).to_have_text("Page tools", timeout=30000)
@@ -486,14 +492,14 @@ def test_phone_375(open_page, server):
     p.shot("phone-book")
     page.click("#tabbar [data-bt=res]")
     expect(page.locator("#ws")).to_have_attribute("data-tab", "res")
-    page.click("#tabbar [data-bt=ask]")
-    page.wait_for_url(re.compile(r"#/ask"))
+    page.click("#tabbar [data-bt=ask]")                   # P8.3r: a pane of the same workspace
+    expect(page.locator("#ws")).to_have_attribute("data-tab", "ask")
     expect(page.locator("#chat-input")).to_be_visible()
     expect(page.locator("#tabbar")).to_be_visible()
     no_hscroll(page)
     p.shot("phone-chat")
-    page.click("#tabbar [data-bt=res]")
-    page.wait_for_url(re.compile(r"q=mc"))
+    page.click("#tabbar [data-bt=res]")                   # P8.3q: Ask's results pane: the last search
+    expect(page.locator("#ws")).to_have_attribute("data-tab", "res")
     expect(page.locator("#results .hit").first).to_be_visible()
     # filters as a bottom sheet
     page.click("#fbtn")
@@ -503,6 +509,82 @@ def test_phone_375(open_page, server):
     page.goto(p.base + "/#/verse?ref=" + quote("Mc 4,26-29"))
     page.wait_for_selector(".bt-grid", timeout=60000)
     no_hscroll(page)
+
+
+def test_reader_hides_and_ask_shares_it(open_page, server):
+    """P8.3q, P8.3r: three independent panes, each with a switch in the menu. The Reader hides
+    (the results take its place) and comes back; hiding Search and Book leaves Ask Biblica full
+    width; the last pane cannot be hidden; #/ask keeps the book in the same Reader."""
+    need_library(server)
+    p = open_page(DESKTOP)
+    page = p.go()
+    search(page, "mc 4,13")
+    page.locator("#results .hit .hit-s").first.click()
+    page.wait_for_selector("#strip .pg[data-state=on] img", timeout=60000)
+    sh = page.locator("#shell")
+    page.click(".rd-head .rd-hide")
+    expect(sh).to_have_class(re.compile(r"\brd-off\b"))
+    expect(page.locator("#rd")).to_be_hidden()
+    expect(page.locator("#ws-res")).to_be_visible()
+    expect(page.locator("nav.side a[data-pane=rd]")).to_have_attribute("aria-pressed", "false")
+    page.click("nav.side a[data-pane=rd]")
+    expect(sh).not_to_have_class(re.compile(r"\brd-off\b"))
+    page.evaluate("window.__strip = document.querySelector('#strip')")
+    # only Ask Biblica: it fills the page; its hide button goes (one pane always stays)
+    page.click("nav.side a[data-pane=res]")
+    page.click("nav.side a[data-pane=rd]")
+    expect(sh).to_have_class(re.compile(r"\bask-full\b"))
+    expect(page.locator("#view")).to_be_hidden()
+    expect(page.locator("#chat-hide")).to_be_hidden()
+    page.click("nav.side a[data-pane=chat]")
+    expect(sh).to_have_class(re.compile(r"\bask-full\b"))
+    expect(page.locator("#toast")).to_contain_text("At least one pane")
+    page.click("nav.side a[data-pane=rd]")
+    expect(page.locator("#rd")).to_be_visible()
+    assert page.evaluate("document.querySelector('#strip') === window.__strip"), "the Reader was rebuilt"
+    # #/ask keeps the book in the same Reader
+    page.click("nav.side a[data-pane=res]")
+    page.evaluate("location.hash = document.querySelector('[data-nav=ask]').getAttribute('href')")
+    page.wait_for_url(re.compile(r"#/ask\?book="))
+    expect(page.locator("#rd")).to_be_visible()
+    expect(page.locator("#chat-root")).to_be_visible()
+    assert page.evaluate("document.querySelector('#strip') === window.__strip"), "the Reader was rebuilt"
+    p.shot("ask-with-book")
+    page.go_back()
+    page.wait_for_url(re.compile(r"#/search\?.*q=mc.*book="))
+    expect(page.locator("#results .hit").first).to_be_visible()
+    no_hscroll(page)
+
+
+def test_leave_out_book_and_author(open_page, server):
+    """P8.3q: the ⊘ menu of a result leaves its book or an author out; one chip each, removed
+    on its own; the Filters popup lists them."""
+    need_library(server)
+    p = open_page(DESKTOP)
+    page = p.go()
+    search(page, "parable of the sower")
+    first = page.locator("#results .hit").first
+    book = first.get_attribute("data-book")
+    first.locator(".xmenu summary").click()
+    first.locator("[data-xbook]").click()
+    page.wait_for_url(re.compile(rf"xbook={book}"))
+    expect(page.locator(f'#results .hit[data-book="{book}"]')).to_have_count(0, timeout=30000)
+    expect(page.locator(".fchip-x")).to_have_count(1)
+    hit = page.locator("#results .hit").first
+    hit.locator(".xmenu summary").click()
+    au = hit.locator("[data-xauthor]").first.get_attribute("data-xauthor")
+    hit.locator("[data-xauthor]").first.click()
+    page.wait_for_url(re.compile(r"xauthor="))
+    expect(page.locator(".fchip-x")).to_have_count(2, timeout=30000)
+    expect(page.locator("#results .hit .hit-t", has_text=au + ",")).to_have_count(0)
+    expect(page.locator("#fbtn .badge")).to_have_text("2")
+    page.click("#fbtn")
+    expect(page.locator("#fpop input[name=xauthor]")).to_have_value(au)
+    expect(page.locator("#fpop input[name=xbook]")).to_be_checked()
+    page.click("#fcancel")
+    page.locator(f'.fchip-x [data-unv="{book}"]').click()
+    expect(page.locator(".fchip-x")).to_have_count(1)
+    assert "xbook" not in page.url and "xauthor" in page.url
 
 
 def test_desktop_1440_layout(open_page, server):
@@ -519,10 +601,10 @@ def test_desktop_1440_layout(open_page, server):
     mini = "side-mini" in (page.get_attribute("#shell", "class") or "")
     page.click("#side-tg")
     assert mini != ("side-mini" in (page.get_attribute("#shell", "class") or ""))
-    # hide the results with «, bring them back
-    page.click("#ws-res [data-tg=res]")
+    # hide the results with their hide button, bring them back with the menu's switch (Alt+1)
+    page.click("#ws-res [data-hide=res]")
     expect(page.locator("#shell")).to_have_class(re.compile(r"\bres-off\b"))
-    page.click("#rd [data-tg=res]")
+    page.keyboard.press("Alt+Digit1")
     expect(page.locator("#shell")).not_to_have_class(re.compile(r"\bres-off\b"))
     p.shot("desktop-1440")
 

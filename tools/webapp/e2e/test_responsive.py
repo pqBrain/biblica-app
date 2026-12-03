@@ -146,22 +146,20 @@ def test_one_navigation_on_phone(pw, browsers, server, dev):
         assert _visible_navs(page) == ["tabbar"], _visible_navs(page)
         expect(page.locator("#tabbar [data-bt=book]")).to_have_attribute("aria-current", "page")
         book_url = page.url
-        page.click("#tabbar [data-bt=ask]")
-        page.wait_for_url(re.compile(r"#/ask"))
+        page.click("#tabbar [data-bt=ask]")                # P8.3r: a pane of the same workspace
+        expect(page.locator("#ws")).to_have_attribute("data-tab", "ask")
         expect(page.locator("#chat-input")).to_be_visible()
         assert _visible_navs(page) == ["tabbar"], _visible_navs(page)
         expect(page.locator("#tabbar [data-bt=ask]")).to_have_attribute("aria-current", "page")
         expect(page.locator("nav.side .brand-name")).to_be_in_viewport()
-        for b in ("#chat-full", "#chat-hide"):
-            expect(page.locator(b)).to_be_hidden()
-        page.click("#tabbar [data-bt=book]")
-        page.wait_for_url(book_url)
+        expect(page.locator("#chat-hide")).to_be_hidden()
+        page.click("#tabbar [data-bt=book]")            # P8.3q: Ask keeps the book in its Reader
         expect(page.locator("#ws")).to_have_attribute("data-tab", "book")
+        assert "book=" in page.url, page.url
         page.click("#tabbar [data-bt=res]")
         expect(page.locator("#ws")).to_have_attribute("data-tab", "res")
         expect(page.locator("#results .hit").first).to_be_visible()
-        page.go_back()                                   # Book -> Ask -> Book: Back returns to Ask
-        page.wait_for_url(re.compile(r"#/ask"))
+        assert page.url == book_url, page.url            # the tabs keep the URL of the search and book
         assert not errors, errors
     finally:
         ctx.close()
@@ -178,7 +176,7 @@ def test_phone_menu(pw, browsers, server):
         page.click("#side-more")
         for sel in ("#side-pan [data-nav=verse]", "#side-pan [data-nav=settings]", "[data-uilang=vi]", "[data-uilang=en]", "#side-theme"):
             expect(page.locator(sel)).to_be_in_viewport(ratio=1)
-        for sel in ("#side-pan [data-nav=search]", "#side-pan [data-nav=ask]"):
+        for sel in ("#side-pan [data-pane=res]", "#side-pan [data-pane=rd]", "#side-pan [data-pane=chat]"):
             expect(page.locator(sel)).to_be_hidden()       # those are tabs of the bar
         assert_clean(audit(page), "iphone-se menu open")
         page.click("#side-pan [data-nav=settings]")

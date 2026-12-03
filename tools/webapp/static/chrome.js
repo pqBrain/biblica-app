@@ -8,7 +8,7 @@ import { route } from './router.js';
 import { STATE, saveScroll } from './state.js';
 import { WS, wsTabs } from './workspace.js';
 
-export const NAV = { search: 'Search', verse: 'Verse workspace', ask: 'Ask', settings: 'Settings' };
+export const NAV = { search: 'Search', read: 'Book', verse: 'Verse workspace', ask: 'Ask Biblica', settings: 'Settings' };
 export function applyChrome() {
   document.documentElement.lang = UILANG;
   $$('[data-nav]').forEach(a => {
@@ -16,6 +16,7 @@ export function applyChrome() {
     const s = $('.nl', a); if (s) s.textContent = tr(l); else a.textContent = tr(l);
     a.title = tr(l);
   });
+  const sec = $('#side-sec-panes'); if (sec) sec.textContent = tr('Panes');
   $$('[data-uilang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.uilang === UILANG)));
   const g = $('.side-lang'); if (g) g.setAttribute('aria-label', tr('Language'));
   const f = $('#rp-float'); if (f) f.textContent = tr('Report an error');

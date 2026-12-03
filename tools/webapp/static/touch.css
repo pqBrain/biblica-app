@@ -64,8 +64,8 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   .side .side-pan a[data-nav], .shell.side-mini .side .side-pan a[data-nav] { display: flex; justify-content: flex-start; gap: 12px; min-height: 44px; padding: 0 12px; order: 0 }
   .side .side-pan .nl, .shell.side-mini .side .side-pan .nl { display: inline; font-size: 15px }
   /* Search and Ask are tabs of the bar */
-  .side .side-pan a[data-nav="search"], .side .side-pan a[data-nav="ask"], .shell.side-mini .side .side-pan a[data-nav="search"],
-  .shell.side-mini .side .side-pan a[data-nav="ask"], .side-pan .grow, .side-pan .side-status { display: none }
+  .side .side-pan a[data-pane], .shell.side-mini .side .side-pan a[data-pane], .side-pan .side-sec, .side-pan .side-div,
+  .side-pan .grow, .side-pan .side-status { display: none }
   .side-pan .side-lang, .shell.side-mini .side-pan .side-lang { display: flex; flex-direction: row; align-self: stretch; margin: 4px 0 0; order: 0 }
   .side-pan .side-lang button, .shell.side-mini .side-pan .side-lang button { flex: 1 1 0; min-height: 40px; font-size: 15px; padding: 0 }
   .shell.side-mini .side-pan .side-lang button + button { border-top: 0; border-left: 1px solid var(--line) }
@@ -97,7 +97,7 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   #toast { bottom: calc(12px + var(--tab-h)) }
 
   /* Ask on the phone: no expand or close buttons, suggestions as cards of one width */
-  #chat-full, #chat-hide, #chat-back { display: none !important }
+  #chat-full, #chat-hide, #chat-back, #chat-book { display: none !important }
   .chat-ex { align-items: stretch }
   .chat-ex .btn { width: 100%; text-align: left; justify-content: flex-start }
   .chat-hello { text-align: left }
@@ -105,7 +105,6 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   #chat-root #chat-new .cl { display: none }
   #chat-root #chat-new { width: 40px; padding: 0; justify-content: center }
   .chat-head { flex-wrap: nowrap }
-  #chat-root .chat-preview:has(> .empty:only-child), #chat-root:has(.chat-preview > .empty:only-child) #chat-toggle { display: none }
   /* the book toolbar fits: the printed page box only (the pdf box from 400 px), no quality badge below 400 px */
   .rbar2 { gap: 4px }
 

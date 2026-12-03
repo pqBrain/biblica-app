@@ -32,7 +32,7 @@ export const VI = {
   'Search mode': 'Cách tìm', 'How to search': 'Cách tìm', 'Try:': 'Thử:', 'Filters': 'Bộ lọc', 'on': 'đang bật',
   'Search in': 'Tìm trong', 'Commentary text': 'Bản văn chú giải', 'Footnotes': 'Cước chú', 'Quoted scripture': 'Kinh Thánh được trích',
   'Pericope headings': 'Tiêu đề đoạn văn', 'Bibliography and index': 'Thư mục và chỉ mục',
-  'Gospel': 'Tin Mừng', 'Any': 'Tất cả', 'Mark': 'Marcô', 'Matthew': 'Matthêu', 'Genre': 'Thể loại', 'Author': 'Tác giả',
+  'Gospel': 'Tin Mừng', 'Any': 'Tất cả', 'Mark': 'Marcô', 'Matthew': 'Matthêu', 'Luke': 'Luca', 'John': 'Gioan', 'Genre': 'Thể loại', 'Author': 'Tác giả',
   'family name, e.g. Marcus': 'họ tác giả, ví dụ Marcus', 'Year': 'Năm', 'from': 'từ', 'to': 'đến', 'Year from': 'Từ năm', 'Year to': 'Đến năm',
   'Results': 'Kết quả', 'Clear filters': 'Xoá bộ lọc', 'Group': 'Nhóm', 'List': 'Danh sách', 'By book': 'Theo sách', 'By verse': 'Theo câu',
   'Sort': 'Sắp xếp', 'Relevance': 'Liên quan nhất', 'Oldest': 'Cũ nhất', 'Newest': 'Mới nhất',
@@ -184,6 +184,17 @@ export const VI = {
   'Citation, report an error, book details': 'Trích dẫn, báo lỗi, thông tin sách', 'Open the whole PDF': 'Mở cả file PDF',
   'Load more passages': 'Xem thêm kết quả', 'End of the results ({n} passages).': 'Hết kết quả ({n} đoạn).',
   'Refine the query or the filters to see others.': 'Hãy thu hẹp câu tìm hoặc bộ lọc để xem các đoạn khác.',
+  // P8.3q: three independent panes (results, Reader, Ask); authors and books left out of a search
+  'Hide the book (the other panes take the space)': 'Ẩn sách (các khung khác chiếm chỗ)', 'Hide the book': 'Ẩn sách', 'Show the book': 'Hiện sách',
+  'Search mode, where to search, Gospel, language, genre, author, year, authors and books left out': 'Cách tìm, tìm ở đâu, Tin Mừng, ngôn ngữ, thể loại, tác giả, năm, tác giả và sách bị loại trừ',
+  'Not by': 'Trừ tác giả', 'Not in': 'Trừ sách', 'Leave out authors': 'Loại trừ tác giả', 'Leave out books': 'Loại trừ sách',
+  'family names, comma-separated, e.g. Marcus, Gundry': 'họ tác giả, cách nhau bằng dấu phẩy, vd. Marcus, Gundry',
+  'No book left out. Use ⊘ on a result to leave its book or author out.': 'Chưa loại trừ sách nào. Bấm ⊘ trên một kết quả để loại trừ sách hoặc tác giả của nó.',
+  // P8.3r: the menu's pane switches
+  'Show or hide the {p} pane (Alt+{n})': 'Hiện hoặc ẩn khung {p} (Alt+{n})',
+  'At least one pane stays open': 'Phải giữ ít nhất một khung', 'Narrow screen: {p} hidden to make room': 'Màn hình hẹp: đã ẩn {p} để có chỗ',
+  'Hide the Search pane': 'Ẩn khung Tìm kiếm', 'Hide the Book pane': 'Ẩn khung Sách',
+  'Leave out…': 'Loại trừ…', 'Leave out this book': 'Loại trừ sách này', 'Leave out every book by {a}': 'Loại trừ mọi sách của {a}', 'Left out: {x}': 'Đã loại trừ: {x}',
 };
 
 /* ---------- interface language (P8.3f) ----------

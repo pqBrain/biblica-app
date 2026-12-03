@@ -482,7 +482,7 @@ def test_fts_build_lookup_filters_and_refs(tmp_path):
     assert [S.chunk_hits(con, c)[0] for c, _ in S.run_search(con, None, "Gesu pescatori", 5, flt, "bm25")] == ["bb"]
     # the language filter narrows the files
     assert S.run_search(con, None, "pescatori", 5, S.Filters(lang="en"), "bm25") == []
-    # a Bible reference still goes through rg: both languages
+    # a Bible reference without a verse index goes through rg: both languages
     got = S.run_search(con, None, "Mark 1:16", 5, flt, "bm25")
     assert {S.chunk_hits(con, c)[0] for c, _ in got} == {"ba", "bb"}
     # hybrid with fts5: the right book first, and fts5 is the default (P6.3c)
@@ -725,3 +725,53 @@ def test_eval_mode_head_options():
     base, o = S.eval_mode("hybrid:hw2:wlex0.5")
     assert base == "hybrid" and o["globals"]["HEAD_WEIGHT"] == 2.0
     assert o["globals"]["ROUTER"]["words"]["weak"] == 0.5 and S.ROUTER["words"]["weak"] == 0.0
+
+
+def test_reference_side_from_the_verse_index(tmp_path, monkeypatch, side_files_closed):
+    """P8.5x: REF_LEX "index" finds the chunks citing a reference from the verse index and their
+    words from FTS5, as rg did; without a verse index it falls back to rg."""
+    import verse_index as VI
+    con, emb, a, b = fts_index(tmp_path)
+    db = tmp_path / "i.sqlite"
+    S.build_fts(db, log=lambda *_: None)
+    flt = S.Filters()
+    monkeypatch.setattr(S, "REF_LEX", "index")
+    # no verse index yet: rg for the reference, same answer as before
+    rg = S.run_search(con, None, "Mark 1:16", 5, flt, "bm25")
+    assert {S.chunk_hits(con, c)[0] for c, _ in rg} == {"ba", "bb"}
+    S.close_side_files()
+    assert VI.main(["build", "--src", str(db), "--workers", "1"]) == 0
+    tm: dict = {}
+    got = S.run_search(con, None, "Mark 1:16", 5, flt, "bm25", timing=tm)
+    assert {S.chunk_hits(con, c)[0] for c, _ in got} == {"ba", "bb"}
+    assert "refidx" in tm and "rg" not in tm
+    # the words rank the chunk that holds them first; the filters still apply
+    got = S.run_search(con, None, "pescatori Mark 1:16", 5, flt, "bm25")
+    assert S.chunk_hits(con, got[0][0])[0] == "bb"
+    got = S.run_search(con, None, "Mark 1:16", 5, S.Filters(lang="en"), "bm25")
+    assert {S.chunk_hits(con, c)[0] for c, _ in got} == {"ba"}
+    # the default also takes implicit references; rg stays available
+    monkeypatch.setattr(S, "REF_LEX", "index+implicit")
+    got = S.run_search(con, None, "Mark 1:16", 5, flt, "bm25")
+    assert {S.chunk_hits(con, c)[0] for c, _ in got} == {"ba", "bb"}
+    monkeypatch.setattr(S, "REF_LEX", "rg")
+    tm = {}
+    S.run_search(con, None, "Mark 1:16", 5, flt, "bm25", timing=tm)
+    assert "rg" in tm and "refidx" not in tm
+    con.close()
+
+
+def test_query_terms_carry_the_span_of_a_reference_without_its_book():
+    """P8.5x: "Mark ... at 16:8" parses 16:8 with the book from the context; the term carries
+    that span (the label "16:8" alone has no book, and the verse legs used to drop it)."""
+    import verse_index as VI
+    t = [x for x in S.query_terms("Did Mark intend his Gospel to end at 16:8?") if x.kind == "ref"]
+    assert t and VI.query_span(t[-1].label) is None
+    assert t[-1].span == (VI.key("Mark", 16, 8), VI.key("Mark", 16, 8))
+
+
+def test_eval_mode_reference_side_options():
+    assert S.REF_LEX == "index+implicit"                         # the default since P8.5x
+    assert S.eval_mode("hybrid:refidx")[1]["globals"] == {"REF_LEX": "index"}
+    assert S.eval_mode("rerank:refimpl")[1]["globals"] == {"REF_LEX": "index+implicit"}
+    assert S.eval_mode("hybrid:refrg")[1]["globals"] == {"REF_LEX": "rg"}

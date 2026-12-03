@@ -45,9 +45,6 @@ main#view { flex: 1 1 auto; min-width: 0 }
 .chat-dock #chat-new .cl { display: none }
 .btn.icon2 { width: 28px; padding: 0; justify-content: center }
 .btn.icon2 svg { width: 16px; height: 16px }
-.chat-preview { display: none }
-#chat-root.with-preview .chat-preview { display: flex }
-.chat-dock .chat-preview { flex: 0 0 auto; max-height: 56%; overflow: auto; border-bottom: 1px solid var(--line); padding: 10px 12px; background: var(--bg) }
 .chat-dock .chat-list { padding: 12px; gap: 12px }
 .chat-dock .chat-hello { margin: 10px auto; font-size: 14px }
 .chat-dock .msg.asst .md { font-size: 15px }
@@ -55,17 +52,14 @@ main#view { flex: 1 1 auto; min-width: 0 }
 .chat-dock .chat-form { padding: 10px 12px 6px }
 .chat-dock .chat-form .btn { padding: 0 12px }
 .chat-dock .chat-foot { padding: 0 12px 8px; font-size: 11px; line-height: 1.4 }
-/* #/ask: the same panel, full width, with the page preview beside the answers */
+/* #/ask with no book and no results: the panel fills the page (P8.3q: a citation opens the Reader
+   beside it, the same Reader as Search) */
 .shell.ask-full #view { display: none }
 .shell.ask-full .dock { display: flex; flex: 1 1 auto; width: auto; border-left: 0; background: var(--bg); padding: 16px 20px }
 .shell.ask-full .dock-gutter { display: none }
 .shell.ask-full .chat-main { border: 1px solid var(--line); border-radius: 12px }
-.shell.ask-full #chat-root.with-preview .chat-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 44%); grid-template-rows: auto minmax(0, 1fr) auto auto }
-.shell.ask-full #chat-root.with-preview .chat-head { grid-column: 1 / -1 }
-.shell.ask-full #chat-root.with-preview .chat-preview { grid-column: 2; grid-row: 2 / 5; border-left: 1px solid var(--line2); padding: 12px; overflow-y: auto; flex-direction: column; gap: 8px; min-height: 0 }
-.shell.ask-full #chat-root.with-preview .chat-list { grid-column: 1; grid-row: 2 }
 .shell.ask-full .chat-head h2 { font-size: 22px }
-.chat-preview { flex-direction: column; gap: 8px }
+.shell.ask-full .chat-list, .shell.ask-full .chat-form, .shell.ask-full .chat-save { width: 100%; max-width: 980px; margin-left: auto; margin-right: auto }
 .dock-fab { position: fixed; right: 18px; bottom: 18px; z-index: 35; height: 44px; padding: 0 18px 0 14px; border: 0; border-radius: 22px; background: var(--acc); color: #fff;
   font-weight: 600; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 6px 20px rgba(29,51,102,.3) }
 .dock-fab:hover { background: var(--acc-ink) }
@@ -83,6 +77,11 @@ main#view { flex: 1 1 auto; min-width: 0 }
 .gutter:hover, .shell.dragging .gutter { background: var(--acc-bg) }
 .shell.res-off .wsp { grid-template-columns: minmax(0, 1fr) }
 .shell.res-off .ws-res, .shell.res-off .gutter { display: none }
+/* P8.3q: the Reader hidden: the results take its place (the book stays open) */
+.shell.rd-off .wsp { grid-template-columns: minmax(0, 1fr) }
+.shell.rd-off .ws-rd, .shell.rd-off .gutter { display: none }
+.shell.rd-off .res-sc > * { max-width: 920px; margin-left: auto; margin-right: auto }
+
 .ws-rd { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #EEF0F2 }
 
 /* results pane */
@@ -180,6 +179,10 @@ main#view { padding: 24px 28px 60px }
   .dock-gutter { display: none }
   .shell.ask-full .dock { position: static; width: auto; height: var(--app-h); box-shadow: none; z-index: auto }
 }
+/* the workspace from 900 to 1199 px: Ask Biblica is a pane beside the others, not a drawer (P8.3r) */
+@media (min-width: 900px) and (max-width: 1199px) {
+  .shell.chat-pane .dock { position: sticky; top: 0; height: var(--app-h); width: var(--chat-w); flex: 0 0 var(--chat-w); box-shadow: none; z-index: 25 }
+}
 /* ---------- below 900 px: workspace panes are tabs ---------- */
 @media (max-width: 899px) {
   main#view { padding: 16px }
@@ -192,7 +195,7 @@ main#view { padding: 24px 28px 60px }
   .gutter, .shell.res-off .gutter { display: none }
   .wsp[data-tab="res"] .ws-rd, .wsp[data-tab="book"] .ws-res { display: none }
   .shell.res-off .wsp[data-tab="res"] .ws-res { display: flex }
-  .rd-head [data-tg="res"], .rd-head .rd-chat { display: none }
+  .pane-hide { display: none !important }
   .res-head [data-tg="res"] { display: none }
   .fpop { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 82vh; z-index: 50 }
   .fpop-b.filters { grid-template-columns: 1fr 1fr }
@@ -218,8 +221,6 @@ main#view { padding: 24px 28px 60px }
   .dock { width: 100vw; top: 0 }
   .shell.ask-full .dock { height: calc(var(--app-h) - var(--top-h)); padding: 0 }
   .shell.ask-full .chat-main { border: 0; border-radius: 0 }
-  .shell.ask-full #chat-root.with-preview .chat-main { display: flex }
-  .shell.ask-full #chat-root.with-preview .chat-preview { max-height: 50%; border-left: 0; border-bottom: 1px solid var(--line) }
   .res-sc { padding: 10px 10px 40px }
   .qbar2 .fbtn .fl { display: none }
   .ws-res .hit-t { font-size: 15px }
@@ -253,3 +254,40 @@ main#view { padding: 24px 28px 60px }
 @media (max-width: 767px) { .btn.tools .tl { display: none } }
 .ws-rd > .rd-head, .ws-rd > .rbar2 { flex: 0 0 auto }
 @media (max-width: 767px) { #b-spread, .rbar2 .pgbox .tab { display: none } }
+
+/* P8.3q: authors and books left out of a search; the Book button of the results when the Reader is hidden */
+.fpop-b .fx-wide { grid-column: 1 / -1 }
+.fpop-b .fx-wide .ck { display: flex; gap: 6px; align-items: flex-start }
+.fchip-x { background: #FBEDEB; border-color: #F0D2CD; color: #8A2F22 }
+.fchip-x button { color: #8A2F22 }
+.xmenu { position: relative }
+.xmenu > summary { list-style: none; height: 26px; padding: 0 8px; font-size: 13px; color: var(--mute); display: inline-flex; align-items: center }
+.xmenu > summary::-webkit-details-marker { display: none }
+.xmenu[open] > summary { border-color: var(--acc); color: var(--ink) }
+.xm-pop { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 20; min-width: 220px; display: flex; flex-direction: column; padding: 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(27,30,36,.18) }
+.xm-pop button { border: 0; background: transparent; text-align: left; padding: 8px 10px; border-radius: 6px; font-size: 13px; color: var(--ink); white-space: normal }
+.xm-pop button:hover, .xm-pop button:focus-visible { background: var(--acc-bg2) }
+/* the chat header in a narrow pane: the model name gives its room to the buttons */
+#chat-root { container-type: inline-size }
+@container (max-width: 420px) { #chat-model { display: none } .chat-dock #chat-back { padding: 0 8px; white-space: nowrap } }
+
+/* P8.3r: the menu's three pane switches (Search, Book, Ask Biblica), then the pages */
+.side-sec { padding: 4px 12px 6px; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--mute) }
+.side-div { height: 1px; margin: 10px 8px; background: var(--line) }
+.shell.side-mini .side-sec { display: none }
+.shell.side-mini .side-div { margin: 8px 4px }
+.side a[data-pane] { position: relative }
+.side a[data-pane] .pst { flex: 0 0 28px; width: 28px; height: 16px; margin-left: auto; border-radius: 8px; background: #D5D9E0; position: relative; transition: background .15s }
+.side a[data-pane] .pst::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s }
+.side a[data-pane].on .pst { background: var(--acc) }
+.side a[data-pane].on .pst::after { transform: translateX(12px) }
+.shell.side-mini .side a[data-pane] .pst { position: absolute; top: 5px; right: 7px; flex: none; width: 8px; height: 8px; margin: 0; border-radius: 50%; background: transparent; border: 1.5px solid #B4BAC5 }
+.shell.side-mini .side a[data-pane] .pst::after { display: none }
+.shell.side-mini .side a[data-pane].on .pst { background: var(--acc); border-color: var(--acc) }
+.side a[data-pane]:not(.on) { color: var(--ink2) }
+:root[data-theme="dark"] .side a[data-pane] .pst { background: #3A3F48 }
+/* every pane's hide button: the same mark at the right of its header */
+.pane-hide { color: var(--mute) }
+.pane-hide:hover { color: var(--ink) }
+.pane-hide svg { width: 16px; height: 16px }

@@ -1061,6 +1061,16 @@ def search_files(query: str, flt_args: dict, k: int) -> list[dict]:
     yr = flt_args.get("year")
     files = LS.select(flt_args.get("gospel"), flt_args.get("lang"), flt_args.get("author"), yr,
                       lib=lib_dir())
+    not_au = [LS.fold(a) for a in S.Filters._list(flt_args.get("not_author"))]
+    not_bk = set(S.Filters._list(flt_args.get("not_book")))
+    if not_au or not_bk:                                  # P8.3q: books left out
+        def kept(f):
+            m = LS.front(f)
+            if not_bk and (m.get("book_id") in not_bk):
+                return False
+            aus = [LS.fold(a) for a in (m.get("author") or []) + (m.get("editor") or [])]
+            return not any(re.search(r"\b" + re.escape(x), a) for x in not_au for a in aus)
+        files = [f for f in files if kept(f)]
     combined = "|".join(f"(?:{p.removeprefix('(?i)')})" for _, p in pats)
     if any(p.startswith("(?i)") for _, p in pats):
         combined = "(?i)" + combined
@@ -1315,13 +1325,16 @@ def tool_search(query: str | None = None, mode: str = "hybrid", gospel: str | No
                 lang: str | None = None, author: str | None = None, year_from: int | None = None,
                 year_to: int | None = None, k: int = 10, ref: str | None = None, *,
                 queries: list[str] | None = None, exclude_ids: list | None = None,
-                compact: bool = False, lemma: bool | None = None) -> dict:
+                compact: bool = False, lemma: bool | None = None,
+                not_author: list[str] | str | None = None,
+                not_book: list[str] | str | None = None) -> dict:
     """Search the library. `query` (one wording, back-compat) and `queries` (1-3 wordings,
     fused by RRF) are merged; `exclude_ids` drops chunk ids already seen; `ref` keeps passages
     that cite or comment a verse range; `compact` returns the short hit form of P8.1b (id,
     author, short title, year, pages, 300-character snippet, refs, cite). `lemma` (P7.3,
     default on): a Greek or Hebrew word also finds the other forms of its lemma; hits that
-    matched that way carry `lemma_match` and the result a `lemma` map; False turns it off."""
+    matched that way carry `lemma_match` and the result a `lemma` map; False turns it off.
+    `not_author` (family names) and `not_book` (book ids) leave books out (P8.3q)."""
     t0 = time.perf_counter()
     mode = (mode or "hybrid").lower()
     if mode not in MODES:
@@ -1336,6 +1349,10 @@ def tool_search(query: str | None = None, mode: str = "hybrid", gospel: str | No
     exclude = norm_ids(exclude_ids)
     flt = {"gospel": gospel or None, "lang": lang or None, "author": author or None,
            "year": year_range(year_from, year_to)}
+    if not_author:
+        flt["not_author"] = not_author
+    if not_book:
+        flt["not_book"] = not_book
     notes = []
     if len(raw) > len(qs) and len({q.strip().lower() for q in raw}) > MAX_QUERIES:
         notes.append(f"only the first {MAX_QUERIES} wordings were searched")
@@ -2142,7 +2159,7 @@ def build_server(host: str = "127.0.0.1", port: int = 8765):
         mode: "hybrid" (default; words and meaning), "rerank" (hybrid re-ordered by a
         cross-encoder, ~2 s slower), "rg" (exact words, Greek such as "λογος", references),
         "semantic" (meaning only).
-        Filters: gospel ("Mark", "Matthew"), lang ("en", "it", "fr", "de", "es"), author
+        Filters: gospel ("Mark", "Matthew", "Luke", "John"), lang ("en", "it", "fr", "de", "es"), author
         (family name), year_from / year_to. exclude_ids: hit ids already seen. k: max 50.
         Each hit: id (chunk id, for read and exclude_ids), book_id, author, short title, year,
         printed_page, pdf_page, a 300-character snippet, refs (verses the passage cites),
@@ -2287,6 +2304,22 @@ def check() -> dict:
             "rg": bool(LS.rg_path())}
 
 
+def serve_stdio(srv, on_bound) -> None:
+    """FastMCP.run("stdio") with a hook after the transport has bound the real stdout. The preload
+    thread redirects sys.stdout (process-wide) to stderr while the models load; started before the
+    bind, it made the transport answer on stderr and every client timed out."""
+    import anyio
+    from mcp.server.stdio import stdio_server
+
+    async def run() -> None:
+        async with stdio_server() as (read, write):
+            on_bound()
+            s = srv._mcp_server
+            await s.run(read, write, s.create_initialization_options())
+
+    anyio.run(run)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Biblica MCP server (stdio by default)")
     ap.add_argument("--check", action="store_true", help="print status and exit")
@@ -2307,11 +2340,13 @@ def main(argv: list[str] | None = None) -> int:
     srv = build_server(a.host, a.port)
     if a.http:
         import uvicorn  # noqa: F401
-    if os.environ.get("BIBLICA_PRELOAD") == "1":     # opt-in: load the models in the background
-        threading.Thread(target=preload, daemon=True).start()
+    def start_preload() -> None:
+        if os.environ.get("BIBLICA_PRELOAD") == "1":  # opt-in: load the models in the background
+            threading.Thread(target=preload, daemon=True).start()
     if not a.http:
-        srv.run("stdio")
+        serve_stdio(srv, start_preload)
         return 0
+    start_preload()
     token = os.environ.get(TOKEN_ENV) or None
     import uvicorn
     print(f"biblica_mcp: streamable HTTP on http://{a.host}:{a.port}/mcp "

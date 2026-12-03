@@ -282,6 +282,38 @@ def text_hash(s: str) -> str:
     return hashlib.sha256(s.encode("utf-8")).hexdigest()[:20]
 
 
+VEC_CACHE = ROOT / "build" / "index" / "vec-cache.sqlite"
+
+
+def vec_cache_path() -> Path | None:
+    """P5.8: vectors embedded elsewhere (a Colab GPU, `tools/offload/colab_embed.py`), keyed by
+    the full sha256 of the embed text and the model tag. BIBLICA_VEC_CACHE names another file,
+    or `off`. None when there is no cache file."""
+    v = os.environ.get("BIBLICA_VEC_CACHE", "")
+    if v.lower() == "off":
+        return None
+    p = Path(v).expanduser() if v else VEC_CACHE
+    return p if p.exists() else None
+
+
+def cached_vectors(texts: list[str], tag: str, path: Path | None = None) -> dict[int, bytes]:
+    """{position in `texts`: float32 vector bytes} for the texts the cache holds under `tag`."""
+    path = path or vec_cache_path()
+    if path is None or not texts:
+        return {}
+    out = {}
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        for i, t in enumerate(texts):
+            row = con.execute("select vec from vecs where key = ? and model = ?",
+                              (hashlib.sha256(t.encode("utf-8")).hexdigest(), tag)).fetchone()
+            if row and len(row[0]) == DIM * 4:
+                out[i] = row[0]
+    finally:
+        con.close()
+    return out
+
+
 def file_key(path: Path, meta: dict) -> str:
     h = meta.get("input_hash")
     if h:
@@ -563,6 +595,12 @@ def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_lo
             if row:
                 reuse[i] = row[0]
         todo = [i for i in new_idx if i not in reuse]
+        # P5.8: vectors embedded on a remote GPU (vec-cache.sqlite) for the same text and model
+        got = cached_vectors([texts[i] for i in todo], emb.tag)
+        cached = {todo[k]: v for k, v in got.items()}
+        reuse |= cached
+        todo = [i for i in todo if i not in cached]
+        st["cached"] = st.get("cached", 0) + len(cached)
         t1 = time.perf_counter()
         vecs = emb.encode([texts[i] for i in todo], batch=batch) if todo else np.zeros((0, DIM))
         st["embed_s"] += time.perf_counter() - t1
@@ -631,6 +669,17 @@ class Filters:
     year: str | None = None
     genre: str | None = None        # P6.0e: read from each file's front matter (not in the index)
     lib_root: Path | None = None
+    # P8.3q: leave out books by author family name or by book_id (lists, or comma-separated text)
+    not_author: list[str] | str | None = None
+    not_book: list[str] | str | None = None
+
+    @staticmethod
+    def _list(v) -> list[str]:
+        if not v:
+            return []
+        if isinstance(v, str):
+            v = re.split(r"[;,|]", v)
+        return [x.strip() for x in v if x and x.strip()]
 
     def where(self) -> tuple[str, list]:
         """SQL condition on `chunks` (author and year matched in Python, see `paths`)."""
@@ -644,14 +693,22 @@ class Filters:
         return (" and ".join(cond) or "1"), args
 
     def paths(self, con) -> list[str] | None:
-        if not (self.gospel or self.lang or self.author or self.year or self.genre):
+        not_au = [LS.fold(a) for a in self._list(self.not_author)]
+        not_bk = set(self._list(self.not_book))
+        if not (self.gospel or self.lang or self.author or self.year or self.genre
+                or not_au or not_bk):
             return None
         cond, args = self.where()
         out = []
-        for p, au, yr in con.execute(f"select path, author, year from files where {cond}", args):
-            fam = LS.fold(self.author.split(",")[0].strip()) if self.author else ""
-            if self.author and not any(re.search(r"\b" + re.escape(fam), LS.fold(a))
-                                       for a in json.loads(au or "[]")):     # family name
+        fam = LS.fold(self.author.split(",")[0].strip()) if self.author else ""
+        for p, bid, au, yr in con.execute(f"select path, book_id, author, year from files where {cond}",
+                                          args):
+            if not_bk and (bid in not_bk or p in not_bk):
+                continue
+            aus = [LS.fold(a) for a in json.loads(au or "[]")]
+            if self.author and not any(re.search(r"\b" + re.escape(fam), a) for a in aus):  # family name
+                continue
+            if not_au and any(re.search(r"\b" + re.escape(x), a) for x in not_au for a in aus):
                 continue
             if not LS.year_ok(yr, self.year):
                 continue
@@ -933,6 +990,7 @@ class Term:
     label: str
     rx: str                 # rg pattern
     kind: str               # ref | phrase | greek | name | word
+    span: tuple | None = None   # ref: (first, last) verse key, from the parsed reference (P8.5x)
 
 
 def query_lang(query: str) -> str | None:
@@ -954,7 +1012,8 @@ def query_terms(query: str) -> list[Term]:
     for r in find_refs(query):
         if r.book and r.chapter:
             try:
-                out.append(Term(r.text, LS.ref_regex(r.book, r.chapter, r.verse), "ref"))
+                import verse_index as VI
+                out.append(Term(r.text, LS.ref_regex(r.book, r.chapter, r.verse), "ref", VI.ref_span(r)))
                 used = used.replace(r.text, " ")
             except Exception:
                 pass
@@ -1053,11 +1112,12 @@ def forget_index(db: str, keep: tuple | None = None) -> None:
         _VECQ.pop(db, None)
 
 
-def est_df(con, t: "Term | str") -> float:
+def est_df(con, t: "Term | str", sample: dict | None = None) -> float:
     """Estimated number of chunks holding a term (from the sample). Plain words are matched
-    on the lowercased sample (fast); other patterns text by text."""
+    on the lowercased sample (fast); other patterns text by text. `sample`: chunk_sample(con),
+    when the caller has it (each chunk_sample call counts the chunks, about 4 ms)."""
     import bisect
-    s = chunk_sample(con)
+    s = sample or chunk_sample(con)
     rx = t if isinstance(t, str) else t.rx
     if rx not in s["df"]:
         ends, hit, pos = s["ends"], 0, 0
@@ -1366,7 +1426,7 @@ def verse_legs(con, plan: list[Term], flt: Filters, n: int, want: dict) -> list[
     if vc is None:
         return []
     import verse_index as VI
-    spans = [sp for sp in (VI.query_span(t.label) for t in refs) if sp]
+    spans = [sp for sp in (t.span or VI.query_span(t.label) for t in refs) if sp]
     if not spans:
         return []
     ok = flt.paths(con)
@@ -1760,9 +1820,10 @@ def lexical_fts(con, plan: list[Term], flt: Filters, n: int, timing: dict | None
                 fc=None, paths: list[str] | None | bool = False,
                 lemma: bool | None = None) -> list[tuple[int, float]]:
     """The fts5 lexical leg: bm25 over the words, phrases, names and Greek terms. A query
-    with a Bible reference also runs today's rg side on the whole plan (references, words,
-    common-word rescoring) and RRF-fuses it with the bm25 list, equal weights, as measured in
-    P6.0k: rg on the reference terms alone lost 0.025 nDCG@10 on qrels.v2 (P6.3).
+    with a Bible reference also scores the chunks citing it by the terms they hold (the verse
+    index and FTS5 since P8.5x, `ref_index_lex`; rg on the whole plan with REF_LEX "rg" or
+    without a verse index) and RRF-fuses that list with the bm25 list, equal weights, as
+    measured in P6.0k: rg on the reference terms alone lost 0.025 nDCG@10 on qrels.v2 (P6.3).
     Greek and Hebrew terms are expanded to their lemma's forms (P7.3) unless `lemma` is False."""
     if paths is False:
         paths = flt.paths(con)
@@ -1787,6 +1848,18 @@ def lexical_fts(con, plan: list[Term], flt: Filters, n: int, timing: dict | None
             fc.close()
     t0 = _add(timing, "bm25", t0)
     rg = []
+    if any(t.kind == "ref" for t in plan) and REF_LEX != "rg":
+        try:
+            rg = ref_index_lex(con, plan, flt, n, implicit=REF_LEX == "index+implicit")
+        except RefIndexMissing as e:                     # no verse index: rg as before
+            if str(e) not in _REF_WARNED:
+                _REF_WARNED.add(str(e))
+                print(f"semsearch: {e}; rg for the reference", file=sys.stderr)
+            rg = None
+        if rg is not None:
+            _add(timing, "refidx", t0)
+            return rrf([rg, bm], 2 * n) if rg and bm else (rg or bm)
+        rg = []
     if any(t.kind == "ref" for t in plan):
         files = lexical_files(con, plan, flt)
         if files:
@@ -1797,6 +1870,91 @@ def lexical_fts(con, plan: list[Term], flt: Filters, n: int, timing: dict | None
     if rg and bm:
         return rrf([rg, bm], 2 * n)
     return rg or bm
+
+
+# P8.5x: the reference side without rg. rg ran the whole plan over the library files for a
+# question with a Bible reference and scored each chunk by the idf of the terms it holds
+# (`lexical_score`); its value is the conjunction "cites the verse AND holds the words". Here
+# the chunks citing the verse come from the verse index (`<index>.refs.sqlite`, explicit
+# references; "index+implicit", the default, also takes the bare "v. 45" ones) and the terms they
+# hold from FTS5, scored the same way. On qrels.v7 (140 questions) against rg: hybrid nDCG@10
+# +0.007 [-0.001, +0.015], rerank +0.001 [-0.006, +0.007], hybrid p50 0.47 to 0.16 s (decision
+# 0091). REF_LEX "rg" (BIBLICA_REF_LEX=rg) keeps rg; a missing or stale verse index falls back
+# to rg with one stderr line per process.
+REF_LEX = os.environ.get("BIBLICA_REF_LEX", "index+implicit")
+_REF_WARNED: set[str] = set()
+REF_MAX = 20000                    # chunks citing one span at most (Mk 16:8 has about 3,000)
+
+
+class RefIndexMissing(Exception):
+    pass
+
+
+def ref_index_lex(con, plan: list[Term], flt: Filters, n: int,
+                  implicit: bool = False) -> list[tuple[int, float]]:
+    """`lexical_score` for a reference question from the verse index and FTS5 (see REF_LEX)."""
+    vc = verse_con(_db_file(con))
+    if vc is None:
+        raise RefIndexMissing("no fresh verse index")
+    import verse_index as VI
+    refs = [t for t in plan if t.kind == "ref"]
+    pats = [t for t in plan if t.kind not in ("ref", "common")]
+    common = [t for t in plan if t.kind == "common"]
+    hits: dict[int, set[int]] = {}
+    nterm = len(refs)
+    rdf = []
+    for j, t in enumerate(refs):
+        sp = t.span or VI.query_span(t.label)
+        got = []
+        if sp:
+            a, z = sp
+            got = list(dict.fromkeys(c for (c,) in VI.overlapping(
+                vc, "verses", a, z, cols="chunk_id", where="" if implicit else " and implicit = 0")))[:REF_MAX]
+        rdf.append(len(got))                              # the reference's df: chunks citing it
+        for cid in got:
+            hits.setdefault(cid, set()).add(j)
+    if not hits:
+        return []
+    ok = flt.paths(con)
+    if ok is not None:
+        ok = set(ok)
+        ids = list(hits)
+        path = {}
+        for i in range(0, len(ids), 900):
+            part = ids[i:i + 900]
+            path.update(con.execute(f"select id, path from chunks where id in ({','.join('?' * len(part))})", part))
+        hits = {c: s for c, s in hits.items() if path.get(c) in ok}
+        if not hits:
+            return []
+    fc = fts_connect(_db_file(con))
+    try:
+        def holding(t: Term, ids) -> list[int]:
+            q, _ = fts_match([Term(t.label, t.rx, "word")])
+            if not q:
+                return []
+            return [c for (c,) in fc.execute("select rowid from fts where fts match ? and "
+                                             "+rowid in (select value from json_each(?))", (q, json.dumps(ids)))]
+        cand = sorted(hits)
+        for j, t in enumerate(pats, start=nterm):
+            for cid in holding(t, cand):
+                hits[cid].add(j)
+        smp = chunk_sample(con)
+        s = smp["n"]
+        idf = [math.log(1 + s / (d + 0.5)) for d in rdf] + [math.log(1 + s / (est_df(con, t, smp) + 0.5)) for t in pats]
+        scored = sorted(((cid, sum(idf[j] for j in js)) for cid, js in hits.items()), key=lambda x: (-x[1], x[0]))
+        if common:                   # as in lexical_score: common words re-rank the best chunks
+            top = scored[:RESCORE]
+            ids = [c for c, _ in top]
+            add = dict.fromkeys(ids, 0.0)
+            for t in common:
+                w = math.log(1 + s / (est_df(con, t, smp) + 0.5))
+                for cid in holding(t, ids):
+                    add[cid] += w
+            top = [(c, x + add[c]) for c, x in top]
+            scored = sorted(top, key=lambda x: (-x[1], x[0])) + scored[RESCORE:]
+    finally:
+        fc.close()
+    return scored[:n]
 
 
 QCACHE_MAX = 512                   # query vectors kept per embedder (P6.0h)
@@ -2144,6 +2302,9 @@ def eval_mode(m: str, router: bool | None = None) -> tuple[str, dict]:
             out["rerank_head"] = True
         elif re.fullmatch(r"hw[\d.]+", o):                 # P6.3d: bm25 weight of the head column
             out.setdefault("globals", {})["HEAD_WEIGHT"] = float(o[2:])
+        elif o in ("refrg", "refidx", "refimpl"):           # P8.5x: reference side by rg or the indexes
+            out.setdefault("globals", {})["REF_LEX"] = {"refrg": "rg", "refidx": "index",
+                                                        "refimpl": "index+implicit"}[o]
         elif re.fullmatch(r"wlex[\d.]+", o):               # P6.3d: words-only lexical weight
             out.setdefault("globals", {})["ROUTER"] = ROUTER | {"words": ROUTER["words"] | {"weak": float(o[4:])}}
         else:

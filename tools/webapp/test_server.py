@@ -264,6 +264,28 @@ def test_search_lowercase_ref_uses_ref_filter(fakes):
     assert seen["ref"] == "Mark.4.13" and seen["query"] == "" and seen["lang"] == "vi"
 
 
+def test_search_leaves_out_authors_and_books(fakes, monkeypatch):
+    """P8.3q: `xauthor` and `xbook` (comma-separated) reach tool_search as not_author and
+    not_book, and the genre search's filter as well; empty items are dropped."""
+    state, gate = fakes
+    gate.set()
+    seen = {}
+
+    def tool_search(query, mode="hybrid", k=10, ref=None, **kw):
+        seen.clear(); seen.update(kw)
+        return {"mode": mode, "hits": []}
+    monkeypatch.setattr(W.M, "tool_search", tool_search)
+    app = W.App(preload=False)
+    app.search({"q": "regno di Dio", "xauthor": "Marcus, ,Gundry", "xbook": "abc123def456"})
+    assert seen["not_author"] == ["Marcus", "Gundry"] and seen["not_book"] == ["abc123def456"]
+    app.search({"q": "regno di Dio"})
+    assert "not_author" not in seen and "not_book" not in seen
+    flt = {}
+    monkeypatch.setattr(W.M, "search_index", lambda text, mode, f, k, allowed, exclude=None: flt.update(f) or [])
+    app.search({"q": "regno di Dio", "genre": "patristic", "xauthor": "Marcus"})
+    assert flt["not_author"] == ["Marcus"] and flt["not_book"] is None and flt["genre"] == "patristic"
+
+
 # ---------------------------------------------------------------- error reports (feature 12)
 
 def post(url, body, headers=None, raw=None):

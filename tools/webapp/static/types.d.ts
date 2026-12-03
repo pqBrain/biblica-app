@@ -161,8 +161,8 @@ export interface ChatMessage {
   setup?: boolean;
 }
 
-/** a cited page shown in the chat panel's preview */
-export interface ChatPreview {
+/** a page an answer cites (chat/panel.js fixPdf, opened in the workspace Reader) */
+export interface CitedPage {
   book: string;
   pdf: number | null;
   line?: number | null;
@@ -177,8 +177,6 @@ export interface ChatState {
   messages: ChatMessage[];
   busy: boolean;
   turn: string | null;
-  previewOn: boolean;
-  preview: ChatPreview | null;
   info: { model: string; [k: string]: unknown } | null;
   /** P8.3l: this browser asked the server not to save its conversations */
   nosave: boolean;

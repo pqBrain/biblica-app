@@ -22,17 +22,18 @@ export const ICON = {
   target: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2" fill="currentColor"/><path d="M10 1.5v3M10 15.5v3M1.5 10h3M15.5 10h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
   info: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 9v5M10 6.2v.1" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
   close: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 5.5 9 9M14.5 5.5l-9 9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  hide: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
 };
 
 
-/* the top line of the middle pane: results toggle, title, and the panel buttons */
+/* the top line of the middle pane: results toggle, title, and the panel buttons (P8.3q: hide the
+   Reader, the book stays open; close the book) */
 export function rdHead(m, badge) {
   return `<div class="rd-head">
-    <button type="button" class="btn icon" data-tg="res" title="${tr('Show or hide the results')}" aria-label="${tr('Results')}">${ICON.list}</button>
     <div class="rd-title">${m ? `<span class="serif"><b>${esc(m.author || '')}</b>${m.author ? ', ' : ''}<i>${esc(m.title || '')}</i></span> <span class="mute small">${esc([m.volume && 'vol. ' + m.volume, m.year].filter(Boolean).join(' · ') || tr('n.d.'))}</span>` : `<span class="mute">${tr('Book')}</span>`}</div>
     ${badge !== undefined ? `<span id="qbadge" class="rd-badge">${badge}</span>` : ''}
     ${m ? `<button type="button" class="btn icon" data-tg="focus" aria-label="${tr('Focus mode')}">${ICON.focus}</button>` : ''}
-    <button type="button" class="btn icon rd-chat" data-tg="chat" title="${tr('Show or hide Ask Biblica')}" aria-label="${tr('Ask Biblica')}">${ICON.chat}</button>
+    <button type="button" class="btn icon rd-hide pane-hide" data-tg="rd" data-hide="rd" title="${tr('Hide the Book pane')}" aria-label="${tr('Hide the Book pane')}">${ICON.hide}</button>
     ${m ? `<button type="button" class="btn icon" id="b-close" title="${tr('Close the book')}" aria-label="${tr('Close the book')}">${ICON.close}</button>` : ''}
   </div>`;
 }
@@ -75,7 +76,7 @@ export function bindDrawer() {
   // one toolbar button for the page tools: it opens the drawer on the last section used
   $$('[data-drw]').forEach(b => b.onclick = () => { if (READER.drawer) closeDrawer(); else showDrawer(READER.lastSec || 'cite', true); });
   $('#rclose').onclick = closeDrawer;
-  if ($('#b-close')) $('#b-close').onclick = () => { const q = hashParams(location.hash); for (const k of READ_KEYS) delete q[k]; location.hash = (WS.name === 'read' ? '#/search?' + new URLSearchParams(WS.sp) : '#/search?' + new URLSearchParams(q)); };
+  if ($('#b-close')) $('#b-close').onclick = () => { const q = hashParams(location.hash); for (const k of READ_KEYS) delete q[k]; location.hash = WS.name === 'ask' ? '#/ask' : WS.name === 'read' ? '#/search?' + new URLSearchParams(WS.sp) : '#/search?' + new URLSearchParams(q); };
 }
 export const DRW_BTNS = withText => `<button type="button" class="btn tools" data-drw="tools" aria-pressed="false" title="${tr(withText ? 'Citation, text of this page, report an error, book details' : 'Citation, report an error, book details')}">${ICON.tools}<span class="tl">${tr('Page tools')}</span></button>`;
 /* keys of the middle pane: ← → pages, + − zoom, F focus, Esc closes the drawer then focus mode */

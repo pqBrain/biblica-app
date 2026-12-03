@@ -3,13 +3,13 @@
 import { api, apiCached, cachePut, cachedNow } from './api.js';
 import { loadStatus } from './chrome.js';
 import { $, $$, closest, esc, toast } from './dom.js';
-import { EXAMPLES, FLABEL, WHERE, activeFilters, filterFields } from './filters.js';
+import { EXAMPLES, FLABEL, WHERE, activeFilters, bookName, familyNames, filterFields, rememberBooks, splitList } from './filters.js';
 import { UILANG, tr } from './i18n.js';
 import { MQ } from './layout.js';
 import { route } from './router.js';
 import { STATE, citeStyle } from './state.js';
 import { KIND, LANG, MODE, cleanSnippet, copyRich, genreChips, highlight, lemmaNote, osisLabel, osisOverlap, pageLabel } from './text.js';
-import { READ_KEYS, SEARCH_KEYS, WS, hashParams, markOpenHit, openHref, pick, restoreResScroll, wsSync } from './workspace.js';
+import { READ_KEYS, SEARCH_KEYS, WS, hashParams, markOpenHit, openHref, pick, restoreResScroll, wsHref, wsSync } from './workspace.js';
 
 export function SearchPane(p) {
   const sc = $('#res-sc');
@@ -17,13 +17,13 @@ export function SearchPane(p) {
   sc.innerHTML = `
   <form id="sf" autocomplete="off" class="sf">
     <div class="res-head"><label for="q" class="label">${tr('Search the library')}</label><span class="grow"></span>
-      <button type="button" class="btn icon sm2" data-tg="res" title="${tr('Hide the results (the book takes the space)')}" aria-label="${tr('Hide the results')}">«</button></div>
+      <button type="button" class="btn icon sm2 pane-hide" data-tg="res" data-hide="res" title="${tr('Hide the Search pane')}" aria-label="${tr('Hide the Search pane')}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></button></div>
     <div class="qbar2">
       <input id="q" name="q" type="search" value="${esc(p.q || '')}" placeholder="${tr('Mc 4,26-34 · αὐτομάτη · regno di Dio · a question in any language')}" aria-label="${tr('Search')}">
-      <button type="button" class="btn fbtn" id="fbtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="fpop" title="${tr('Search mode, where to search, Gospel, language, genre, author, year')}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M6 10h8M8.5 15h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="fl">${tr('Filters')}</span>${act.length ? `<span class="badge" aria-label="${tr('{n} active', { n: act.length })}">${act.length}</span>` : ''}</button>
+      <button type="button" class="btn fbtn" id="fbtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="fpop" title="${tr('Search mode, where to search, Gospel, language, genre, author, year, authors and books left out')}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M6 10h8M8.5 15h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="fl">${tr('Filters')}</span>${act.length ? `<span class="badge" aria-label="${tr('{n} active', { n: act.length })}">${act.length}</span>` : ''}</button>
       <button class="btn primary" id="qgo" aria-label="${tr('Search')}"><svg class="qi" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="m12.4 12.4 4.3 4.3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg><span class="ql">${tr('Search')}</span></button>
     </div>
-    ${act.length ? `<div class="fchips">${act.map(([k, v]) => `<span class="chip pill fchip">${esc(tr(FLABEL[k]))}: ${esc(v)}<button type="button" data-unf="${k}" aria-label="${tr('Remove')}" title="${tr('Remove')}">×</button></span>`).join('')}<button type="button" class="reset" id="reset">${tr('Clear filters')}</button></div>` : ''}
+    ${act.length ? `<div class="fchips">${act.map(([k, v, x]) => `<span class="chip pill fchip${x ? ' fchip-x' : ''}">${esc(tr(FLABEL[k]))}: ${esc(v)}<button type="button" data-unf="${k}"${x ? ` data-unv="${esc(x)}"` : ''} aria-label="${tr('Remove')}" title="${tr('Remove')}">×</button></span>`).join('')}<button type="button" class="reset" id="reset">${tr('Clear filters')}</button></div>` : ''}
     <div class="fpop" id="fpop" role="dialog" aria-modal="false" aria-label="${tr('Filters')}" hidden>
       <div class="fpop-h"><strong>${tr('Filters')}</strong><span class="grow"></span><button type="button" class="btn icon sm2" id="fx" aria-label="${tr('Close')}">×</button></div>
       <div class="fpop-b filters" id="fpop-b">${filterFields(p)}</div>
@@ -47,7 +47,10 @@ export function SearchPane(p) {
   $('#grp').value = view_.g; $('#srt').value = view_.s;
   const params = () => {
     const fd = new FormData(/** @type {HTMLFormElement} */ (/** @type {unknown} */ (f))), o = {};
-    for (const [k, v] of fd) if (k !== 'where' && v) o[k] = v;
+    for (const [k, v] of fd) if (k !== 'where' && k !== 'xbook' && v) o[k] = v;
+    if (o.xauthor) o.xauthor = splitList(String(o.xauthor)).join(',');
+    if (!o.xauthor) delete o.xauthor;
+    const xb = fd.getAll('xbook').map(String); if (xb.length) o.xbook = xb.join(',');
     const w = fd.getAll('where'); const def = WHERE.filter(x => x[2]).map(x => x[0]);
     if (w.join(',') !== def.join(',')) o.where = w.join(',') || 'none';
     if (o.mode === 'auto') delete o.mode;
@@ -85,8 +88,10 @@ export function SearchPane(p) {
   f.addEventListener('submit', e => { e.preventDefault(); go(); });
   $$('[data-ex]', f).forEach(b => b.addEventListener('click', () => { $('#q').value = b.dataset.ex; go(); }));
   $$('[data-unf]', f).forEach(b => b.addEventListener('click', () => {
-    const o = { ...p }; const k = b.dataset.unf;
-    if (k === 'year') { delete o.year_from; delete o.year_to; } else delete o[k];
+    const o = { ...p }; const k = b.dataset.unf || '', v = b.dataset.unv;
+    if (k === 'year') { delete o.year_from; delete o.year_to; }
+    else if (v !== undefined) { const rest = splitList(o[k]).filter(x => x !== v); if (rest.length) o[k] = rest.join(','); else delete o[k]; }
+    else delete o[k];
     nav(o);
   }));
   if ($('#reset')) $('#reset').addEventListener('click', () => nav(pick({ q: p.q, group: p.group, sort: p.sort }, SEARCH_KEYS)));
@@ -101,11 +106,34 @@ export function SearchPane(p) {
   if (p.q) runSearch(p, view_); else { restoreResScroll(); if (!MQ.narrow.matches && !WS.rp.book) $('#q').focus(); }
 }
 
-/* a click anywhere on a result card (not on its links or buttons) opens its page */
+/* a result's page in the workspace of the route on screen (Search, Read or Ask, P8.3q): the card's
+   href is drawn once, the route can change since */
+function hitHref(/** @type {string} */ h) { return wsHref(pick(hashParams(h), READ_KEYS)); }
+/* a click anywhere on a result card (not on its other links or buttons) opens its page */
 document.addEventListener('click', e => {
-  const c = closest(e, '#results .hit'); if (!c || closest(e, 'a, button, input, label, select, summary')) return;
+  const c = closest(e, '#results .hit'); if (!c) return;
+  const a = /** @type {HTMLAnchorElement | null} */ (closest(e, 'a.open, a.hit-t'));
+  if (a) {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;   // a new tab: the plain link
+    e.preventDefault(); location.hash = hitHref(a.getAttribute('href') || ''); return;
+  }
+  if (closest(e, 'a, button, input, label, select, summary')) return;
   if (String(window.getSelection() || '').trim()) return;          // selecting text, not opening
-  const a = $('a.open', c); if (a) location.hash = a.getAttribute('href');
+  const o = $('a.open', c); if (o) location.hash = hitHref(o.getAttribute('href') || '');
+});
+/* an open ⊘ menu closes when the user clicks elsewhere */
+document.addEventListener('pointerdown', e => {
+  for (const d of $$('.xmenu[open]')) if (!d.contains(/** @type {Node} */ (e.target))) d.removeAttribute('open');
+});
+/* P8.3q: ⊘ on a result leaves its book or one of its authors out of this search */
+document.addEventListener('click', e => {
+  const b = closest(e, '#results [data-xbook], #results [data-xauthor]'); if (!b) return;
+  e.preventDefault();
+  const [k, v] = b.dataset.xbook ? ['xbook', b.dataset.xbook] : ['xauthor', b.dataset.xauthor || ''];
+  const sp = { ...WS.sp }; sp[k] = [...splitList(sp[k]), v].join(',');
+  toast(tr('Left out: {x}', { x: k === 'xbook' ? bookName(v) : v }));
+  const rp = pick(hashParams(location.hash), READ_KEYS);
+  location.hash = '#/search?' + new URLSearchParams({ ...sp, ...rp });
 });
 
 export function intro() {
@@ -125,6 +153,7 @@ export async function runSearch(p, v) {
   const hit = cachedNow('/api/search', q0);
   if (hit) {                                   // Back, Forward, reload: the answer is in this tab
     STATE.search = { r: hit, p, ms: (hit.api_s || 0) * 1000 };
+    rememberBooks(hit.hits);
     det.innerHTML = detectChips(hit);
     renderResults(v || { g: p.group || '', s: p.sort || '' });
     markOpenHit(); restoreResScroll();
@@ -136,6 +165,7 @@ export async function runSearch(p, v) {
   try {
     const r = await apiCached('/api/search', q0);
     if (my !== searchSeq || !$('#results')) return;
+    rememberBooks(r.hits);
     STATE.search = { r, p, ms: performance.now() - t0 };
     det.innerHTML = detectChips(r);
     renderResults(v || { g: p.group || '', s: p.sort || '' });
@@ -254,6 +284,13 @@ export async function loadMore() {
 }
 
 
+/* P8.3q: the ⊘ menu of a result: leave its book, or one of its authors, out of the search */
+export function xMenu(h) {
+  const id = h.book_id || h.path; if (!id) return '';
+  return `<details class="xmenu"><summary class="btn" title="${tr('Leave out…')}" aria-label="${tr('Leave out…')}">⊘</summary><div class="xm-pop" role="menu">
+    <button type="button" role="menuitem" data-xbook="${esc(id)}">${tr('Leave out this book')}</button>
+    ${familyNames(h.author).map(a => `<button type="button" role="menuitem" data-xauthor="${esc(a)}">${tr('Leave out every book by {a}', { a: esc(a) })}</button>`).join('')}</div></details>`;
+}
 export function card(h, q, inGroup) {
   const href = openHref(h.book_id || h.path, h.pdf_page, h.snippet, h.line);
   const title = `${esc(h.author || '')}${h.author ? ', ' : ''}<i>${esc(h.title || h.path)}</i>`;
@@ -266,6 +303,7 @@ export function card(h, q, inGroup) {
       <span>${esc(tr(LANG[h.lang] || h.lang || ''))}</span><span class="kind">${esc(tr(KIND[h.kind] || h.kind || ''))}</span>
       ${refs ? `<span class="refs">${refs}</span>` : ''}
       <span class="grow"></span>
+      ${xMenu(h)}
       <button type="button" class="btn" style="height:26px;font-size:12px;padding:0 9px" data-cite="${esc(h.book_id || h.path)}|${esc(h.printed_page || '')}|${esc(h.pdf_page || '')}" title="${tr('Copy the footnote')}">${tr('Cite')}</button>
       <a class="open" href="${href}">${tr('Open')} ${h.printed_page ? tr('p.') + ' ' + esc(h.printed_page) : h.pdf_page ? 'pdf ' + esc(h.pdf_page) : tr('at line') + ' ' + esc(h.line)}</a></div>
   </article>`;

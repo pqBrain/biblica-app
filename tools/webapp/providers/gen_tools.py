@@ -20,6 +20,10 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# run as a script, this folder is sys.path[0] and its http.py shadows the stdlib `http` that
+# mcp (httpx) imports; drop it (PYTHONSAFEPATH=1 does the same)
+if __name__ == "__main__":
+    sys.path[:] = [p for p in sys.path if Path(p or ".").resolve() != HERE]
 sys.path.insert(0, str(HERE.parent.parent))
 import biblica_mcp as B  # noqa: E402
 
