@@ -1260,6 +1260,48 @@ function Write-LnkShortcut([string]$Path, [string]$Target, [string]$Arguments, [
     Move-Item -LiteralPath $tmp -Destination $Path
 }
 
+function Find-EdgePath {
+    # P8.5z: msedge.exe for the "Biblica" shortcut (Edge --app: its own window, no address bar).
+    # $null when none exists. Same logic as Find-EdgePath in tray\TrayState.psm1.
+    param([string[]]$Candidates)
+    if ($null -eq $Candidates) {
+        $Candidates = @()
+        foreach ($k in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe',
+            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe',
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe') {
+            try { $v = (Get-ItemProperty -LiteralPath $k -ErrorAction Stop).'(default)'; if ($v) { $Candidates += $v.Trim('"') } } catch { $null = $_ }
+        }
+        foreach ($d in ${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LOCALAPPDATA) {
+            if ($d) { $Candidates += (Join-Path $d 'Microsoft\Edge\Application\msedge.exe') }
+        }
+    }
+    foreach ($c in $Candidates) {
+        if ($c -and $c -match '(?i)msedge\.exe$' -and (Test-Path -LiteralPath $c -PathType Leaf)) { return $c }
+    }
+    return $null
+}
+
+function Write-OpenShortcut([string]$Dir, [string]$Name, [string]$Url, [string]$Icon, [string]$Edge) {
+    # P8.5z: "Biblica" opens in its own Edge window (a .lnk to msedge.exe --app=<url>). Without
+    # Edge, or if that .lnk cannot be written, it is the Internet shortcut of P8.5l (default
+    # browser), so the install never fails here. One of the two is left, never both. The locals
+    # are $lnkPath and $urlPath: PowerShell names ignore case, so $url would overwrite $Url.
+    $lnkPath = Join-Path $Dir "$Name.lnk"
+    $urlPath = Join-Path $Dir "$Name.url"
+    if ($Edge) {
+        try {
+            Write-LnkShortcut $lnkPath $Edge "--app=$Url" $Icon 'Biblica'
+            if (Test-Path -LiteralPath $lnkPath) {
+                Remove-Item -LiteralPath $urlPath -Force -ErrorAction SilentlyContinue
+                return 'app'
+            }
+        } catch { $null = $_ }
+    }
+    Write-UrlShortcut $urlPath $Url $Icon
+    Remove-Item -LiteralPath $lnkPath -Force -ErrorAction SilentlyContinue
+    return 'browser'
+}
+
 function Install-BiblicaShortcut {
     # Start menu > Biblica (open, Claude login, config import, update check, logs, uninstall)
     # and Desktop "Biblica", all with the app icon. Re-running repairs them. BiblicaSetup's
@@ -1277,8 +1319,9 @@ function Install-BiblicaShortcut {
     $tray = Join-Path $rel 'tray\biblica-tray.ps1'
     $url = "http://127.0.0.1:$Port/"
     $n = $ShortcutNames
-    Write-UrlShortcut (Join-Path $StartMenu "$($n.open).url") $url $ico
-    if ($Desktop) { Write-UrlShortcut (Join-Path $Desktop "$($n.open).url") $url $ico }
+    $edge = Find-EdgePath
+    $how = Write-OpenShortcut $StartMenu $n.open $url $ico $edge
+    if ($Desktop) { $how = Write-OpenShortcut $Desktop $n.open $url $ico $edge }
     Write-LnkShortcut (Join-Path $StartMenu "$($n.claude).lnk") $ps "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $rel 'claude-login.ps1')`"" $ico 'Claude login for the Ask Biblica assistant'
     Write-LnkShortcut (Join-Path $StartMenu "$($n.import).lnk") $ps "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$tray`" -Port $Port -Action import" $ico 'Import the configuration bundle from the Mac (cutover only)'
     Write-LnkShortcut (Join-Path $StartMenu "$($n.update).lnk") $ps "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$tray`" -Port $Port -Action update" $ico 'Check for Biblica updates now'
@@ -1292,6 +1335,7 @@ function Install-BiblicaShortcut {
     # the single Start menu entry and its Edge icon of earlier versions
     Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'Biblica.url') -Force -ErrorAction SilentlyContinue
     Add-Summary "Lối tắt: Biblica trên Desktop và trong Start > Biblica ($(@($n.Values) -join ', '))."
+    if ($how -eq 'browser') { Add-Summary 'Biblica mở trong trình duyệt mặc định (không tìm thấy Microsoft Edge để mở cửa sổ riêng).' }
 }
 
 # ------------------------------------------------------------------ 6. start and checks

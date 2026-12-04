@@ -87,3 +87,22 @@ Describe 'Select-TrayIconToPromote' {
         @(Select-TrayIconToPromote $null).Count | Should -Be 0
     }
 }
+
+Describe 'Find-EdgePath (P8.5z)' {
+    It 'returns the first msedge.exe that exists, else nothing' {
+        $d = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $d | Out-Null
+        $e = Join-Path $d 'msedge.exe'; Set-Content -LiteralPath $e -Value ''
+        Find-EdgePath -Candidates @((Join-Path $d 'x\msedge.exe'), $e) | Should -Be $e
+        Find-EdgePath -Candidates @((Join-Path $d 'x\msedge.exe')) | Should -BeNullOrEmpty
+        { Find-EdgePath } | Should -Not -Throw
+        Remove-Item -LiteralPath $d -Recurse -Force
+    }
+    It 'the tray opens Biblica through it, with the browser as fallback' {
+        $t = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'biblica-tray.ps1')
+        $t | Should -Match '--app=\$base/'
+        $t | Should -Match 'Start-Process "\$base/"'
+        $t | Should -Match "Add-Item 'M\u1edf Biblica' \{ Open-Biblica \}"
+        $t | Should -Match 'add_MouseDoubleClick\(\{ Open-Biblica \}\)'
+    }
+}

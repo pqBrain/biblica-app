@@ -92,4 +92,26 @@ function Select-TrayIconToPromote {
     }
 }
 
-Export-ModuleMember -Function Get-TrayState, Get-TrayTooltip, Get-TrayBalloon, Get-ChatNote, Select-TrayIconToPromote
+function Find-EdgePath {
+    # P8.5z: msedge.exe, to open Biblica in its own window (Edge --app). The App Paths entries
+    # first, then the usual folders. $null when none exists: the caller then opens the default
+    # browser, as before, so a PC without Edge loses nothing. Same logic as install.ps1.
+    param([string[]]$Candidates)
+    if ($null -eq $Candidates) {
+        $Candidates = @()
+        foreach ($k in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe',
+            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe',
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe') {
+            try { $v = (Get-ItemProperty -LiteralPath $k -ErrorAction Stop).'(default)'; if ($v) { $Candidates += $v.Trim('"') } } catch { $null = $_ }
+        }
+        foreach ($d in ${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LOCALAPPDATA) {
+            if ($d) { $Candidates += (Join-Path $d 'Microsoft\Edge\Application\msedge.exe') }
+        }
+    }
+    foreach ($c in $Candidates) {
+        if ($c -and $c -match '(?i)msedge\.exe$' -and (Test-Path -LiteralPath $c -PathType Leaf)) { return $c }
+    }
+    return $null
+}
+
+Export-ModuleMember -Function Get-TrayState, Get-TrayTooltip, Get-TrayBalloon, Get-ChatNote, Select-TrayIconToPromote, Find-EdgePath

@@ -67,10 +67,11 @@ $appCurrent = Join-Path $InstallRoot 'app\current'
 if ((Test-Path -LiteralPath $appCurrent) -and $PSCmdlet.ShouldProcess($appCurrent, 'remove the link')) {
     [System.IO.Directory]::Delete($appCurrent)          # the junction only, never its target
 }
-# P8.5l: the shortcuts install.ps1 wrote (Start menu > Biblica, Desktop "Biblica", and the
-# single Start menu entry of earlier versions)
+# P8.5l: the shortcuts install.ps1 wrote (Start menu > Biblica, Desktop "Biblica" as .url or,
+# since P8.5z, .lnk, and the single Start menu entry of earlier versions)
 $programs = [Environment]::GetFolderPath('Programs')
-foreach ($p in @((Join-Path $programs 'Biblica'), (Join-Path $programs 'Biblica.url'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Biblica.url'))) {
+$desktop = [Environment]::GetFolderPath('Desktop')
+foreach ($p in @((Join-Path $programs 'Biblica'), (Join-Path $programs 'Biblica.url'), (Join-Path $desktop 'Biblica.url'), (Join-Path $desktop 'Biblica.lnk'))) {
     if ((Test-Path -LiteralPath $p) -and $PSCmdlet.ShouldProcess($p, 'remove the shortcut')) {
         Remove-Item -LiteralPath $p -Recurse -Force
         $done.Add("Đã xoá lối tắt $p.") | Out-Null

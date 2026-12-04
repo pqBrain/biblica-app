@@ -89,6 +89,7 @@ Name: "{userprograms}\Biblica\Gỡ cài đặt"; Filename: "{uninstallexe}"; Com
 
 [UninstallDelete]
 Type: files; Name: "{userdesktop}\Biblica.url"
+Type: files; Name: "{userdesktop}\Biblica.lnk"
 Type: files; Name: "{userprograms}\Biblica.url"
 Type: filesandordirs; Name: "{userprograms}\Biblica"
 

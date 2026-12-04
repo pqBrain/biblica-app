@@ -177,7 +177,16 @@ function Add-Item([string]$Text, [scriptblock]$Do) {
     $it.add_Click($Do)
     return $it
 }
-$open = Add-Item 'Mở Biblica' { Start-Process $base }
+function Open-Biblica {
+    # P8.5z: Biblica in its own window (Edge --app); the default browser when Edge is missing
+    # or does not start
+    $edge = Find-EdgePath
+    if ($edge) {
+        try { Start-Process -FilePath $edge -ArgumentList "--app=$base/"; return } catch { $null = $_ }
+    }
+    Start-Process "$base/"
+}
+$open = Add-Item 'Mở Biblica' { Open-Biblica }
 $open.Font = New-Object System.Drawing.Font($open.Font, [System.Drawing.FontStyle]::Bold)
 Add-Item 'Kiểm tra cập nhật' { $ni.ShowBalloonTip(5000, 'Biblica', (Invoke-UpdateCheck), 'Info') } | Out-Null
 Add-Item 'Trạng thái…' {
@@ -212,7 +221,7 @@ Add-Item 'Mở thư mục nhật ký' { Start-Process explorer.exe (Join-Path $r
 $menu.Items.Add('-') | Out-Null
 Add-Item 'Thoát biểu tượng' { $ni.Visible = $false; [System.Windows.Forms.Application]::Exit() } | Out-Null
 $ni.ContextMenuStrip = $menu
-$ni.add_MouseDoubleClick({ Start-Process $base })
+$ni.add_MouseDoubleClick({ Open-Biblica })
 
 # P8.5l: the first run says where the icon is, once, and promotes it for 2 minutes at most
 $welcomeMark = Join-Path $root 'tray-welcome.done'

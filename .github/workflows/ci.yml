@@ -247,10 +247,21 @@ jobs:
           $sm = Join-Path ([Environment]::GetFolderPath('Programs')) 'Biblica'
           $items = @(Get-ChildItem -LiteralPath $sm -ErrorAction SilentlyContinue)
           $items | Format-Table Name | Out-String | Write-Host
-          if ($items.Count -ne 6 -or @($items | Where-Object Extension -eq '.lnk').Count -ne 5) { throw "Start menu > Biblica has $($items.Count) entries (expected 6)" }
-          $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Biblica.url'
-          if (-not (Test-Path $desk)) { throw 'no Desktop shortcut' }
-          if ((Get-Content -Raw $desk) -notmatch 'IconFile=.*biblica\.ico') { throw 'the Desktop shortcut has no app icon' }
+          if ($items.Count -ne 6 -or @($items | Where-Object Extension -eq '.lnk').Count -lt 5) { throw "Start menu > Biblica has $($items.Count) entries (expected 6)" }
+          # P8.5z: "Biblica" is a .lnk to msedge.exe --app=... when Edge is there (the runners have
+          # it), else the Internet shortcut; never both
+          $deskDir = [Environment]::GetFolderPath('Desktop')
+          $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          $hasLnk = Test-Path "$deskDir\Biblica.lnk"; $hasUrl = Test-Path "$deskDir\Biblica.url"
+          if ($hasLnk -eq $hasUrl) { throw "Desktop: Biblica.lnk $hasLnk, Biblica.url $hasUrl (expected exactly one)" }
+          if ($edge -and -not $hasLnk) { throw 'Edge is installed but the Desktop shortcut is not the app window' }
+          if ($hasLnk) {
+            $t = Join-Path $env:TEMP ([guid]::NewGuid().ToString('N') + '.lnk'); Copy-Item "$deskDir\Biblica.lnk" $t
+            $l = (New-Object -ComObject WScript.Shell).CreateShortcut($t); Remove-Item $t
+            Write-Host "Desktop Biblica.lnk -> $($l.TargetPath) $($l.Arguments)"
+            if ($l.TargetPath -notlike '*msedge.exe' -or $l.Arguments -notmatch '^--app=http://127\.0\.0\.1:\d+/$') { throw 'the Desktop shortcut does not open the Edge app window' }
+            if ($l.IconLocation -notmatch 'biblica\.ico') { throw 'the Desktop shortcut has no app icon' }
+          } elseif ((Get-Content -Raw "$deskDir\Biblica.url") -notmatch 'IconFile=.*biblica\.ico') { throw 'the Desktop shortcut has no app icon' }
           if (-not (Test-Path "$env:LOCALAPPDATA\Biblica\biblica.ico")) { throw 'no biblica.ico' }
           if (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Biblica.url')) { throw 'the old single Start menu entry is left' }
           # P8.5l: the tray icon runs right after the install, not only at the next logon
@@ -314,7 +325,7 @@ jobs:
           if (-not (Test-Path "$root\data\current.json")) { throw 'data removed without -RemoveData' }
           if (Get-ScheduledTask -TaskPath '\Biblica\' -ErrorAction SilentlyContinue) { throw 'tasks left' }
           if (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Biblica')) { throw 'Start menu folder left' }
-          if (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Biblica.url')) { throw 'Desktop shortcut left' }
+          if (@('Biblica.url', 'Biblica.lnk' | Where-Object { Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) $_) })) { throw 'Desktop shortcut left' }
           Start-Sleep -Seconds 3
           try { Invoke-RestMethod -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8790/api/status; throw 'server still answers' } catch { if ($_.Exception.Message -eq 'server still answers') { throw } }
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/uninstall.ps1 -RemoveData -RemoveConfig
@@ -570,10 +581,21 @@ jobs:
           $sm = Join-Path ([Environment]::GetFolderPath('Programs')) 'Biblica'
           $items = @(Get-ChildItem -LiteralPath $sm -ErrorAction SilentlyContinue)
           $items | Format-Table Name | Out-String | Write-Host
-          if ($items.Count -ne 6 -or @($items | Where-Object Extension -eq '.lnk').Count -ne 5) { throw "Start menu > Biblica has $($items.Count) entries (expected 6)" }
-          $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Biblica.url'
-          if (-not (Test-Path $desk)) { throw 'no Desktop shortcut' }
-          if ((Get-Content -Raw $desk) -notmatch 'IconFile=.*biblica\.ico') { throw 'the Desktop shortcut has no app icon' }
+          if ($items.Count -ne 6 -or @($items | Where-Object Extension -eq '.lnk').Count -lt 5) { throw "Start menu > Biblica has $($items.Count) entries (expected 6)" }
+          # P8.5z: "Biblica" is a .lnk to msedge.exe --app=... when Edge is there (the runners have
+          # it), else the Internet shortcut; never both
+          $deskDir = [Environment]::GetFolderPath('Desktop')
+          $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          $hasLnk = Test-Path "$deskDir\Biblica.lnk"; $hasUrl = Test-Path "$deskDir\Biblica.url"
+          if ($hasLnk -eq $hasUrl) { throw "Desktop: Biblica.lnk $hasLnk, Biblica.url $hasUrl (expected exactly one)" }
+          if ($edge -and -not $hasLnk) { throw 'Edge is installed but the Desktop shortcut is not the app window' }
+          if ($hasLnk) {
+            $t = Join-Path $env:TEMP ([guid]::NewGuid().ToString('N') + '.lnk'); Copy-Item "$deskDir\Biblica.lnk" $t
+            $l = (New-Object -ComObject WScript.Shell).CreateShortcut($t); Remove-Item $t
+            Write-Host "Desktop Biblica.lnk -> $($l.TargetPath) $($l.Arguments)"
+            if ($l.TargetPath -notlike '*msedge.exe' -or $l.Arguments -notmatch '^--app=http://127\.0\.0\.1:\d+/$') { throw 'the Desktop shortcut does not open the Edge app window' }
+            if ($l.IconLocation -notmatch 'biblica\.ico') { throw 'the Desktop shortcut has no app icon' }
+          } elseif ((Get-Content -Raw "$deskDir\Biblica.url") -notmatch 'IconFile=.*biblica\.ico') { throw 'the Desktop shortcut has no app icon' }
           if (-not (Test-Path "$env:LOCALAPPDATA\Biblica\biblica.ico")) { throw 'no biblica.ico' }
           if (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Biblica.url')) { throw 'the old single Start menu entry is left' }
           $sh = New-Object -ComObject WScript.Shell
@@ -598,11 +620,11 @@ jobs:
           do {
             Start-Sleep 3
             $still = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'Biblica' }
-          } while (($still -or (Test-Path "$env:USERPROFILE\Desktop\Biblica.url") -or (Get-Process -Name 'unins*', '_iu*' -ErrorAction SilentlyContinue)) -and (Get-Date) -lt $end)
+          } while (($still -or (Test-Path "$env:USERPROFILE\Desktop\Biblica.url") -or (Test-Path "$env:USERPROFILE\Desktop\Biblica.lnk") -or (Get-Process -Name 'unins*', '_iu*' -ErrorAction SilentlyContinue)) -and (Get-Date) -lt $end)
           Get-Content "$env:TEMP\Setup Log*.txt", "$env:TEMP\Uninstall*.txt" -Tail 20 -ErrorAction SilentlyContinue | Write-Host
           if (Get-ScheduledTask -TaskPath '\Biblica\' -ErrorAction SilentlyContinue) { throw 'tasks left' }
           if (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*biblica-tray.ps1*' }) { throw 'tray still running' }
-          if (Test-Path "$env:USERPROFILE\Desktop\Biblica.url") { throw 'desktop shortcut left' }
+          if ((Test-Path "$env:USERPROFILE\Desktop\Biblica.url") -or (Test-Path "$env:USERPROFILE\Desktop\Biblica.lnk")) { throw 'desktop shortcut left' }
           if (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Biblica')) { throw 'Start menu folder left' }
           if (Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'Biblica' }) { throw 'still in Apps & features' }
           if (-not (Test-Path "$env:LOCALAPPDATA\Biblica\data\current.json")) { throw 'data removed' }

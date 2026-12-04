@@ -11,7 +11,8 @@ BeforeAll {
     $functions = 'Get-Prop', 'Get-OneDriveRoot', 'Find-DataSource', 'Find-PartialDataFolder', 'Get-DataSourceMissingMessage',
         'New-InstallError', 'New-StepError', 'Format-InstallFailure', 'Format-SummaryText', 'New-RandomKey', 'Get-LocalOnlyNotice',
         'Get-GitHubHeader', 'Get-HttpStatus', 'Get-ReleaseTag', 'Get-PythonEnvHint', 'Get-Status', 'Format-LibraryCount',
-        'New-BiblicaIconFile', 'Write-UrlShortcut', 'Write-LnkShortcut', 'Install-BiblicaShortcut', 'Add-Summary'
+        'New-BiblicaIconFile', 'Write-UrlShortcut', 'Write-LnkShortcut', 'Install-BiblicaShortcut', 'Add-Summary',
+        'Find-EdgePath', 'Write-OpenShortcut'
     foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
         if ($functions -contains $f.Name) { . ([scriptblock]::Create($f.Extent.Text)) }
     }
@@ -363,12 +364,16 @@ Describe 'shortcuts and the tray icon (P8.5l)' {
         $b = [System.IO.File]::ReadAllBytes($ico)
         @($b[0], $b[1], $b[2], $b[3], $b[4]) | Should -Be @(0, 0, 1, 0, 5)
         $names = @(Get-ChildItem -LiteralPath $sm | ForEach-Object Name | Sort-Object)
-        $want = @("$($ShortcutNames.open).url") + @('claude', 'import', 'update', 'logs', 'remove' | ForEach-Object { "$($ShortcutNames[$_]).lnk" })
+        $openExt = if (Find-EdgePath) { 'lnk' } else { 'url' }                      # P8.5z
+        $want = @("$($ShortcutNames.open).$openExt") + @('claude', 'import', 'update', 'logs', 'remove' | ForEach-Object { "$($ShortcutNames[$_]).lnk" })
         $names | Should -Be @($want | Sort-Object)
-        foreach ($u in @((Join-Path $sm 'Biblica.url'), (Join-Path $desk 'Biblica.url'))) {
-            $t = Get-Content -Raw -LiteralPath $u
-            $t | Should -Match 'URL=http://127\.0\.0\.1:8770/'
-            $t | Should -Match ([regex]::Escape("IconFile=$ico"))
+        Test-Path -LiteralPath (Join-Path $desk "Biblica.$openExt") | Should -BeTrue
+        if ($openExt -eq 'url') {
+            foreach ($u in @((Join-Path $sm 'Biblica.url'), (Join-Path $desk 'Biblica.url'))) {
+                $t = Get-Content -Raw -LiteralPath $u
+                $t | Should -Match 'URL=http://127\.0\.0\.1:8770/'
+                $t | Should -Match ([regex]::Escape("IconFile=$ico"))
+            }
         }
         $sh = New-Object -ComObject WScript.Shell
         function Read-Lnk([string]$Name) {
@@ -380,6 +385,12 @@ Describe 'shortcuts and the tray icon (P8.5l)' {
             Remove-Item -LiteralPath $t
             return $o
         }
+        if ($openExt -eq 'lnk') {
+            $o = Read-Lnk $ShortcutNames.open
+            $o.TargetPath | Should -Match 'msedge\.exe$'
+            $o.Arguments | Should -Be '--app=http://127.0.0.1:8770/'
+            $o.IconLocation | Should -Be "$ico,0"
+        }
         $imp = Read-Lnk $ShortcutNames.import
         $imp.TargetPath | Should -Match 'powershell\.exe$'
         $imp.Arguments | Should -Match 'biblica-tray\.ps1" -Port 8770 -Action import'
@@ -389,6 +400,54 @@ Describe 'shortcuts and the tray icon (P8.5l)' {
         (Read-Lnk $ShortcutNames.remove).Arguments | Should -Match 'uninstall\.ps1'
         Install-BiblicaShortcut -StartMenu $sm -Desktop $desk                    # a rerun repairs, no error
         @(Get-ChildItem -LiteralPath $sm).Count | Should -Be 6
+    }
+}
+
+Describe 'the Biblica shortcut opens an Edge window, else the browser (P8.5z)' {
+    BeforeEach {
+        $script:dir = New-TempDir
+        $script:ico = Join-Path $script:dir 'biblica.ico'
+        $script:InstallRoot = $script:dir
+    }
+    It 'finds msedge.exe among the candidates and skips missing or wrong files' {
+        $edge = Join-Path $script:dir 'msedge.exe'; Set-Content -LiteralPath $edge -Value ''
+        $other = Join-Path $script:dir 'chrome.exe'; Set-Content -LiteralPath $other -Value ''
+        Find-EdgePath -Candidates @((Join-Path $script:dir 'none\msedge.exe'), $other, $edge) | Should -Be $edge
+        Find-EdgePath -Candidates @((Join-Path $script:dir 'none\msedge.exe'), $script:dir) | Should -BeNullOrEmpty
+        Find-EdgePath -Candidates @() | Should -BeNullOrEmpty
+    }
+    It 'the search on this machine never throws' {
+        { Find-EdgePath } | Should -Not -Throw
+    }
+    It 'without Edge writes the Internet shortcut, as before' {
+        Write-OpenShortcut $script:dir 'Biblica' 'http://127.0.0.1:8770/' $script:ico $null | Should -Be 'browser'
+        (Get-Content -Raw -LiteralPath (Join-Path $script:dir 'Biblica.url')) | Should -Match 'URL=http://127\.0\.0\.1:8770/'
+        Test-Path -LiteralPath (Join-Path $script:dir 'Biblica.lnk') | Should -BeFalse
+    }
+    It 'falls back to the Internet shortcut when the .lnk cannot be written, and the install goes on' {
+        Mock Write-LnkShortcut { throw 'COM refused' }
+        Write-OpenShortcut $script:dir 'Biblica' 'http://127.0.0.1:8770/' $script:ico 'C:\Edge\msedge.exe' | Should -Be 'browser'
+        Test-Path -LiteralPath (Join-Path $script:dir 'Biblica.url') | Should -BeTrue
+    }
+    It 'with Edge writes the app-window .lnk and removes the old .url (upgrade)' {
+        Set-Content -LiteralPath (Join-Path $script:dir 'Biblica.url') -Value 'old'
+        Mock Write-LnkShortcut { param($Path, $Target, $Arguments) Set-Content -LiteralPath $Path -Value "$Target $Arguments" }
+        Write-OpenShortcut $script:dir 'Biblica' 'http://127.0.0.1:8770/' $script:ico 'C:\Edge\msedge.exe' | Should -Be 'app'
+        (Get-Content -Raw -LiteralPath (Join-Path $script:dir 'Biblica.lnk')) | Should -Match 'msedge\.exe --app=http://127\.0\.0\.1:8770/'
+        Test-Path -LiteralPath (Join-Path $script:dir 'Biblica.url') | Should -BeFalse
+    }
+    It 'going back to the browser removes the .lnk (Edge uninstalled later)' {
+        Set-Content -LiteralPath (Join-Path $script:dir 'Biblica.lnk') -Value 'old'
+        Write-OpenShortcut $script:dir 'Biblica' 'http://127.0.0.1:8770/' $script:ico $null | Should -Be 'browser'
+        Test-Path -LiteralPath (Join-Path $script:dir 'Biblica.lnk') | Should -BeFalse
+    }
+    It 'the uninstallers remove both forms of the Desktop shortcut' {
+        $un = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot '..\uninstall.ps1')
+        $un | Should -Match "Join-Path \`$desktop 'Biblica\.url'"
+        $un | Should -Match "Join-Path \`$desktop 'Biblica\.lnk'"
+        $iss = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'biblica.iss')
+        $iss | Should -Match ([regex]::Escape('Type: files; Name: "{userdesktop}\Biblica.lnk"'))
+        $iss | Should -Match ([regex]::Escape('Type: files; Name: "{userdesktop}\Biblica.url"'))
     }
 }
 
