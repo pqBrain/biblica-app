@@ -5,6 +5,14 @@ import { LS } from './state.js';
 
 /** @type {Record<string, string>} */
 export const VI = {
+  // P5.11 Library sources
+  'Library sources': 'Kho OneDrive', 'In the library': 'Đã có trong thư viện', 'In progress': 'Đang xử lý',
+  'Skipped (other copy)': 'Bỏ qua (giữ bản khác)', 'Triaged': 'Đã phân loại', 'Candidate': 'Chờ thêm', 'Not started': 'Chưa xử lý',
+  'Not downloaded on the Mac (cloud only)': 'Chưa tải về máy Mac (chỉ trên đám mây)', 'This data release has no library map yet.': 'Bản dữ liệu này chưa có bản đồ kho sách.',
+  'The OneDrive library, surveyed {d} without downloading anything. Status: whether each file is in Biblica yet.': 'Kho sách OneDrive, khảo sát ngày {d} mà không tải tệp nào. Trạng thái: tệp đã vào Biblica hay chưa.',
+  '{n} files': '{n} tệp', '{n} folders': '{n} thư mục', 'Filter by status': 'Lọc theo trạng thái', 'Name': 'Tên', 'Size': 'Dung lượng',
+  'Files · date': 'Số tệp · ngày', 'Status': 'Trạng thái', 'Nothing here with this status.': 'Không có mục nào với trạng thái này.',
+  'Showing {a} of {b} files.': 'Đang hiện {a} trên {b} tệp.',
   // sidebar and shared
   'Main': 'Điều hướng chính', 'Search': 'Tìm kiếm', 'Verse workspace': 'Không gian câu Kinh Thánh', 'Reader': 'Trình đọc',
   'Ask': 'Hỏi', 'Sections': 'Các mục', 'Menu': 'Trình đơn', 'Settings': 'Cài đặt', 'Language': 'Ngôn ngữ', 'Light': 'Sáng', 'Dark': 'Tối', 'Device': 'Theo thiết bị', 'Theme: {now} (click for {next})': 'Giao diện: {now} (bấm để chọn {next})', 'Connecting…': 'Đang kết nối…', 'Ready': 'Sẵn sàng',
@@ -193,7 +201,7 @@ export const VI = {
   // P8.3r: the menu's pane switches
   'Show or hide the {p} pane (Alt+{n})': 'Hiện hoặc ẩn khung {p} (Alt+{n})',
   'At least one pane stays open': 'Phải giữ ít nhất một khung', 'Narrow screen: {p} hidden to make room': 'Màn hình hẹp: đã ẩn {p} để có chỗ',
-  'Hide the Search pane': 'Ẩn khung Tìm kiếm', 'Hide the Book pane': 'Ẩn khung Sách',
+  'Hide the Search pane': 'Ẩn khung Tìm kiếm', 'Hide the Results pane': 'Ẩn khung Kết quả', 'Hide the Book pane': 'Ẩn khung Sách',
   'Leave out…': 'Loại trừ…', 'Leave out this book': 'Loại trừ sách này', 'Leave out every book by {a}': 'Loại trừ mọi sách của {a}', 'Left out: {x}': 'Đã loại trừ: {x}',
 };
 

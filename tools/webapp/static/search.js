@@ -17,7 +17,7 @@ export function SearchPane(p) {
   sc.innerHTML = `
   <form id="sf" autocomplete="off" class="sf">
     <div class="res-head"><label for="q" class="label">${tr('Search the library')}</label><span class="grow"></span>
-      <button type="button" class="btn icon sm2 pane-hide" data-tg="res" data-hide="res" title="${tr('Hide the Search pane')}" aria-label="${tr('Hide the Search pane')}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></button></div>
+      <button type="button" class="btn icon sm2 pane-hide" data-tg="res" data-hide="res" title="${tr('Hide the Search pane')}" aria-label="${tr('Hide the Search pane')}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
     <div class="qbar2">
       <input id="q" name="q" type="search" value="${esc(p.q || '')}" placeholder="${tr('Mc 4,26-34 · αὐτομάτη · regno di Dio · a question in any language')}" aria-label="${tr('Search')}">
       <button type="button" class="btn fbtn" id="fbtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="fpop" title="${tr('Search mode, where to search, Gospel, language, genre, author, year, authors and books left out')}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M6 10h8M8.5 15h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="fl">${tr('Filters')}</span>${act.length ? `<span class="badge" aria-label="${tr('{n} active', { n: act.length })}">${act.length}</span>` : ''}</button>

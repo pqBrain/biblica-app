@@ -119,6 +119,7 @@ from oscompat import ro_uri  # noqa: E402
 
 sys.path.insert(0, str(HERE))
 import render_worker  # noqa: E402
+import sources as SRC  # noqa: E402  (P5.11 Library sources view)
 import pdf_source as PS  # noqa: E402
 import chat as CHAT  # noqa: E402  (P8.3d Ask chatbot: chat.py)
 import admin as ADMIN  # noqa: E402  (P8.3l /admin: providers, keys, logs, history)
@@ -1351,7 +1352,8 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
               "/api/citations": app.citations,
               "/api/positions": app.positions, "/api/pdf_state": app.pdf_state,
               "/api/settings": app.settings, "/api/word": app.word, "/api/pages": app.pages,
-              "/api/version": app.version, "/api/update": lambda q: app.update_state()}
+              "/api/version": app.version,
+              "/api/sources": lambda q: SRC.query((M.data_root(), ROOT), q), "/api/update": lambda q: app.update_state()}
     posts = {"/api/report": app.report, "/api/settings": app.save_settings,
              "/api/settings/test": app.test_source, "/api/update/check": app.update_check,
              "/api/_reload": app.reload}

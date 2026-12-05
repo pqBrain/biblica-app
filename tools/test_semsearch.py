@@ -145,6 +145,29 @@ def test_incremental_index_and_prune(tmp_path):
         con.execute("select count(*) from chunks").fetchone()[0]
 
 
+def test_drop_named_paths(tmp_path, capsys):
+    """add_books: a book deleted from its folder leaves the index by path (`semsearch drop`),
+    while its library file may still be on disk; other files are untouched."""
+    db = tmp_path / "i.sqlite"
+    con = S.connect(db)
+    emb = FakeEmb()
+    S.check_model(con, emb)
+    a = book(tmp_path, "a", BODY)
+    b = book(tmp_path, "b", BODY[:6], book_id="bb", lang="it")
+    S.index_files(con, [a, b], emb, log=lambda *_: None)
+    n_a = con.execute("select count(*) from chunks where path = ?", (S.rel(a),)).fetchone()[0]
+    con.close()
+    assert S.main(["drop", "--db", str(db), S.rel(b), "library/not/there.md"]) == 0
+    st = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert st["dropped_files"] == 1 and st["dropped_chunks"] > 0
+    con = S.connect(db)
+    assert [r[0] for r in con.execute("select path from files")] == [S.rel(a)]
+    assert con.execute("select count(*) from chunks").fetchone()[0] == n_a
+    assert con.execute("select count(*) from vec").fetchone()[0] == n_a
+    with pytest.raises(SystemExit, match="no index"):
+        S.main(["drop", "--db", str(tmp_path / "missing.sqlite"), "x"])
+
+
 def test_model_mismatch_refused(tmp_path):
     con = S.connect(tmp_path / "i.sqlite")
     S.check_model(con, FakeEmb())

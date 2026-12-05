@@ -116,7 +116,8 @@ FILES = (("build/index/semsearch.sqlite", 2 * MiB),
          ("build/catalog.sqlite", 16 * MiB),
          ("build/open/verses.sqlite", 16 * MiB),
          ("build/open/lemmas.sqlite", 16 * MiB),
-         ("data/names/ubkt-2025.tsv", 16 * MiB))             # P8.6 UBKT names (not in the public app repo, decision 0070)
+         ("data/names/ubkt-2025.tsv", 16 * MiB),             # P8.6 UBKT names (not in the public app repo, decision 0070)
+         ("build/sources/onedrive_map.json", 16 * MiB))      # P5.11 Library sources view (private file list, decision 0097)
 TREES = (("library", 64), ("build/books", 64))
 MODEL_PIECE = 64 * MiB
 

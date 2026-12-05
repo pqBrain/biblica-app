@@ -646,17 +646,22 @@ def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_lo
     return st
 
 
-def prune(con, present: set[str]) -> int:
-    gone = [p for (p,) in con.execute("select path from files") if p not in present]
-    n = 0
-    for p in gone:
+def drop_paths(con, paths) -> dict:
+    """Delete these files' chunks, vectors and file rows (a book removed from the corpus)."""
+    n, files = 0, 0
+    for p in paths:
         ids = [c for (c,) in con.execute("select id from chunks where path = ?", (p,))]
         con.executemany("delete from vec where rowid = ?", [(c,) for c in ids])
         con.execute("delete from chunks where path = ?", (p,))
-        con.execute("delete from files where path = ?", (p,))
+        files += con.execute("delete from files where path = ?", (p,)).rowcount
         n += len(ids)
     con.commit()
-    return n
+    return {"dropped_files": files, "dropped_chunks": n}
+
+
+def prune(con, present: set[str]) -> int:
+    gone = [p for (p,) in con.execute("select path from files") if p not in present]
+    return drop_paths(con, gone)["dropped_chunks"]
 
 
 # ---------------------------------------------------------------- search
@@ -2236,6 +2241,18 @@ def cmd_index(a) -> int:
     return 0
 
 
+def cmd_drop(a) -> int:
+    """Remove named library paths from an index (add_books, books deleted from the folders;
+    run on a staged copy, then the side files are updated by tools/index_update.py)."""
+    if not Path(a.db).exists():
+        raise SystemExit(f"no index at {a.db}")
+    con = connect(a.db)
+    st = drop_paths(con, a.paths)
+    con.close()
+    print(json.dumps(st))
+    return 0
+
+
 def cmd_vecq_index(a) -> int:
     print(json.dumps(build_vecq(a.db, a.out)))
     return 0
@@ -2483,6 +2500,9 @@ def main(argv: list[str] | None = None) -> int:
     i.add_argument("--all", action="store_true", help="every library file; drops removed files")
     i.add_argument("--prune", action="store_true", help="drop chunks of files no longer on disk")
     model_args(i)
+    dr = sub.add_parser("drop", help="delete these library paths' chunks, vectors and file rows")
+    dr.add_argument("paths", nargs="+", help="index paths, e.g. 'library/Commentari - Marco/X.pdf.md'")
+    dr.add_argument("--db", type=Path, default=DEFAULT_DB)
     s = sub.add_parser("search")
     s.add_argument("query")
     s.add_argument("-k", type=int, default=20)
@@ -2537,7 +2557,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-q", type=int, default=20)
     model_args(p)
     a = ap.parse_args(argv)
-    return {"index": cmd_index, "fts-index": cmd_fts_index, "vecq-index": cmd_vecq_index, "search": cmd_search, "eval": cmd_eval, "score": cmd_eval, "chunks": cmd_chunks,
+    return {"index": cmd_index, "drop": cmd_drop, "fts-index": cmd_fts_index, "vecq-index": cmd_vecq_index, "search": cmd_search, "eval": cmd_eval, "score": cmd_eval, "chunks": cmd_chunks,
             "stats": cmd_stats, "precision": cmd_precision}[a.cmd](a)
 
 

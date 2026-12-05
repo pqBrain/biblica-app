@@ -125,7 +125,7 @@ def test_inputs_do_not_zoom_on_focus(pw, browsers, server):
         ctx.close()
 
 
-NAVS = "#tabbar, .ws-tabs, #panes"   # the panes' controls (the two pages are not panes, P8.3s)
+NAVS = "#tabbar, .ws-tabs, #panes, .rail"   # the panes' controls (the two pages are not panes, P8.3s)
 
 
 def _visible_navs(page):

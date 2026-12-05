@@ -319,3 +319,17 @@ main#view { padding: 24px 28px 60px }
 .wsp.ws-verse .res-sc { padding: 16px 20px 48px }
 .shell.rd-off .wsp.ws-verse .res-sc > * { max-width: 1280px }
 .side.top .pages .ns { display: none }
+
+/* P8.3t: from 900 px no pane switches in the top bar: a folded pane is a rail where it was */
+.rail { display: none }
+@media (min-width: 900px) {
+  .side.top .panes { display: none }
+  .rail { display: flex; flex-direction: column; align-items: center; gap: 14px; flex: 0 0 40px; width: 40px; position: sticky; top: var(--top-h); z-index: 24;
+    height: calc(var(--app-h) - var(--top-h)); padding: 14px 0; border: 0; border-right: 1px solid var(--line); background: var(--line2); color: var(--ink2); font: inherit; cursor: pointer }
+  .rail[hidden] { display: none }
+  .rail-chat { border-right: 0; border-left: 1px solid var(--line) }
+  .rail:hover { background: var(--acc-bg2); color: var(--acc-ink) }
+  .rail svg { width: 16px; height: 16px; flex: 0 0 16px }
+  .rail-l { writing-mode: vertical-rl; font-weight: 700; font-size: 14px; white-space: nowrap }
+  .shell.ask-full .dock { flex: 1 1 1px; min-width: 0 }
+}

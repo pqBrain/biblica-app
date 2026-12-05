@@ -160,6 +160,8 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .vhead { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 16px }
 .vhead input { width: 220px; height: 40px; border: 1.5px solid var(--acc); font-family: var(--serif); font-size: 18px }
 .vhead h1 { margin: 0; font-family: var(--serif); font-size: 24px }
+.vhead { position: relative; padding-right: 36px }
+.vhead > .pane-hide { position: absolute; right: 0; top: 6px }
 .bt { overflow-x: auto; margin-bottom: 18px }
 .bt-grid { display: grid; min-width: 720px }
 .bt-grid > div { padding: 10px 14px; border-bottom: 1px solid var(--line2); border-left: 1px solid var(--line2); font-family: var(--serif); font-size: 16px; line-height: 1.55 }
@@ -298,3 +300,26 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .update-hist { margin: 6px 0; padding-left: 18px; }
 .update-hist .ok { color: var(--ok); }
 .update-hist .err { color: var(--err); }
+
+/* P5.11 Library sources: folder tree with a stacked status bar per folder */
+.src-crumbs { font-size: 13px; margin-bottom: 6px; word-break: break-word }
+.src-head { margin-bottom: 8px }
+.src-bar .sb { height: 10px }
+.src-legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px }
+.src-f { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--ink2); text-decoration: none; background: var(--panel) }
+.src-f.on { background: var(--acc-bg); border-color: var(--acc); color: var(--acc-ink); font-weight: 600 }
+.src-t { width: 100%; border-collapse: collapse; font-size: 13px }
+.src-t th { text-align: left; font-weight: 600; color: var(--mute); border-bottom: 1px solid var(--line); padding: 6px 8px }
+.src-t td { border-bottom: 1px solid var(--line2); padding: 6px 8px; vertical-align: middle }
+.src-t .num { text-align: right; white-space: nowrap }
+.src-t td:first-child { word-break: break-word }
+.src-dir a { text-decoration: none; font-weight: 500 }
+.src-barc { width: 30% }
+.sb { display: flex; width: 100%; min-width: 60px; height: 8px; border-radius: 4px; overflow: hidden; background: var(--line2) }
+.sb-seg { display: block; min-width: 2px }
+.sb-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50% }
+.sb-done { background: #2F7D4F } .sb-in_progress { background: #2C4A8C } .sb-skipped { background: #B08A3E }
+.sb-triage { background: #7A5BB0 } .sb-candidate { background: #8FB3E0 } .sb-not_started { background: #D3D7DE }
+.src-st.sb-t-done { background: var(--ok-bg); color: var(--ok) } .src-st.sb-t-in_progress { background: var(--acc-bg); color: var(--acc-ink) }
+.src-st.sb-t-skipped { background: var(--warn-bg); color: var(--warn) }
+@media (max-width: 640px) { .src-t .src-barc { width: 25% } .src-t th:nth-child(3), .src-t td:nth-child(3) { display: none } }

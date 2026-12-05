@@ -264,15 +264,16 @@ def test_chat_panel_show_hide_persist(open_page):
     page = p.go()
     expect(page.locator("#chat-root")).to_be_visible()
     expect(page.locator("#shell")).to_have_class(re.compile(r"\bchat-on\b"))
-    sw = page.locator("#panes [data-pane=chat]")
-    expect(sw).to_have_attribute("aria-pressed", "true")
+    rail = page.locator(".rail-chat")                    # P8.3t: the folded pane's rail
+    expect(rail).to_be_hidden()
+    expect(page.locator("#panes")).to_be_hidden()
     page.click("#chat-hide")
     expect(page.locator("#shell")).not_to_have_class(re.compile(r"\bchat-on\b"))
-    expect(sw).to_have_attribute("aria-pressed", "false")
+    expect(rail).to_be_visible()
     page.reload()
     ready(page, p)
     expect(page.locator("#shell")).not_to_have_class(re.compile(r"\bchat-on\b"))
-    sw.click()                                           # P8.3r: the menu's switch brings it back
+    rail.click()                                         # P8.3t: the rail brings it back
     expect(page.locator("#chat-root")).to_be_visible()
     # the same panel on the verse page
     page.fill("#chat-input", "draft kept")
@@ -513,7 +514,7 @@ def test_phone_375(open_page, server):
 
 
 def test_reader_hides_and_ask_shares_it(open_page, server):
-    """P8.3q, P8.3r: three independent panes, each with a switch in the menu. The Reader hides
+    """P8.3q, P8.3r: three independent panes, each folding into a rail (P8.3t). The Reader hides
     (the results take its place) and comes back; hiding Search and Book leaves Ask Biblica full
     width; the last pane cannot be hidden; #/ask keeps the book in the same Reader."""
     need_library(server)
@@ -527,24 +528,26 @@ def test_reader_hides_and_ask_shares_it(open_page, server):
     expect(sh).to_have_class(re.compile(r"\brd-off\b"))
     expect(page.locator("#rd")).to_be_hidden()
     expect(page.locator("#ws-res")).to_be_visible()
-    expect(page.locator("#panes [data-pane=rd]")).to_have_attribute("aria-pressed", "false")
-    page.click("#panes [data-pane=rd]")
+    expect(page.locator(".rail-rd")).to_be_visible()
+    page.click(".rail-rd")
     expect(sh).not_to_have_class(re.compile(r"\brd-off\b"))
     page.evaluate("window.__strip = document.querySelector('#strip')")
     # only Ask Biblica: it fills the page; its hide button goes (one pane always stays)
-    page.click("#panes [data-pane=res]")
-    page.click("#panes [data-pane=rd]")
+    page.click("#ws-res [data-hide=res]")
+    page.click(".rd-head .rd-hide")
     expect(sh).to_have_class(re.compile(r"\bask-full\b"))
+    boxes = [page.locator(s).bounding_box() for s in (".rail-res", ".rail-rd", "#dock")]
+    assert boxes[0]["x"] < boxes[1]["x"] < boxes[2]["x"] and len({b["y"] for b in boxes}) == 1, boxes
     expect(page.locator("#view")).to_be_hidden()
     expect(page.locator("#chat-hide")).to_be_hidden()
-    page.click("#panes [data-pane=chat]")
+    page.keyboard.press("Alt+Digit3")
     expect(sh).to_have_class(re.compile(r"\bask-full\b"))
     expect(page.locator("#toast")).to_contain_text("At least one pane")
-    page.click("#panes [data-pane=rd]")
+    page.click(".rail-rd")
     expect(page.locator("#rd")).to_be_visible()
     assert page.evaluate("document.querySelector('#strip') === window.__strip"), "the Reader was rebuilt"
     # #/ask keeps the book in the same Reader
-    page.click("#panes [data-pane=res]")
+    page.click(".rail-res")
     page.evaluate("location.hash = '#/ask?' + new URLSearchParams([...new URLSearchParams(location.hash.split('?')[1])].filter(([k]) => ['book', 'pdf', 'hl', 'line', 'printed'].includes(k)))")
     page.wait_for_url(re.compile(r"#/ask\?book="))
     expect(page.locator("#rd")).to_be_visible()
@@ -597,11 +600,12 @@ def test_desktop_1440_layout(open_page, server):
         expect(page.locator(sel)).to_be_visible()
     expect(page.locator(".ws-tabs")).to_be_hidden()
     no_hscroll(page)
-    # P8.3s: the top bar holds the two pages and the three switches, all on
+    # P8.3t: all three panes on: no rail, and no switches in the top bar
     expect(page.locator("[data-nav=search]")).to_have_class(re.compile(r"\bon\b"))
     for k in ("res", "rd", "chat"):
-        expect(page.locator(f"#panes [data-pane={k}]")).to_have_attribute("aria-pressed", "true")
-    # hide the results with their hide button, bring them back with the menu's switch (Alt+1)
+        expect(page.locator(f".rail-{k}")).to_be_hidden()
+    expect(page.locator("#panes")).to_be_hidden()
+    # fold the results with their chevron, bring them back with Alt+1
     page.click("#ws-res [data-hide=res]")
     expect(page.locator("#shell")).to_have_class(re.compile(r"\bres-off\b"))
     page.keyboard.press("Alt+Digit1")
@@ -720,3 +724,23 @@ def test_settings_ai_key_test_and_answer(open_page, server):
         expect(page.locator(".msg.asst .md").last).to_contain_text("Risposta di prova", timeout=30000)
     finally:
         _post(p.base, "/api/admin/key/delete", {"provider": "openai"})   # later tests use the fake CLI
+
+
+def test_library_sources_tree_and_filter(open_page, server):
+    """P5.11 Library sources: the menu link opens the OneDrive folder tree; a folder drills down,
+    a status chip filters the files and is pressed. Without a map (CI) the page says so."""
+    p = open_page()
+    page = p.go("#/sources")
+    expect(page.locator("h1.page-h")).to_be_visible(timeout=15000)
+    if page.locator(".src-t").count() == 0:
+        expect(page.locator(".card.empty")).to_be_visible()
+        return
+    first = page.locator(".src-dir a").first
+    name = first.inner_text().strip(" 📁")
+    first.click()
+    expect(page.locator(".src-crumbs")).to_contain_text(name)
+    page = p.go("#/sources?path=" + quote("04. Commentari - Vangeli"))
+    chip = page.locator(".src-f[data-st=done]")
+    chip.click()
+    expect(page.locator(".src-f[data-st=done]")).to_have_attribute("aria-pressed", "true")
+    assert "status=done" in page.url

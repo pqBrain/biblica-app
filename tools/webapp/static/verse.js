@@ -35,6 +35,7 @@ export async function Verse(p) {
     <input id="vref" type="text" value="${esc(ref ? osisLabel(ref.includes('.') ? ref : '') || ref : '')}" placeholder="Mc 4,26-29">
     <button class="btn primary">${tr('Open')}</button>
     <h1 id="vtitle">${ref ? esc(osisLabel(ref) || ref) : tr('Verse workspace')}</h1><span class="mute" id="vsub"></span>
+    <button type="button" class="btn icon sm2 pane-hide" data-tg="res" data-hide="res" title="${tr('Hide the Results pane')}" aria-label="${tr('Hide the Results pane')}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </form>
   <div id="vbody">${ref ? `<div class="card empty"><span class="spinner"></span>${tr('Loading…')}</div>` : `<div class="card empty">${tr('Type a verse or a pericope (any style: {ex}) to see the Greek, Latin and English texts side by side and every book that discusses it.', { ex: '<code>Mc 4,26-29</code>, <code>Mt 5:3-12</code>' })}</div>`}</div>`;
   $('#vf').onsubmit = e => { e.preventDefault(); const v = $('#vref').value.trim(); if (v) location.hash = '#/verse?ref=' + encodeURIComponent(v); };

@@ -29,8 +29,8 @@ export async function fixPdf(p) {
   const d = want ? +want - +pg.printed_page : 0;
   return d && Math.abs(d) <= 40 ? { ...p, pdf: p.pdf + d, cited: p.pdf + d, fixed: true } : { ...p, fixed: true };
 }
-/** the hide button of every pane (results, Reader, Ask Biblica): the same mark, the same place */
-export const HIDE_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+/** the hide button of every pane (results, Reader, Ask Biblica): a chevron toward the edge it folds to (P8.3t), the same place */
+export const HIDE_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 /* build the panel inside #dock (once at start, again when the interface language changes) */
 export function mountDock() {
   const dock = document.getElementById('dock'); if (!dock) return;

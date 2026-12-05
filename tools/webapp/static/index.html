@@ -37,6 +37,7 @@
     <button type="button" class="side-more" id="side-more" aria-label="Menu" title="Menu" aria-expanded="false" aria-controls="side-pan"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     </div>
     <div class="side-pan" id="side-pan">
+      <a href="#/sources" data-nav="sources"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3.6l1.6 2h6.8a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="nl">Library sources</span></a>
       <a href="#/settings" data-nav="settings"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="nl">Settings</span></a>
       <button type="button" class="side-report" id="side-report" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 17V3.5M4.5 4h10l-2.2 3.5 2.2 3.5h-10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg><span class="nl">Report an error on this page</span></button>
       <div class="seg side-lang" role="group" aria-label="Language"><button type="button" data-uilang="vi" aria-pressed="false">VI</button><button type="button" data-uilang="en" aria-pressed="true">EN</button></div>
@@ -44,8 +45,11 @@
       <div class="side-status" id="side-status">Connecting…</div>
     </div>
   </nav>
+  <button type="button" class="rail rail-res" data-rail="res" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="rail-l">Results</span></button>
   <main id="view" tabindex="-1"></main>
+  <button type="button" class="rail rail-rd" data-rail="rd" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="rail-l">Book</span></button>
   <aside class="dock" id="dock" aria-label="Ask Biblica"><div class="dock-gutter" id="dock-gutter" aria-hidden="true"></div></aside>
+  <button type="button" class="rail rail-chat" data-rail="chat" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="rail-l">Ask Biblica</span></button>
 </div>
 <nav class="tabbar" id="tabbar" aria-label="Panes">
   <button type="button" data-bt="res"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m12.4 12.4 4.3 4.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="tl">Search</span></button>

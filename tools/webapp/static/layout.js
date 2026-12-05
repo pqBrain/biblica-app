@@ -1,8 +1,8 @@
 /* ---------- layout (P8.3g, P8.3q, P8.3r) ----------
    One shell for every page: the menu (left), the page, and Ask Biblica (right). Search, Read and
-   Ask are one workspace of three panes that the user shows or hides (P8.3r): the switches
-   Search / Book / Ask Biblica at the top of the menu, Alt+1 / Alt+2 / Alt+3, and the hide button
-   in each pane's header. At least one pane stays open; from 900 to 1199 px at most two show (the
+   Ask are one workspace of three panes that the user shows or hides (P8.3r, P8.3t): the chevron in
+   each pane's header folds it into a rail where it was, a click on the rail opens it again, and
+   Alt+1 / Alt+2 / Alt+3 do both. From 768 to 899 px the top bar's switches pick the tab. At least one pane stays open; from 900 to 1199 px at most two show (the
    pane turned on longest ago gives way); below 900 px the panes are tabs (Results / Book / Ask)
    and the switches pick the tab. On Verse and Settings, Ask Biblica is the right panel (a drawer
    below 1200 px) and a switch goes back to the workspace. What the user chose is kept in
@@ -97,6 +97,13 @@ export function applyLayout() {
     const l = $('.nl', a); if (l) l.textContent = tr(paneName(k));
     a.title = tr('Show or hide the {p} pane (Alt+{n})', { p: tr(paneName(k)), n: i + 1 });
   });
+  // P8.3t: from 900 px a folded pane is a rail where it was (on Settings only Ask Biblica)
+  $$('[data-rail]').forEach(b => {
+    const k = /** @type {'res' | 'rd' | 'chat'} */ (b.dataset.rail);
+    b.hidden = nar || (ws ? p[k] || !!UI.focus : k !== 'chat' || chatOpen());
+    const l = $('.rail-l', b); if (l) l.textContent = tr(paneName(k));
+    b.title = tr('Show or hide the {p} pane (Alt+{n})', { p: tr(paneName(k)), n: PANES.indexOf(k) + 1 });
+  });
   // a pane's own hide button goes when it is the only pane left
   $$('[data-hide]').forEach(b => { b.hidden = !nar && ws && n === 1 && !!p[b.dataset.hide || '']; });
   $$('[data-tg="focus"]').forEach(b => { b.setAttribute('aria-pressed', String(!!UI.focus)); b.title = UI.focus ? tr('Leave focus mode (Esc)') : tr('Focus: only the book (F)'); });
@@ -145,8 +152,8 @@ export function toggleRes(on) { setPane('res', on); }
 export function toggleRd(on) { setPane('rd', on); }
 export function toggleFocus(on) { UI.focus = on === undefined ? !UI.focus : !!on; if (UI.focus) PS().rd = true; saveUi(); applyLayout(); }
 document.addEventListener('click', e => {
-  const sw = /** @type {HTMLElement | null} */ (closest(e, '[data-pane]'));
-  if (sw) { e.preventDefault(); paneClick(/** @type {any} */ (sw.dataset.pane)); return; }
+  const sw = /** @type {HTMLElement | null} */ (closest(e, '[data-pane], [data-rail]'));
+  if (sw) { e.preventDefault(); paneClick(/** @type {any} */ (sw.dataset.pane || sw.dataset.rail)); return; }
   const t = closest(e, '[data-tg]'); if (!t) return;
   e.preventDefault();
   if (t.dataset.tg === 'chat') toggleChat();
