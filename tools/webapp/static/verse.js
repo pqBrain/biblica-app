@@ -158,7 +158,7 @@ export function vbook(b, pm) {
 
 export function byGenre(books, pm) {
   if (!books.length) return `<div class="card empty">${tr('No book in the library cites this passage.')}</div>`;
-  const order = ['exegetical', "translator's handbook", 'patristic', 'background', 'homiletic', 'devotional', 'other'];
+  const order = ['exegetical', "translator's handbook", 'patristic', 'background', 'homiletic', 'devotional', 'study', 'thesis', 'other'];
   const g = new Map();
   for (const b of books) { const k = (b.genre || []).find(x => x !== 'bible text') || 'other'; if (!g.has(k)) g.set(k, []); g.get(k).push(b); }
   const groups = [...g.entries()].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));

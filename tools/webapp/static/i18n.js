@@ -31,7 +31,7 @@ export const VI = {
 
   // genres (catalog values, shown translated)
   'exegetical': 'chú giải', "translator's handbook": 'cẩm nang cho người dịch', 'patristic': 'giáo phụ',
-  'background': 'bối cảnh', 'homiletic': 'giảng thuyết', 'devotional': 'linh đạo', 'other': 'khác', 'bible text': 'bản văn Kinh Thánh',
+  'background': 'bối cảnh', 'homiletic': 'giảng thuyết', 'devotional': 'linh đạo', 'study': 'chuyên khảo', 'thesis': 'luận án', 'other': 'khác', 'bible text': 'bản văn Kinh Thánh',
   'patristic catena': 'tuyển tập giáo phụ', 'theological': 'thần học', 'introduction': 'nhập môn', 'reference': 'tra cứu',
 
   // Search

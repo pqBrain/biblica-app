@@ -378,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
         s.add_argument("--author")
         s.add_argument("--year", help="1980 or 1980-1999")
         s.add_argument("--genre", help="exegetical, patristic (Fathers), \"translator's handbook\" "
-                                       "(translator), background, homiletic, devotional, \"bible text\"; "
+                                       "(translator), background, homiletic, devotional, study, thesis, \"bible text\"; "
                                        "comma for any of several")
         s.add_argument("--library", help="generation: v1 (after P5) or v0")
         s.add_argument("--run", help="run_id prefix, e.g. 2026-11-24-p5")

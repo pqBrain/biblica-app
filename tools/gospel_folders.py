@@ -21,6 +21,11 @@ FOLDERS: dict[str, str] = {
     "01.Matteo-Commentari": "Matt",
     "Commentari - Luca": "Luke",
     "Commentari - Giovanni": "John",
+    # P5.14 (decision 0103): studies, devotional books and theses on Matthew (genre by folder,
+    # tools/frontmeta.py FOLDER_GENRE)
+    "02.Matteo-Saggi": "Matt",
+    "01a. Matteo-Spirituale": "Matt",
+    "02a. Thesis": "Matt",
 }
 # OSIS book -> the English name used in front matter `gospel` and the search filters
 NAME: dict[str, str] = {"Matt": "Matthew", "Mark": "Mark", "Luke": "Luke", "John": "John"}
@@ -32,6 +37,9 @@ ONEDRIVE: dict[str, str] = {
     "01.Matteo-Commentari": "BIBLICA/00. MATTEO/01.Matteo-Commentari",
     "Commentari - Luca": "BIBLICA/04. Commentari - Vangeli/Commentari - Luca",
     "Commentari - Giovanni": "BIBLICA/04. Commentari - Vangeli/Commentari - Giovanni",
+    "02.Matteo-Saggi": "BIBLICA/00. MATTEO/02.Matteo-Saggi",
+    "01a. Matteo-Spirituale": "BIBLICA/00. MATTEO/01a. Matteo-Spirituale",
+    "02a. Thesis": "BIBLICA/00. MATTEO/02a. Thesis",
     "04. Commentari - Vangeli": "BIBLICA/04. Commentari - Vangeli",
     "Gospels - Catholic": "BIBLICA/04. Commentari - Vangeli/Gospels - Catholic",
     "Tieng Viet": "BIBLICA/04. Commentari - Vangeli/Tiếng Việt",

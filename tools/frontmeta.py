@@ -7,6 +7,7 @@ file. No book text is read.
 genre (a list; a book can have several), values from decision 0027:
 
     exegetical, patristic, translator's handbook, background, homiletic, devotional
+    + study and thesis (P5.14, decision 0103: by folder when no rule matches, FOLDER_GENRE)
     + "bible text" for open Bible texts (SBLGNT, Vulgate, KJV …; a default chosen here)
 
 Each rule is a regex on one field (title + subtitle, series, authors) with a confidence. A
@@ -30,12 +31,18 @@ import re
 import unicodedata
 
 GENRES = ["exegetical", "patristic", "translator's handbook", "background", "homiletic",
-          "devotional", "bible text"]
+          "devotional", "study", "thesis", "bible text"]
+# P5.14 (decision 0103): a book in one of these folders that no title or series rule places
+# takes the folder's genre (a monograph is a study, not a commentary). Rules still win, so a
+# commentary filed among the studies stays exegetical.
+FOLDER_GENRE = {"02.Matteo-Saggi": "study", "02a. Thesis": "thesis", "01a. Matteo-Spirituale": "devotional"}
 ALIASES = {"fathers": "patristic", "father": "patristic", "patristics": "patristic",
            "translator": "translator's handbook", "translators": "translator's handbook",
            "handbook": "translator's handbook", "translator's": "translator's handbook",
            "translators handbook": "translator's handbook", "exegesis": "exegetical",
-           "homily": "homiletic", "preaching": "homiletic", "bible": "bible text"}
+           "homily": "homiletic", "preaching": "homiletic", "bible": "bible text",
+           "studies": "study", "monograph": "study", "monographs": "study", "saggi": "study",
+           "theses": "thesis", "dissertation": "thesis", "dissertations": "thesis", "tesi": "thesis"}
 RANK = {"high": 3, "medium": 2, "low": 1}
 
 
@@ -119,7 +126,7 @@ EXCLUSIVE_EXEGETICAL = re.compile(r"exeget|esege|greek text|critical|commentary 
 def classify_genre(*, title: str | None = None, subtitle: str | None = None,
                    volume_title: str | None = None, series: str | None = None,
                    authors: list[str] | None = None, work_kind: str | None = None,
-                   source_kind: str | None = None) -> tuple[list[str], str, list[str]]:
+                   source_kind: str | None = None, folder: str | None = None) -> tuple[list[str], str, list[str]]:
     """(genres in GENRES order, confidence high|medium|low, reasons)."""
     if source_kind == "bible_text" or work_kind == "bible_text":
         return ["bible text"], "high", ["Bible text"]
@@ -143,6 +150,8 @@ def classify_genre(*, title: str | None = None, subtitle: str | None = None,
         # commentary or a homily; an explicit exegetical title does
         if hits["exegetical"][1] != "exegetical title":
             del hits["exegetical"]
+    if not hits and folder in FOLDER_GENRE:
+        return [FOLDER_GENRE[folder]], "medium", [f"folder {folder} (no title rule)"]
     if not hits:
         if GOSPEL_TITLE.search(fields["title"]):
             return ["exegetical"], "medium", ["default: title names a Gospel, no other rule"]
