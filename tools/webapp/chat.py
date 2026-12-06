@@ -230,7 +230,9 @@ def context_hint(ctx) -> str:
 
 WEB_OFF_HINT = ("\n\n[Web search is off for this question (the user chose the library only): do not "
                 "use catholic_search, web_read or any web search; answer from the library, and from "
-                "general knowledge only in its labelled paragraph.]")
+                "general knowledge only in its labelled paragraph. If a Church web source would answer "
+                "better, say that the user can turn on the \"Web search\" switch (Vietnamese: \"Tìm "
+                "internet\") by the question box.]")
 
 
 def write_mcp_config(port: int, key: str, path: Path | None = None) -> Path:
