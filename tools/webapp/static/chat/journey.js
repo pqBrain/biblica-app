@@ -6,8 +6,8 @@
 import { LS } from '../state.js';
 
 const STORE_NAME = 'biblica.journey.v1', MAXB = 6, MAXS = 8, MAXV = 6;
-/** @type {{ reading: any, books: any[], searches: string[], verses: string[], on: boolean }} */
-export const J = Object.assign({ reading: null, books: [], searches: [], verses: [], on: true }, LS.get(STORE_NAME) || {});
+/** @type {{ reading: any, books: any[], searches: string[], verses: string[], on: boolean }} (P8.8b: always on; the user can clear it) */
+export const J = Object.assign({ reading: null, books: [], searches: [], verses: [] }, LS.get(STORE_NAME) || {}, { on: true });
 let timer = 0;
 const changed = () => {
   LS.set(STORE_NAME, J);
@@ -45,7 +45,6 @@ export function noteVerse(/** @type {any} */ ref) {
   J.verses = [ref, ...J.verses.filter(x => x !== ref)].slice(0, MAXV);
   changed();
 }
-export function setJourneyOn(/** @type {boolean} */ on) { J.on = !!on; changed(); }
 export function clearJourney() { Object.assign(J, { reading: null, books: [], searches: [], verses: [] }); changed(); }
 /** the book open now (the URL names it), or null */
 export function reading() { const id = openBookId(); return J.reading && id && J.reading.book === id ? J.reading : null; }
@@ -56,7 +55,6 @@ export function verseNow() {
 }
 /** what the chat sends with a question (null when the user turned it off or there is nothing) */
 export function journeyContext() {
-  if (!J.on) return null;
   const r = reading(), v = verseNow();
   const ctx = { reading: r, books: J.books.slice(0, 5), searches: J.searches.slice(0, 6), verses: J.verses.slice(0, 6), verse: v || null };
   return ctx.reading || ctx.books.length || ctx.searches.length || ctx.verses.length || ctx.verse ? ctx : null;

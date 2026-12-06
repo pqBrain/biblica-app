@@ -137,6 +137,8 @@ export interface ChatMessage {
   role: 'user' | 'asst';
   text: string;
   queued?: boolean;
+  /** P8.8b: the web switch when the question was sent */
+  web?: boolean;
   live?: boolean;
   pending?: boolean;
   status?: string;
@@ -180,6 +182,8 @@ export interface ChatState {
   info: { model: string; [k: string]: unknown } | null;
   /** P8.3l: this browser asked the server not to save its conversations */
   nosave: boolean;
+  /** P8.8b: the "web search" switch: also look in reputable Catholic web sources */
+  web: boolean;
 }
 
 declare global {

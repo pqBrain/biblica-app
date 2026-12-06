@@ -62,8 +62,9 @@ def build_argv(model: str, mcp_config: Path, prompt: str, resume: str | None = N
     CLI use its WebSearch tool as well; every other built-in tool stays off."""
     if model not in MODELS:
         raise ValueError(f"model must be one of {sorted(MODELS)}")
-    allowed = ALLOWED_TOOLS + ([WEB_BUILTIN] if web else [])
-    denied = [t for t in DENIED_TOOLS if not (web and t == WEB_BUILTIN)]
+    web_mcp = [f"mcp__biblica__{t}" for t in ("catholic_search", "web_read")]
+    allowed = [t for t in ALLOWED_TOOLS if web or t not in web_mcp] + ([WEB_BUILTIN] if web else [])
+    denied = [t for t in DENIED_TOOLS if not (web and t == WEB_BUILTIN)] + ([] if web else web_mcp)
     argv = [claude or find_claude(),
             "-p", "--model", model,
             "--output-format", "stream-json", "--verbose", "--include-partial-messages",

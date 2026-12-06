@@ -53,7 +53,7 @@ export function begin(u) {
   if (i < 0) { S.messages.push(u); i = S.messages.length - 1; }
   u.queued = false;
   /** @type {import('../types').ChatMessage} */
-  const a = { role: 'asst', text: '', live: true, pending: true, status: t('starting'), steps: [], cmid: rid(12), seq: 0, q: u.text, t0: Date.now() };
+  const a = { role: 'asst', text: '', live: true, pending: true, status: t('starting'), steps: [], cmid: rid(12), seq: 0, q: u.text, t0: Date.now(), web: S.web };
   S.messages.splice(i + 1, 0, a);
   S.busy = true; setBusyUi(); renderList(); persist();
   run(a, true);
@@ -69,7 +69,7 @@ export async function run(a, post) {
     try {
       let r;
       if (post) {
-        r = await fetch('/api/chat', { method: 'POST', signal: ctrl.signal, cache: 'no-store', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ message: a.q, conversation: S.conv, cmid: a.cmid, save: !S.nosave, lang: UILANG, ui: UI_VERSION, context: journeyContext() }) });
+        r = await fetch('/api/chat', { method: 'POST', signal: ctrl.signal, cache: 'no-store', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ message: a.q, conversation: S.conv, cmid: a.cmid, save: !S.nosave, lang: UILANG, ui: UI_VERSION, context: journeyContext(), web: a.web !== false }) });
       } else {
         const qs = a.turn ? { turn: a.turn, after: a.seq } : { conversation: S.conv, cmid: a.cmid, after: a.seq };
         r = await fetch('/api/chat/stream?' + new URLSearchParams(qs), { signal: ctrl.signal, cache: 'no-store', headers: { Accept: 'text/event-stream' } });

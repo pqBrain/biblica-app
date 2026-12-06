@@ -24,6 +24,7 @@ import uuid
 
 import keystore
 from providers import tools as T
+from providers import web as W
 from providers.base import Provider, Result, TurnContext, cost
 from providers.http import HttpError, NetError, Transport, classify
 from providers.loop import MAX_OUTPUT, MAX_STEPS, TextOut, ToolRunner, history, model_ok
@@ -83,9 +84,9 @@ class OpenAiApi(Provider):
     def _headers(self, key: str) -> dict:
         return {"Authorization": f"Bearer {key}"}
 
-    def _tools(self) -> list[dict]:
+    def _tools(self, web: bool = True) -> list[dict]:
         return [{"type": "function", "name": t["name"], "description": t["description"],
-                 "parameters": t["input_schema"], "strict": False} for t in T.tools()]
+                 "parameters": t["input_schema"], "strict": False} for t in T.tools(web)]
 
     def run(self, ctx: TurnContext, cfg: dict) -> Result:
         key = keystore.get("openai")
@@ -110,7 +111,7 @@ class OpenAiApi(Provider):
             if ctx.left() <= 0:
                 err = ("timeout", "")
                 break
-            body = {"model": model, "instructions": ctx.prompt, "input": items, "tools": self._tools(),
+            body = {"model": model, "instructions": ctx.prompt, "input": items, "tools": self._tools(W.enabled(cfg)),
                     "stream": True, "store": False, "max_output_tokens": MAX_OUTPUT,
                     "reasoning": {"effort": effort}, "include": ["reasoning.encrypted_content"]}
             final = None
@@ -235,9 +236,9 @@ class OpenAiCompat(Provider):
         key = keystore.get("openai_compat")
         return {"Authorization": f"Bearer {key}"} if key else {}
 
-    def _tools(self) -> list[dict]:
+    def _tools(self, web: bool = True) -> list[dict]:
         return [{"type": "function", "function": {"name": t["name"], "description": t["description"],
-                                                  "parameters": t["input_schema"]}} for t in T.tools()]
+                                                  "parameters": t["input_schema"]}} for t in T.tools(web)]
 
     def run(self, ctx: TurnContext, cfg: dict) -> Result:
         base, model = self.base(cfg), self.model_id(ctx.model, cfg)
@@ -259,7 +260,7 @@ class OpenAiCompat(Provider):
             if ctx.left() <= 0:
                 err = ("timeout", "")
                 break
-            body = {"model": model, "messages": msgs, "tools": self._tools(), "stream": True,
+            body = {"model": model, "messages": msgs, "tools": self._tools(W.enabled(cfg)), "stream": True,
                     "stream_options": {"include_usage": True}}
             calls: dict[int, dict] = {}
             step_text: list[str] = []

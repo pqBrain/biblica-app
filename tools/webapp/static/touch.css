@@ -163,10 +163,10 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   .msg-fb .btn, .msg-fb .btn.fb { min-width: 44px }   /* the answer's thumbs (P8.3l) */
   /* P8.8: the reading-journey suggestions and the follow-up questions: 14 px, 40 px tall; the
      journey strip steps aside while typing, so the on-screen keyboard leaves the box visible */
-  .ctx-chips .btn, .msg-next .btn, .ctx-tog, .ctx-what { font-size: 14px }
+  .msg-next .btn, .ctx-what { font-size: 14px }
   .ctx-clear { width: 40px; height: 40px }
-  .ctx-tog { min-height: 40px }
-  #chat-root:has(#chat-input:focus) .chat-ctx { display: none }
+  #chat-web .cl { display: none }
+  #chat-web { width: 44px; padding: 0; justify-content: center }
   /* the closed page tools drawer waits off to the right: keep it out of the page's width */
   .rd-body { overflow: clip }
   .xmenu > summary { width: 44px; height: 40px; margin: 0 }

@@ -635,3 +635,20 @@ def test_live_cli_has_only_biblica_tools_and_cannot_run_shell_or_read_files(web,
     assert "localhost" not in (result.get("result") or "").lower() or "broadcasthost" not in (result.get("result") or "")
     (Path(os.environ.get("BIBLICA_CHAT_LIVE_OUT", tmp_path)) / "live_security.json").write_text(
         json.dumps({"tools": init["tools"], "used": used, "answer": (result.get("result") or "")[:1500]}, ensure_ascii=False, indent=1))
+
+
+def test_web_switch_off_keeps_the_turn_in_the_library(tmp_path, fake_cli):
+    """P8.8b: the page's "web search" switch off: no web tools for the CLI, a note to the model."""
+    exe, rec = fake_cli
+    svc = service(tmp_path, exe)
+    svc.turn("Hội Thánh dạy gì về Mc 4?", None, None, lambda e: None, web=False)
+    c = calls(rec)[-1]
+    allowed = c["argv"][c["argv"].index("--allowedTools") + 1].split(",")
+    denied = c["argv"][c["argv"].index("--disallowedTools") + 1].split(",")
+    assert "mcp__biblica__catholic_search" not in allowed and "mcp__biblica__web_read" in denied
+    assert "WebSearch" not in allowed and c["argv"][c["argv"].index("--tools") + 1] == ""
+    assert "Web search is off" in c["stdin"]
+    svc.turn("Hội Thánh dạy gì về Mc 4?", None, None, lambda e: None)     # an older page: as configured
+    c = calls(rec)[-1]
+    assert "mcp__biblica__catholic_search" in c["argv"][c["argv"].index("--allowedTools") + 1]
+    assert "Web search is off" not in c["stdin"] and svc.info()["web"] is True

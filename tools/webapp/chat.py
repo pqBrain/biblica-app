@@ -63,6 +63,7 @@ import oscompat as OSC  # noqa: E402
 import applog  # noqa: E402
 import admin as ADMIN  # noqa: E402
 from providers import tools as T  # noqa: E402
+from providers import web as WEB  # noqa: E402
 from providers.base import FALLBACK_ERRORS, Result, TurnContext  # noqa: E402
 from providers.claude_cli import (ALLOWED_TOOLS, DENIED_TOOLS, MCP_TOOLS, MODELS, STATUS_OF,  # noqa: E402,F401
                                   ClaudeCli, StreamParser, build_argv, cli_env, find_claude,
@@ -227,6 +228,11 @@ def context_hint(ctx) -> str:
             "the line of thought they follow; mention it only when it helps.]\n" + "\n".join(lines))
 
 
+WEB_OFF_HINT = ("\n\n[Web search is off for this question (the user chose the library only): do not "
+                "use catholic_search, web_read or any web search; answer from the library, and from "
+                "general knowledge only in its labelled paragraph.]")
+
+
 def write_mcp_config(port: int, key: str, path: Path | None = None) -> Path:
     return CLI.write_mcp_config(port, key, path or state_dir() / "mcp.json", TOOL_CAP)
 
@@ -308,6 +314,7 @@ class Turn:
         self.done = False
         self.started, self.ended = time.time(), None
         self.hint = ""                  # P8.8: the reading-journey hint for the model
+        self.web = True                 # P8.8b: the user's "web search" switch for this question
         self.rec: dict = {}
         self.thread: threading.Thread | None = None
 
@@ -465,7 +472,6 @@ class ChatService:
                 history = None
         self.history = history or None
         self.spend = applog.Spend()
-        from providers import web as WEB
         self.web = WEB.Web(keyget=lambda n: _keystore_get(n))
         self.rate = applog.RateLimit()
 
@@ -537,7 +543,7 @@ class ChatService:
         return {"model": model, "models": sorted(MODELS), "provider": first["name"] if first else None,
                 "max_running": MAX_RUNNING, "timeout_s": TURN_TIMEOUT_S, "max_message": MAX_MESSAGE,
                 "tool_cap": TOOL_CAP, "keep_s": TURN_KEEP_S, "active": active,
-                "history": self.history is not None, **self.queue.stats()}
+                "history": self.history is not None, "web": WEB.enabled(cfg), **self.queue.stats()}
 
     def readiness(self) -> dict:
         """For GET /api/status (the PC tray and setup summary): the provider the next question
@@ -648,7 +654,7 @@ class ChatService:
 
     def start(self, message: str, conversation: str | None, model: str | None, ip: str = "",
               cmid: str | None = None, public: bool = False, save: bool = True,
-              lang: str | None = None, ui: str | None = None, context=None) -> Turn:
+              lang: str | None = None, ui: str | None = None, context=None, web=None) -> Turn:
         """Start one turn in its own thread and return it at once; read it with Turn.follow().
         The same (conversation, cmid) again (a client retrying a POST whose answer it never
         saw) returns the turn already running or kept, not a second answer."""
@@ -696,6 +702,10 @@ class ChatService:
         t.hint = context_hint(context)
         if t.hint:
             rec["context"] = True
+        t.web = web is not False                # P8.8b: an older page sends nothing: web as configured
+        if not t.web:
+            t.hint += WEB_OFF_HINT
+            rec["web"] = False
         t.thread = threading.Thread(target=self._body, args=(t, message, model, rec, save),
                                     daemon=True)
         t.thread.start()
@@ -811,6 +821,8 @@ class ChatService:
         """Run the turn on the first provider of the order that can; fall back while no text
         was sent. Returns (Result | None, provider name, [skipped/failed providers])."""
         cfg = self.config()
+        if not getattr(t, "web", True):          # P8.8b: library only for this question
+            cfg = {**cfg, "web": {**(cfg.get("web") or {}), "enabled": False}}
         tried: list[dict] = []
         cap_hit = False
         last: Result | None = None
@@ -1039,6 +1051,6 @@ def handle_post(h, path: str, body) -> bool:
     t = SERVICE.start(str(body.get("message") or ""), body.get("conversation") or None,
                       body.get("model") or None, ip=h.client_ip(), cmid=body.get("cmid") or None,
                       public=bool(getattr(h, "public", False)), save=body.get("save") is not False,
-                      lang=body.get("lang"), ui=body.get("ui"), context=body.get("context"))
+                      lang=body.get("lang"), ui=body.get("ui"), context=body.get("context"), web=body.get("web"))
     stream_turn(h, t, 0)
     return True

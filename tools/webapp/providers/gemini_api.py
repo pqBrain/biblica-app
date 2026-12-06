@@ -24,6 +24,7 @@ import time
 
 import keystore
 from providers import tools as T
+from providers import web as W
 from providers.base import Provider, Result, TurnContext, cost
 from providers.http import HttpError, NetError, Transport, classify
 from providers.loop import MAX_OUTPUT, MAX_STEPS, TextOut, ToolRunner, history, model_ok
@@ -113,20 +114,20 @@ class GeminiApi(Provider):
         return {"x-goog-api-key": key}
 
     @staticmethod
-    def _tools() -> list[dict]:
+    def _tools(web: bool = True) -> list[dict]:
         return [{"functionDeclarations": [{"name": t["name"], "description": t["description"],
                                            "parameters": to_gemini_schema(t["input_schema"])}
-                                          for t in T.tools()]}]
+                                          for t in T.tools(web)]}]
 
     def _body(self, ctx_prompt: str, contents: list, effort: str | None, tools: bool = True,
-              max_out: int = MAX_OUTPUT) -> dict:
+              max_out: int = MAX_OUTPUT, web: bool = True) -> dict:
         gen: dict = {"maxOutputTokens": max_out}
         if effort:
             gen["thinkingConfig"] = {"thinkingLevel": effort}
         body = {"systemInstruction": {"parts": [{"text": ctx_prompt}]}, "contents": contents,
                 "generationConfig": gen}
         if tools:
-            body["tools"] = self._tools()
+            body["tools"] = self._tools(web)
         return body
 
     def run(self, ctx: TurnContext, cfg: dict) -> Result:
@@ -156,7 +157,7 @@ class GeminiApi(Provider):
             parts: list = []
             finish, last_usage, blocked = None, None, None
             try:
-                stream = self.transport.sse(url, self._headers(key), self._body(ctx.prompt, contents, effort),
+                stream = self.transport.sse(url, self._headers(key), self._body(ctx.prompt, contents, effort, web=W.enabled(cfg)),
                                             timeout=max(10.0, min(120.0, ctx.left())))
                 ctx.on_cancel.append(stream.close)
                 for ev in stream:

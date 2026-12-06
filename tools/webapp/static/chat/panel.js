@@ -5,9 +5,9 @@
    #/read with the page. */
 /* ---------- panel ---------- */
 import { api, apiPost } from '../api.js';
-import { J, bookLabel, clearJourney, reading, setJourneyOn, verseNow } from './journey.js';
+import { J, bookLabel, clearJourney, reading, verseNow } from './journey.js';
 import { copyAnswer, md, splitUps } from './markdown.js';
-import { S, mounted, persist } from './store.js';
+import { S, mounted, persist, setWeb } from './store.js';
 import { send, stop, toolLabel } from './stream.js';
 import { t } from './strings.js';
 import { $, $$, closest, esc, toast } from '../dom.js';
@@ -47,9 +47,9 @@ export function mountDock() {
         <button type="button" class="btn sm icon2 pane-hide" id="chat-hide" data-hide="chat" title="${esc(t('hideChat'))}" aria-label="${esc(t('hideChat'))}">${HIDE_ICON}</button>
       </header>
       <div class="chat-list" id="chat-list" aria-live="polite"></div>
-      <div class="chat-ctx" id="chat-ctx"></div>
       <form class="chat-form" id="chat-form">
         <textarea id="chat-input" rows="1" maxlength="4000" placeholder="${esc(t('ph'))}" aria-label="${esc(t('ph'))}" title="${esc(t('phTip'))}"></textarea>
+        <button type="button" class="btn web-tog" id="chat-web" aria-pressed="false">${I_WEB}<span class="cl">${esc(t('webOn'))}</span></button>
         <button type="submit" class="btn primary" id="chat-send">${esc(t('send'))}</button>
         <button type="button" class="btn danger" id="chat-stop" hidden>${esc(t('stop'))}</button>
       </form>
@@ -64,12 +64,12 @@ export function mountDock() {
   ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(ta.value); } };
   ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(220, ta.scrollHeight) + 'px'; };
   $('#chat-list').addEventListener('click', onListClick);
-  $('#chat-ctx').addEventListener('click', onCtxClick);
+  $('#chat-web').onclick = () => { setWeb(!S.web); renderWeb(); };
   layout();
-  renderCtx();
+  renderWeb();
   renderList();
   setBusyUi();
-  if (!S.info) api('/api/chat/info').then(i => { S.info = i; }).catch(() => {});
+  if (!S.info) api('/api/chat/info').then(i => { S.info = i; renderWeb(); }).catch(() => {});
 }
 /* the panel is the right pane, or fills the page when it is the only pane (P8.3r) */
 export function layout() {
@@ -84,37 +84,41 @@ export function enterAsk() {
   const list = $('#chat-list'); if (list) list.scrollTop = list.scrollHeight;
 }
 document.addEventListener('biblica:layout', () => layout());
-window.addEventListener('hashchange', () => setTimeout(() => { layout(); renderCtx(); }, 0));
-document.addEventListener('biblica:journey', () => renderCtx());
+window.addEventListener('hashchange', () => setTimeout(() => { layout(); renderHello(); }, 0));
+document.addEventListener('biblica:journey', () => renderHello());
 
-/* ---------- P8.8: the reading journey above the question box ----------
-   What is open (a book page, a passage, the last search) and two or three one-click questions
-   about it; the switch turns the journey off for this device (nothing is sent then). */
-/** @returns {{ head: string, label: string, ask: [string, string][] }} */
+/* ---------- P8.8: the reading journey, P8.8b: in place of the example questions ----------
+   A new conversation opens on what the user has open (a book page, a passage, the last search)
+   with two or three one-click questions about it; the examples show only when there is nothing.
+   The journey is always sent (kept on this device; × forgets it). */
+/** @returns {{ head: string, label: string, ask: [string, string, boolean?][] }} */
 export function suggestions() {
   const r = reading(), v = verseNow(), q = J.searches[0] || '';
   if (r) {
     const l = bookLabel(r, t('page'));
     return { head: t('ctxRead'), label: l, ask: [[t('sSum'), t('pSum')(l)], [t('sCmp'), t('pCmp')(l)], [t('sMore'), t('pMore')(l, q)]] };
   }
-  if (v) return { head: t('ctxVerse'), label: v, ask: [[t('sViews'), t('pVerse')(v)], [t('sChurch'), t('pVerseChurch')(v)]] };
-  if (q) return { head: t('ctxTopic'), label: `«${q}»`, ask: [[t('sViews'), t('pTopic')(q)], [t('sChurch'), t('pTopicChurch')(q)]] };
+  if (v) return { head: t('ctxVerse'), label: v, ask: [[t('sViews'), t('pVerse')(v)], [t('sChurch'), t('pVerseChurch')(v), true]] };
+  if (q) return { head: t('ctxTopic'), label: `«${q}»`, ask: [[t('sViews'), t('pTopic')(q)], [t('sChurch'), t('pTopicChurch')(q), true]] };
   return { head: '', label: '', ask: [] };
 }
-export function renderCtx() {
-  const box = $('#chat-ctx'); if (!box) return;
-  const tog = `<label class="ctx-tog small" title="${esc(t('ctxTip'))}"><input type="checkbox" id="ctx-on"${J.on ? ' checked' : ''}> <span class="ctx-tl">${esc(t('ctxOn'))}</span></label>`;
-  if (!J.on) { box.innerHTML = `<div class="ctx-row">${tog}</div>`; return; }
+/** the empty conversation: the journey's questions, or the examples */
+export function helloHtml() {
   const s = suggestions();
-  if (!s.ask.length) { box.innerHTML = J.books.length || J.verses.length ? `<div class="ctx-row">${tog}</div>` : ''; return; }
-  box.innerHTML = `<div class="ctx-row"><span class="ctx-what small"><b>${esc(s.head)}:</b> <span class="ctx-label">${esc(s.label)}</span></span></div>
-    <div class="ctx-chips">${s.ask.map(([lab, p]) => `<button type="button" class="btn sm ctx-ask" data-ask="${esc(p)}" title="${esc(p)}">${esc(lab)}</button>`).join('')}<span class="grow"></span><span class="ctx-end">${tog}<button type="button" class="ibtn ctx-clear" data-ctxclear title="${esc(t('ctxClear'))}" aria-label="${esc(t('ctxClear'))}">×</button></span></div>`;
+  if (!s.ask.length) return `<div class="chat-hello"><p>${esc(t('hello'))}</p><div class="chat-ex">${t('ex').map(x => `<button type="button" class="btn ex" data-ask="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`;
+  return `<div class="chat-hello"><p>${esc(t('hello'))}</p>
+    <div class="ctx-what"><span><b>${esc(s.head)}:</b> <span class="ctx-label">${esc(s.label)}</span></span><button type="button" class="ibtn ctx-clear" data-ctxclear title="${esc(t('ctxClear'))}" aria-label="${esc(t('ctxClear'))}">×</button></div>
+    <div class="chat-ex">${s.ask.map(([lab, p, web]) => `<button type="button" class="btn ex ctx-ask" data-ask="${esc(p)}"${web ? ' data-web="1"' : ''} title="${esc(p)}">${esc(lab)}</button>`).join('')}</div></div>`;
 }
-function onCtxClick(/** @type {MouseEvent} */ e) {
-  const a = closest(e, '[data-ask]'); if (a) { send(a.dataset.ask); return; }
-  if (closest(e, '[data-ctxclear]')) { clearJourney(); renderCtx(); return; }
-  const tg = /** @type {HTMLInputElement | null} */ (e.target instanceof HTMLInputElement && e.target.id === 'ctx-on' ? e.target : null);
-  if (tg) { setJourneyOn(tg.checked); renderCtx(); }
+function renderHello() { if (mounted() && !S.messages.length) renderList(); }
+/** the web search switch: pressed = also the Catholic web sources; hidden when the server has web off */
+export function renderWeb() {
+  const b = /** @type {HTMLButtonElement | null} */ (document.getElementById('chat-web')); if (!b) return;
+  b.hidden = !!(S.info && S.info.web === false);
+  b.setAttribute('aria-pressed', String(S.web));
+  b.classList.toggle('on', S.web);
+  b.title = t(S.web ? 'webTipOn' : 'webTipOff');
+  b.setAttribute('aria-label', `${t('webOn')}: ${t(S.web ? 'webTipOn' : 'webTipOff')}`);
 }
 
 export function setBusyUi() {
@@ -135,6 +139,7 @@ export function msgHtml(m, i) {
   return `<div class="msg asst" data-i="${i}"><div class="who">${esc(t('asst'))}</div><div class="bubble">${steps}<div class="md">${md(body)}</div>${st}${err}${next}</div>${tools}</div>`;
 }
 
+const I_WEB = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.8 10h14.4M10 2.8c2.1 2.2 3 4.6 3 7.2s-.9 5-3 7.2c-2.1-2.2-3-4.6-3-7.2s.9-5 3-7.2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
 const I_COPY = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="9.5" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13 7V5.5a2 2 0 0 0-2-2H5.5a2 2 0 0 0-2 2V11a2 2 0 0 0 2 2H7" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
 const I_UP = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 9 9.6 3.5c1.2 0 2 .9 1.8 2.1L11 8.5h4.1a1.6 1.6 0 0 1 1.6 1.9l-1 5a1.6 1.6 0 0 1-1.6 1.3H6.5zM3.5 9h3v7.7h-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 const I_DOWN = '<svg viewBox="0 0 20 20" aria-hidden="true" style="transform:rotate(180deg)"><path d="M6.5 9 9.6 3.5c1.2 0 2 .9 1.8 2.1L11 8.5h4.1a1.6 1.6 0 0 1 1.6 1.9l-1 5a1.6 1.6 0 0 1-1.6 1.3H6.5zM3.5 9h3v7.7h-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
@@ -152,8 +157,7 @@ export function fbHtml(m, i) {
 export function renderList() {
   const list = $('#chat-list'); if (!list) return;
   if (!S.messages.length) {
-    list.innerHTML = `<div class="chat-hello"><p>${esc(t('hello'))}</p><div class="chat-ex">${t('ex').map(x => `<button type="button" class="btn ex">${esc(x)}</button>`).join('')}</div></div>`;
-    $$('.ex', list).forEach(b => b.onclick = () => send(b.textContent));
+    list.innerHTML = helloHtml();
     return;
   }
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
@@ -183,7 +187,8 @@ export function renderMsg(m) {
 
 export function onListClick(e) {
   const nx = closest(e, '[data-ask]');
-  if (nx) { send(nx.dataset.ask); return; }
+  if (nx) { if (nx.dataset.web && !S.web) { setWeb(true); renderWeb(); } send(nx.dataset.ask); return; }
+  if (closest(e, '[data-ctxclear]')) { clearJourney(); renderList(); return; }
   const chip = closest(e, '.cite-chip');
   if (chip) {
     e.preventDefault();

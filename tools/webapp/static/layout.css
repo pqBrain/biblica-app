@@ -23,7 +23,8 @@ main#view { flex: 1 1 1px; min-width: 0 }   /* 1px: never on the top bar's line 
 #chat-new { gap: 4px }
 #chat-new svg { width: 15px; height: 15px }
 .chat-dock #chat-new { width: 28px; padding: 0; justify-content: center }
-.chat-dock #chat-new .cl { display: none }
+.chat-dock #chat-new .cl, .chat-dock #chat-web .cl { display: none }
+.chat-dock #chat-web { width: 44px; padding: 0; justify-content: center }
 .btn.icon2 { width: 28px; padding: 0; justify-content: center }
 .btn.icon2 svg { width: 16px; height: 16px }
 .chat-dock .chat-list { padding: 12px; gap: 12px }
