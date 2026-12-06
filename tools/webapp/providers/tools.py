@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 TOOLS_JSON = HERE / "tools.json"
 NAMES = ("search", "read", "positions", "word_study", "passage_map", "bible_text", "cite")
 WEB_NAMES = ("catholic_search", "web_read")      # P8.8: chat-only web tools (providers/web.py)
+FILE_NAMES = ("make_file", "file_content")      # P8.9: files for the user (chat_files.py)
 
 
 @lru_cache(maxsize=1)
@@ -25,12 +26,15 @@ def spec() -> dict:
 
 def tools(web: bool = True) -> list[dict]:
     """[{name, description, input_schema}] in a fixed order (prompt caching needs a stable list):
-    the seven Biblica tools, then the two web tools of P8.8 unless `web` is False."""
+    the seven Biblica tools, then the two web tools of P8.8 unless `web` is False, then
+    make_file (P8.9)."""
     by = {t["name"]: t for t in spec()["tools"]}
     out = [by[n] for n in NAMES]
     if web:
         from providers import web as W
         out += W.SPEC
+    import chat_files as CF
+    out += [CF.SPEC, CF.READ_SPEC]
     return out
 
 
@@ -50,6 +54,9 @@ def validate(name: str, arguments) -> str | None:
     if name in WEB_NAMES:
         from providers import web as W
         return W.validate(name, arguments)
+    if name in FILE_NAMES:
+        import chat_files as CF
+        return CF.validate(arguments) if name == CF.NAME else CF.validate_read(arguments)
     if name not in NAMES:
         return f"unknown tool {name!r}"
     if not isinstance(arguments, dict):

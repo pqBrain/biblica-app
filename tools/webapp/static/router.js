@@ -1,6 +1,6 @@
 /* ---------- router ----------
    search, read and ask are routes of one workspace (workspace.js, P8.3q); verse and settings are
-   pages of their own. Ask Biblica stays in the right panel on every page. */
+   pages of their own. Biblica AI stays in the right panel on every page. */
 import { enterAsk } from './chat/panel.js';
 import { $, $$ } from './dom.js';
 import { DOCK, MQ, applyLayout, bump, saveUi } from './layout.js';

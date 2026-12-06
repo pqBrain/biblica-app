@@ -139,6 +139,8 @@ export interface ChatMessage {
   queued?: boolean;
   /** P8.8b: the web switch when the question was sent */
   web?: boolean;
+  /** P8.9: the list was scrolled to the top of this answer once (not saved) */
+  pinned?: boolean;
   live?: boolean;
   pending?: boolean;
   status?: string;
@@ -184,6 +186,9 @@ export interface ChatState {
   nosave: boolean;
   /** P8.8b: the "web search" switch: also look in reputable Catholic web sources */
   web: boolean;
+  /** P8.9: the history list is open, and its search text */
+  hist: boolean;
+  histQ: string;
 }
 
 declare global {

@@ -9,6 +9,7 @@
 import { apiPost } from '../api.js';
 import { renderList, renderMsg, setBusyUi } from './panel.js';
 import { journeyContext } from './journey.js';
+import { splitUps } from './markdown.js';
 import { S, persist } from './store.js';
 import { t } from './strings.js';
 import { $, toast } from '../dom.js';
@@ -29,6 +30,17 @@ export const STALL_MS = 20000, GIVE_UP_MS = 8 * 60 * 1000;
 export let live = null;            // the running stream: { a, ctrl, last, stopped }
 export let wake = null;            // resolves the backoff wait early (page visible again, online)
 export const nap = ms => new Promise(res => { const id = setTimeout(() => { wake = null; res(); }, ms); wake = () => { clearTimeout(id); wake = null; res(); }; });
+
+/** P8.9: the earlier questions and answers of this conversation (a reopened one may be unknown
+    to the server), at most 6, the answers without their follow-up questions */
+export function priorPairs(/** @type {any} */ a) {
+  const out = [], i = S.messages.indexOf(a);
+  for (let k = 0; k < (i < 0 ? S.messages.length : i) - 1; k++) {
+    const q = S.messages[k], r = S.messages[k + 1];
+    if (q.role === 'user' && r.role === 'asst' && r.text && !r.live) out.push([q.text.slice(0, 4000), splitUps(r.text).body.slice(0, 6000)]);
+  }
+  return out.slice(-6);
+}
 
 export async function send(text) {
   text = String(text || '').trim();
@@ -69,7 +81,7 @@ export async function run(a, post) {
     try {
       let r;
       if (post) {
-        r = await fetch('/api/chat', { method: 'POST', signal: ctrl.signal, cache: 'no-store', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ message: a.q, conversation: S.conv, cmid: a.cmid, save: !S.nosave, lang: UILANG, ui: UI_VERSION, context: journeyContext(), web: a.web !== false }) });
+        r = await fetch('/api/chat', { method: 'POST', signal: ctrl.signal, cache: 'no-store', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ message: a.q, conversation: S.conv, cmid: a.cmid, save: !S.nosave, lang: UILANG, ui: UI_VERSION, context: journeyContext(), web: a.web !== false, prior: priorPairs(a) }) });
       } else {
         const qs = a.turn ? { turn: a.turn, after: a.seq } : { conversation: S.conv, cmid: a.cmid, after: a.seq };
         r = await fetch('/api/chat/stream?' + new URLSearchParams(qs), { signal: ctrl.signal, cache: 'no-store', headers: { Accept: 'text/event-stream' } });
@@ -129,11 +141,12 @@ export function finish(a) {
   if (live && live.a === a) live = null;
   S.busy = false; S.turn = null;
   setBusyUi(); renderMsg(a); persist();
+  if (a.done && !a.error) document.dispatchEvent(new CustomEvent('biblica:answer', { detail: a }));
   const next = S.messages.find(m => m.role === 'user' && m.queued);
   if (next) setTimeout(() => begin(next), 300);
 }
 
-export const toolLabel = name => t({ search: 'searching', read: 'reading', positions: 'positions', word_study: 'word_study', passage_map: 'passage_map', bible_text: 'bible_text', cite: 'citing', catholic_search: 'web', web_search: 'web', WebSearch: 'web', web_read: 'web_read' }[name] || 'tool') || name;
+export const toolLabel = name => t({ search: 'searching', read: 'reading', positions: 'positions', word_study: 'word_study', passage_map: 'passage_map', bible_text: 'bible_text', cite: 'citing', catholic_search: 'web', web_search: 'web', WebSearch: 'web', web_read: 'web_read', make_file: 'make_file', file_content: 'file_content' }[name] || 'tool') || name;
 export function onEvent(a, ev, d) {
   if (ev === 'meta') { if (d.conversation) S.conv = d.conversation; a.turn = d.turn; S.turn = d.turn; a.model = d.model; persist(); }
   else if (ev === 'queue') a.status = d.behind ? t('behind') : t('queue')(d.position);

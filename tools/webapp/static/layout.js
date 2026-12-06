@@ -1,10 +1,10 @@
 /* ---------- layout (P8.3g, P8.3q, P8.3r) ----------
-   One shell for every page: the menu (left), the page, and Ask Biblica (right). Search, Read and
+   One shell for every page: the menu (left), the page, and Biblica AI (right). Search, Read and
    Ask are one workspace of three panes that the user shows or hides (P8.3r, P8.3t): the chevron in
    each pane's header folds it into a rail where it was, a click on the rail opens it again, and
    Alt+1 / Alt+2 / Alt+3 do both. From 768 to 899 px the top bar's switches pick the tab. At least one pane stays open; from 900 to 1199 px at most two show (the
    pane turned on longest ago gives way); below 900 px the panes are tabs (Results / Book / Ask)
-   and the switches pick the tab. On Verse and Settings, Ask Biblica is the right panel (a drawer
+   and the switches pick the tab. On Verse and Settings, Biblica AI is the right panel (a drawer
    below 1200 px) and a switch goes back to the workspace. What the user chose is kept in
    localStorage (key biblica.ui): menu, the three panes and the order they were turned on, focus
    mode, page mode (one page or two-page spread), pane widths. */
@@ -20,7 +20,7 @@ export const MQ = { wide: window.matchMedia('(min-width: 1200px)'), narrow: wind
 export const DOCK = { over: false };                 // the chat drawer on Verse and Settings below 1200 px (not remembered)
 export const PANES = /** @type {const} */ (['res', 'rd', 'chat']);
 /** each pane's name in the menu and its tab below 900 px */
-export const PANE_NAME = { res: 'Results', rd: 'Book', chat: 'Ask Biblica' };
+export const PANE_NAME = { res: 'Results', rd: 'Book', chat: 'Biblica AI' };
 /** a pane's name: the same on every page and every width (P8.3s) */
 export function paneName(/** @type {string} */ k) { return PANE_NAME[k]; }
 export const PANE_TAB = { res: 'res', rd: 'book', chat: 'ask' };
@@ -35,7 +35,7 @@ function PS() {
   return UI.verse;
 }
 function wsMode() { const sh = $('#shell'); return !!sh && sh.classList.contains('ws-mode'); }
-/** the #/ask route (a link to Ask: it turns Ask Biblica on) */
+/** the #/ask route (a link to Ask: it turns Biblica AI on) */
 export function askRoute() { const sh = $('#shell'); return !!sh && sh.classList.contains('ask-route'); }
 /** the panes on screen in the workspace (900 px and wider): those the user turned on, never none,
     at most two below 1200 px (the one turned on longest ago gives way, until the screen widens) */
@@ -60,7 +60,7 @@ export function chatOpen() {
   if (wsMode()) return MQ.narrow.matches ? WS.tab === 'ask' : panes().chat;
   return MQ.wide.matches ? !!UI.chat : DOCK.over;
 }
-/** Ask Biblica fills the page: the only pane, or its tab below 900 px */
+/** Biblica AI fills the page: the only pane, or its tab below 900 px */
 export function isAskFull() { return $('#shell').classList.contains('ask-full'); }
 export function sideToggleLabel() {
   const b = $('#side-tg'); if (!b) return;
@@ -85,10 +85,10 @@ export function applyLayout() {
   if (!UI.resW) sh.style.removeProperty('--res-w');
   if (!UI.chatW) sh.style.removeProperty('--chat-w');
   const fab = $('#dock-fab');
-  if (fab) fab.hidden = true;                         // P8.3s: the top bar's Ask Biblica switch
+  if (fab) fab.hidden = true;                         // P8.3s: the top bar's Biblica AI switch
   sideToggleLabel();
   // the top bar's switches: on = the pane is on screen (below 900 px: the tab on screen);
-  // on Settings only Ask Biblica is a pane (the right panel)
+  // on Settings only Biblica AI is a pane (the right panel)
   $$('[data-pane]').forEach((a, i) => {
     const k = a.dataset.pane || 'res';
     const on = ws ? (nar ? WS.tab === PANE_TAB[k] : !!p[k]) : k === 'chat' && chatOpen();
@@ -97,7 +97,7 @@ export function applyLayout() {
     const l = $('.nl', a); if (l) l.textContent = tr(paneName(k));
     a.title = tr('Show or hide the {p} pane (Alt+{n})', { p: tr(paneName(k)), n: i + 1 });
   });
-  // P8.3t: from 900 px a folded pane is a rail where it was (on Settings only Ask Biblica)
+  // P8.3t: from 900 px a folded pane is a rail where it was (on Settings only Biblica AI)
   $$('[data-rail]').forEach(b => {
     const k = /** @type {'res' | 'rd' | 'chat'} */ (b.dataset.rail);
     b.hidden = nar || (ws ? p[k] || !!UI.focus : k !== 'chat' || chatOpen());
@@ -213,7 +213,7 @@ export function phoneNav() {
 }
 /**
  * Follow the visual viewport (P8.3m). When the on-screen keyboard opens, iOS Safari keeps the
- * layout viewport and scrolls it, which pushed the fixed panels (Ask Biblica, the filters sheet)
+ * layout viewport and scrolls it, which pushed the fixed panels (Biblica AI, the filters sheet)
  * above the top of the screen. `.kb` on <html> with --vv-h/--vv-t (the visible height and its
  * offset) lets touch.css fit them into what stays visible above the keyboard.
  */

@@ -13,6 +13,10 @@
 #   "pillow>=10",
 #   "requests>=2.31",
 #   "anthropic>=2.14,<3",
+#   "python-docx>=1.1",
+#   "openpyxl>=3.1",
+#   "python-pptx>=1.0",
+#   "fpdf2>=2.8",
 # ]
 # ///
 """Biblica web UI v0 (P8.3a, decisions 0026, 0027, 0041): search, read, cite, verse workspace.

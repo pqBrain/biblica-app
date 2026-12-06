@@ -202,7 +202,7 @@ def test_anthropic_answers_with_tools_caching_and_cost(tmp_path, fake_cli):
     assert req["model"] == "claude-sonnet-5-5" and req["thinking"] == {"type": "adaptive"}
     assert req["system"][0]["cache_control"] == {"type": "ephemeral"} and req["cache_control"]
     fn = [t for t in req["tools"] if "type" not in t]
-    assert [t["name"] for t in fn] == list(T.NAMES) + list(T.WEB_NAMES)
+    assert [t["name"] for t in fn] == list(T.NAMES) + list(T.WEB_NAMES) + list(T.FILE_NAMES)
     assert all(t["eager_input_streaming"] for t in fn)
     ws = [t for t in req["tools"] if t.get("type") == "web_search_20260209"]   # P8.8: domain-held search
     assert len(ws) == 1 and "vatican.va" in ws[0]["allowed_domains"] and ws[0]["max_uses"] == 2

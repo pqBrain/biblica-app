@@ -26,8 +26,8 @@ export function applyChrome() {
   const sr = $('#side-report .nl'); if (sr) sr.textContent = tr('Report an error on this page');
   const mo = $('#side-more'); if (mo) { mo.title = tr('Menu'); mo.setAttribute('aria-label', tr('Menu')); }
   const sb = $('nav.side'); if (sb) sb.setAttribute('aria-label', tr('Main'));
-  const fab = $('#dock-fab'); if (fab) { $('.nl', fab).textContent = tr('Ask Biblica'); fab.title = tr('Show Ask Biblica'); }
-  const dk = $('#dock'); if (dk) dk.setAttribute('aria-label', tr('Ask Biblica'));
+  const fab = $('#dock-fab'); if (fab) { $('.nl', fab).textContent = tr('Biblica AI'); fab.title = tr('Show Biblica AI'); }
+  const dk = $('#dock'); if (dk) dk.setAttribute('aria-label', tr('Biblica AI'));
   sideToggleLabel();
   drawThemeButton();
 }

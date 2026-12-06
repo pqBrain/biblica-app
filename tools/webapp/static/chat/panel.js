@@ -1,13 +1,13 @@
-/* Ask Biblica panel (P8.3d, P8.3g, P8.3q): built once in #dock and kept across pages, always on
+/* Biblica AI panel (P8.3d, P8.3g, P8.3q): built once in #dock and kept across pages, always on
    the right. #/ask is the workspace with this panel as its main pane (it fills the page until a
    book is open). A citation chip opens its page in the workspace's Reader, the same reader as
    Search (P8.3q: the panel no longer has a preview of its own); from Verse or Settings it goes to
    #/read with the page. */
 /* ---------- panel ---------- */
 import { api, apiPost } from '../api.js';
-import { J, bookLabel, clearJourney, reading, verseNow } from './journey.js';
+import { J, bookLabel, clearJourney, docNow, reading, verseNow } from './journey.js';
 import { copyAnswer, md, splitUps } from './markdown.js';
-import { S, mounted, persist, setWeb } from './store.js';
+import { S, fold, forgetConv, listConvs, mounted, openConv, persist, setWeb } from './store.js';
 import { send, stop, toolLabel } from './stream.js';
 import { t } from './strings.js';
 import { $, $$, closest, esc, toast } from '../dom.js';
@@ -30,7 +30,7 @@ export async function fixPdf(p) {
   const d = want ? +want - +pg.printed_page : 0;
   return d && Math.abs(d) <= 40 ? { ...p, pdf: p.pdf + d, cited: p.pdf + d, fixed: true } : { ...p, fixed: true };
 }
-/** the hide button of every pane (results, Reader, Ask Biblica): a chevron toward the edge it folds to (P8.3t), the same place */
+/** the hide button of every pane (results, Reader, Biblica AI): a chevron toward the edge it folds to (P8.3t), the same place */
 export const HIDE_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 /* build the panel inside #dock (once at start, again when the interface language changes) */
 export function mountDock() {
@@ -43,6 +43,7 @@ export function mountDock() {
       <header class="chat-head">
         <h2>${esc(t('title'))}</h2>
         <span class="grow"></span>
+        <button type="button" class="btn sm" id="chat-hist" aria-pressed="false" title="${esc(t('histTip'))}" aria-label="${esc(t('hist'))}">${I_HIST}<span class="cl">${esc(t('hist'))}</span></button>
         <button type="button" class="btn sm" id="chat-new" title="${esc(t('newc'))}" aria-label="${esc(t('newc'))}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="cl">${esc(t('newc'))}</span></button>
         <button type="button" class="btn sm icon2 pane-hide" id="chat-hide" data-hide="chat" title="${esc(t('hideChat'))}" aria-label="${esc(t('hideChat'))}">${HIDE_ICON}</button>
       </header>
@@ -56,6 +57,7 @@ export function mountDock() {
     </section>
   </div>`);
   $('#chat-new').onclick = newConversation;
+  $('#chat-hist').onclick = () => showHistory(!S.hist);
   $('#chat-hide').onclick = () => toggleChat(false);
   $('#chat-form').onsubmit = e => { e.preventDefault(); send($('#chat-input').value); };
   $('#chat-stop').onclick = stop;
@@ -86,14 +88,28 @@ export function enterAsk() {
 document.addEventListener('biblica:layout', () => layout());
 window.addEventListener('hashchange', () => setTimeout(() => { layout(); renderHello(); }, 0));
 document.addEventListener('biblica:journey', () => renderHello());
+/* P8.9b: an answer that made a new version of the file open in the Reader opens it there (and a
+   first file opens beside the chat on a wide screen) */
+document.addEventListener('biblica:answer', (/** @type {any} */ e) => {
+  const a = e.detail; if (!a || !a.text) return;
+  const ids = [...String(a.text).matchAll(/\/api\/chat\/file\?id=([A-Za-z0-9_-]{22})/g)].map(x => x[1]);
+  if (!ids.length) return;
+  const open = docNow();
+  if (open && open.file !== ids[ids.length - 1]) BiblicaApp.openFile(ids[ids.length - 1], false);
+  else if (!open && matchMedia('(min-width: 1200px)').matches) BiblicaApp.openFile(ids[ids.length - 1], false);
+});
 
 /* ---------- P8.8: the reading journey, P8.8b: in place of the example questions ----------
    A new conversation opens on what the user has open (a book page, a passage, the last search)
    with two or three one-click questions about it; the examples show only when there is nothing.
    The journey is always sent (kept on this device; × forgets it). */
-/** @returns {{ head: string, label: string, ask: [string, string, boolean?][] }} */
+/** @returns {{ head: string, label: string, ask: [string, string, boolean?, boolean?][] }} (web, fill the box) */
 export function suggestions() {
-  const r = reading(), v = verseNow(), q = J.searches[0] || '';
+  const r = reading(), v = verseNow(), q = J.searches[0] || '', d = docNow();
+  if (d) {
+    const l = `«${d.title}»`;
+    return { head: t('ctxDoc'), label: l, ask: [[t('dSum'), t('pDocSum')(l)], [t('dShort'), t('pDocShort')(l)], [t('dMore'), t('pDocMore')(l)], [t('dEdit'), t('pDocEdit')(l), false, true]] };
+  }
   if (r) {
     const l = bookLabel(r, t('page'));
     return { head: t('ctxRead'), label: l, ask: [[t('sSum'), t('pSum')(l)], [t('sCmp'), t('pCmp')(l)], [t('sMore'), t('pMore')(l, q)]] };
@@ -108,7 +124,7 @@ export function helloHtml() {
   if (!s.ask.length) return `<div class="chat-hello"><p>${esc(t('hello'))}</p><div class="chat-ex">${t('ex').map(x => `<button type="button" class="btn ex" data-ask="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`;
   return `<div class="chat-hello"><p>${esc(t('hello'))}</p>
     <div class="ctx-what"><span><b>${esc(s.head)}:</b> <span class="ctx-label">${esc(s.label)}</span></span><button type="button" class="ibtn ctx-clear" data-ctxclear title="${esc(t('ctxClear'))}" aria-label="${esc(t('ctxClear'))}">×</button></div>
-    <div class="chat-ex">${s.ask.map(([lab, p, web]) => `<button type="button" class="btn ex ctx-ask" data-ask="${esc(p)}"${web ? ' data-web="1"' : ''} title="${esc(p)}">${esc(lab)}</button>`).join('')}</div></div>`;
+    <div class="chat-ex">${s.ask.map(([lab, p, web, fill]) => `<button type="button" class="btn ex ctx-ask" ${fill ? 'data-fill' : 'data-ask'}="${esc(p)}"${web ? ' data-web="1"' : ''} title="${esc(p)}">${esc(lab)}</button>`).join('')}</div></div>`;
 }
 function renderHello() { if (mounted() && !S.messages.length) renderList(); }
 /** the web search switch: pressed = also the Catholic web sources; hidden when the server has web off */
@@ -140,6 +156,7 @@ export function msgHtml(m, i) {
 }
 
 const I_WEB = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.8 10h14.4M10 2.8c2.1 2.2 3 4.6 3 7.2s-.9 5-3 7.2c-2.1-2.2-3-4.6-3-7.2s.9-5 3-7.2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+const I_HIST = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.6 10a6.4 6.4 0 1 0 1.9-4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3.2 3.6v3.2h3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 6.6V10l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const I_COPY = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="9.5" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13 7V5.5a2 2 0 0 0-2-2H5.5a2 2 0 0 0-2 2V11a2 2 0 0 0 2 2H7" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
 const I_UP = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 9 9.6 3.5c1.2 0 2 .9 1.8 2.1L11 8.5h4.1a1.6 1.6 0 0 1 1.6 1.9l-1 5a1.6 1.6 0 0 1-1.6 1.3H6.5zM3.5 9h3v7.7h-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 const I_DOWN = '<svg viewBox="0 0 20 20" aria-hidden="true" style="transform:rotate(180deg)"><path d="M6.5 9 9.6 3.5c1.2 0 2 .9 1.8 2.1L11 8.5h4.1a1.6 1.6 0 0 1 1.6 1.9l-1 5a1.6 1.6 0 0 1-1.6 1.3H6.5zM3.5 9h3v7.7h-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
@@ -156,13 +173,45 @@ export function fbHtml(m, i) {
 
 export function renderList() {
   const list = $('#chat-list'); if (!list) return;
+  const hb = $('#chat-hist'); if (hb) { hb.setAttribute('aria-pressed', String(S.hist)); hb.classList.toggle('on', S.hist); }
+  if (S.hist) { renderHistory(list); return; }
   if (!S.messages.length) {
     list.innerHTML = helloHtml();
     return;
   }
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  const top = list.scrollTop;
   list.innerHTML = S.messages.map(msgHtml).join('');
-  if (nearBottom || S.busy) list.scrollTop = list.scrollHeight;
+  // P8.9: once an answer is writing, the reader reads it from its top: the list stays put
+  const reading = S.messages.some(m => m.live && m.text);
+  if (reading) list.scrollTop = top;
+  else if (nearBottom || S.busy) list.scrollTop = list.scrollHeight;
+}
+/* ---------- P8.9: the history of this device: search, reopen, delete ---------- */
+export function showHistory(/** @type {boolean} */ on) {
+  if (on && S.busy) { toast(t('busy')); return; }
+  S.hist = on; S.histQ = on ? S.histQ : '';
+  renderList();
+  if (on) { const q = /** @type {HTMLInputElement | null} */ (document.getElementById('hist-q')); if (q && !matchMedia('(pointer: coarse)').matches) q.focus(); }
+}
+function histItems() {
+  const q = fold(S.histQ).trim(), words = q.split(/\s+/).filter(Boolean);
+  return listConvs().filter(c => !words.length || words.every(w => fold(c.title).includes(w) || c.messages.some(m => fold(m.text).includes(w))));
+}
+function histRows() {
+  const all = listConvs();
+  if (!all.length) return `<p class="small mute hist-empty">${esc(t('histNone'))}</p>`;
+  const items = histItems();
+  if (!items.length) return `<p class="small mute hist-empty">${esc(t('histNoHit'))}</p>`;
+  return `<ul class="hist-list">${items.map(c => `<li class="hist-item${c.conv === S.conv ? ' cur' : ''}"><button type="button" class="hist-open" data-hopen="${esc(c.conv)}"><span class="hist-title">${esc(c.title || '…')}</span><span class="small mute">${esc(new Date(c.t).toLocaleString(document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' }))} · ${esc(t('histQs')(c.n))}</span></button><button type="button" class="ibtn" data-hdel="${esc(c.conv)}" title="${esc(t('histDel'))}" aria-label="${esc(t('histDel'))}">×</button></li>`).join('')}</ul>`;
+}
+function renderHistory(/** @type {HTMLElement} */ list) {
+  list.innerHTML = `<div class="hist"><div class="hist-head"><button type="button" class="btn sm" data-hback>${esc(t('histBack'))}</button><span class="small mute">${esc(t('histNote'))}</span></div>
+    <input type="search" id="hist-q" class="hist-q" placeholder="${esc(t('histSearch'))}" aria-label="${esc(t('histSearch'))}" value="${esc(S.histQ)}">
+    <div id="hist-rows">${histRows()}</div></div>`;
+  list.scrollTop = 0;
+  const q = /** @type {HTMLInputElement} */ (document.getElementById('hist-q'));
+  q.oninput = () => { S.histQ = q.value; const r = document.getElementById('hist-rows'); if (r) r.innerHTML = histRows(); };
 }
 export const dirty = new Set();
 export let raf = 0;
@@ -173,22 +222,41 @@ export function renderMsg(m) {
     raf = 0;
     const list = $('#chat-list'); if (!list) { dirty.clear(); return; }
     const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
+    let follow = nearBottom, pin = null;
     for (const x of dirty) {
       const i = S.messages.indexOf(x), el = $(`.msg.asst[data-i="${i}"]`, list);
       if (i < 0) continue;
       if (!el) { dirty.clear(); return renderList(); }
       const tmp = document.createElement('div'); tmp.innerHTML = msgHtml(x, i);
-      el.replaceWith(tmp.firstElementChild);
+      const nu = /** @type {HTMLElement} */ (tmp.firstElementChild);
+      el.replaceWith(nu);
+      // P8.9: the answer is read from the top: when its text starts, show its top once, then
+      // leave the scrolling to the reader (no following the stream to the bottom)
+      if (x.live && x.text) { follow = false; if (!x.pinned) { x.pinned = true; pin = nu; } }
     }
     dirty.clear();
-    if (nearBottom) list.scrollTop = list.scrollHeight;
+    if (S.hist) return;
+    if (pin) list.scrollTop = Math.max(0, pin.offsetTop - list.offsetTop - 8);
+    else if (follow) list.scrollTop = list.scrollHeight;
   });
 }
 
 export function onListClick(e) {
+  const fl = closest(e, '[data-fill]');
+  if (fl) { const ta = /** @type {HTMLTextAreaElement} */ (/** @type {unknown} */ ($('#chat-input'))); ta.value = fl.dataset.fill || ''; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); return; }
+  const fc = /** @type {HTMLAnchorElement | null} */ (closest(e, '.file-chip'));
+  if (fc && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+    const id = new URLSearchParams(fc.getAttribute('href').split('?')[1] || '').get('id');
+    if (id) { e.preventDefault(); BiblicaApp.openFile(id); return; }
+  }
   const nx = closest(e, '[data-ask]');
   if (nx) { if (nx.dataset.web && !S.web) { setWeb(true); renderWeb(); } send(nx.dataset.ask); return; }
   if (closest(e, '[data-ctxclear]')) { clearJourney(); renderList(); return; }
+  if (closest(e, '[data-hback]')) { showHistory(false); return; }
+  const ho = closest(e, '[data-hopen]');
+  if (ho) { if (openConv(ho.dataset.hopen)) { S.hist = false; S.histQ = ''; renderList(); const l = $('#chat-list'); if (l) l.scrollTop = 0; } return; }
+  const hd = closest(e, '[data-hdel]');
+  if (hd) { const c = hd.dataset.hdel; forgetConv(c); if (c === S.conv) { S.conv = null; S.messages = []; persist(); } renderList(); return; }
   const chip = closest(e, '.cite-chip');
   if (chip) {
     e.preventDefault();
@@ -227,7 +295,7 @@ export function onListClick(e) {
 
 export function newConversation() {
   if (S.busy || S.messages.some(m => m.queued)) { toast(t('busy')); return; }
-  S.conv = null; S.messages = []; persist(); renderList(); layout();
+  S.conv = null; S.messages = []; S.hist = false; persist(); renderList(); layout();
   $('#chat-input').focus();
 }
 

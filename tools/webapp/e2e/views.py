@@ -132,7 +132,7 @@ def v_verse(page, base):
 
 
 def v_dock(page, base):
-    """Ask Biblica beside the results, or its tab on a narrow screen."""
+    """Biblica AI beside the results, or its tab on a narrow screen."""
     _results(page, base)
     for sel in (".ws-tabs [data-wtab=ask]", "#tabbar [data-bt=ask]", "#panes [data-pane=chat][aria-pressed=false]", ".rail-chat"):
         if page.locator(sel).is_visible():

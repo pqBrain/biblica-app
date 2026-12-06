@@ -1,4 +1,4 @@
-/* Biblica web UI layout (P8.3g): menu | page | Ask Biblica on every page; Search as a workspace
+/* Biblica web UI layout (P8.3g): menu | page | Biblica AI on every page; Search as a workspace
    (results | PDF strip). Light theme first (owner preference); tokens from app.css. Loaded last. */
 :root { --top-h: 52px; --res-w: clamp(300px, 25vw, 440px); --chat-w: clamp(320px, 25vw, 460px); --app-h: 100vh }
 @supports (height: 100dvh) { :root { --app-h: 100dvh } }
@@ -10,7 +10,7 @@
 main#view { flex: 1 1 1px; min-width: 0 }   /* 1px: never on the top bar's line */
 .rp-float { position: fixed; z-index: 60 }
 
-/* ---------- Ask Biblica panel (right of every page) ---------- */
+/* ---------- Biblica AI panel (right of every page) ---------- */
 .dock { display: none; position: sticky; top: var(--top-h); z-index: 25; height: calc(var(--app-h) - var(--top-h)); flex: 0 0 var(--chat-w); width: var(--chat-w); min-width: 0;
   border-left: 1px solid var(--line); background: var(--panel) }
 .shell.chat-on .dock { display: flex }
@@ -23,7 +23,8 @@ main#view { flex: 1 1 1px; min-width: 0 }   /* 1px: never on the top bar's line 
 #chat-new { gap: 4px }
 #chat-new svg { width: 15px; height: 15px }
 .chat-dock #chat-new { width: 28px; padding: 0; justify-content: center }
-.chat-dock #chat-new .cl, .chat-dock #chat-web .cl { display: none }
+.chat-dock #chat-new .cl, .chat-dock #chat-web .cl, .chat-dock #chat-hist .cl { display: none }
+.chat-dock #chat-hist svg { margin-right: 0 }
 .chat-dock #chat-web { width: 44px; padding: 0; justify-content: center }
 .btn.icon2 { width: 28px; padding: 0; justify-content: center }
 .btn.icon2 svg { width: 16px; height: 16px }
@@ -169,13 +170,13 @@ main#view { flex: 1 1 1px; min-width: 0 }   /* 1px: never on the top bar's line 
 main#view { padding: 24px 28px 60px }
 .shell.ws-mode main#view { padding: 0 }
 
-/* ---------- below 1200 px: Ask Biblica is a drawer over the page ---------- */
+/* ---------- below 1200 px: Biblica AI is a drawer over the page ---------- */
 @media (max-width: 1199px) {
   .dock { position: fixed; top: var(--top-h); right: 0; bottom: 0; height: auto; width: min(440px, 100vw); z-index: 45; box-shadow: -12px 0 36px rgba(27,30,36,.22) }
   .dock-gutter { display: none }
   .shell.ask-full .dock { position: static; width: auto; height: calc(var(--app-h) - var(--top-h)); box-shadow: none; z-index: auto }
 }
-/* the workspace from 900 to 1199 px: Ask Biblica is a pane beside the others, not a drawer (P8.3r) */
+/* the workspace from 900 to 1199 px: Biblica AI is a pane beside the others, not a drawer (P8.3r) */
 @media (min-width: 900px) and (max-width: 1199px) {
   .shell.chat-pane .dock { position: sticky; top: var(--top-h); height: calc(var(--app-h) - var(--top-h)); width: var(--chat-w); flex: 0 0 var(--chat-w); box-shadow: none; z-index: 25 }
 }
@@ -334,3 +335,16 @@ main#view { padding: 24px 28px 60px }
   .rail-l { writing-mode: vertical-rl; font-weight: 700; font-size: 14px; white-space: nowrap }
   .shell.ask-full .dock { flex: 1 1 1px; min-width: 0 }
 }
+/* P8.9b: a file Biblica AI made, in the Reader */
+.doc-bar { gap: 10px; flex-wrap: wrap }
+.doc-dl { display: inline-flex; align-items: center; gap: 6px; text-decoration: none }
+.doc-dl svg { width: 16px; height: 16px }
+.doc-text { display: flex; flex-direction: column; gap: 14px; align-items: stretch }
+.doc-page, .doc-slide { flex: none; max-width: 860px; width: 100%; margin: 0 auto; padding: 18px 22px; box-sizing: border-box }
+.doc-slide { aspect-ratio: auto; min-height: 220px; border-left: 4px solid var(--acc) }
+.doc-n { text-align: right; margin-bottom: 4px }
+.doc-md { font-family: var(--serif); font-size: 16px; line-height: 1.6 }
+.doc-md > :first-child { margin-top: 0 }
+.doc-md h1, .doc-md h2, .doc-md h3 { font-family: var(--serif) }
+.doc-md table { border-collapse: collapse; width: 100% }
+.doc-md th, .doc-md td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top }

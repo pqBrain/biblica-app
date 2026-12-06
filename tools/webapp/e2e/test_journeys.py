@@ -232,7 +232,7 @@ def test_verse_compare_positions(open_page, server):
     expect(page.locator("#rcount")).to_contain_text(re.compile("authors|tác giả"))
 
 
-# ---------------------------------------------------------------- Ask Biblica panel
+# ---------------------------------------------------------------- Biblica AI panel
 
 def need_fake(server):
     if not server["fake_chat"]:
@@ -357,7 +357,7 @@ def test_language_toggle(open_page):
     menu(page, "[data-uilang=vi]")
     expect(page.locator("html")).to_have_attribute("lang", "vi")
     expect(page.locator("[data-nav=search] .nl")).to_have_text("Thư viện")
-    expect(page.locator("#chat-root h2")).to_have_text("Hỏi Biblica")
+    expect(page.locator("#chat-root h2")).to_have_text("Biblica AI")
     expect(page.locator("#qgo")).to_have_text("Tìm kiếm")             # P8.3k: without a reload
     page.reload()
     ready(page, p)
@@ -366,7 +366,7 @@ def test_language_toggle(open_page):
     p.shot("search-vi")
     menu(page, "[data-uilang=en]")
     expect(page.locator("[data-nav=search] .nl")).to_have_text("Library")
-    expect(page.locator("#chat-root h2")).to_have_text("Ask Biblica")
+    expect(page.locator("#chat-root h2")).to_have_text("Biblica AI")
 
 
 def test_language_switch_relabels_open_workspace(open_page, server):
@@ -427,7 +427,7 @@ def test_language_switch_phone_keeps_tab(open_page, server):
     expect(page.locator("#ws")).to_have_attribute("data-tab", "res")
     menu(page, "[data-uilang=vi]")
     expect(page.locator("#tabbar [data-bt=res] .tl")).to_have_text("Kết quả")   # P8.3s: the names of the top bar's switches
-    expect(page.locator("#tabbar [data-bt=ask] .tl")).to_have_text("Hỏi Biblica")
+    expect(page.locator("#tabbar [data-bt=ask] .tl")).to_have_text("Biblica AI")
     expect(page.locator("#ws")).to_have_attribute("data-tab", "res")
     no_hscroll(page)
 
@@ -515,7 +515,7 @@ def test_phone_375(open_page, server):
 
 def test_reader_hides_and_ask_shares_it(open_page, server):
     """P8.3q, P8.3r: three independent panes, each folding into a rail (P8.3t). The Reader hides
-    (the results take its place) and comes back; hiding Search and Book leaves Ask Biblica full
+    (the results take its place) and comes back; hiding Search and Book leaves Biblica AI full
     width; the last pane cannot be hidden; #/ask keeps the book in the same Reader."""
     need_library(server)
     p = open_page(DESKTOP)
@@ -532,7 +532,7 @@ def test_reader_hides_and_ask_shares_it(open_page, server):
     page.click(".rail-rd")
     expect(sh).not_to_have_class(re.compile(r"\brd-off\b"))
     page.evaluate("window.__strip = document.querySelector('#strip')")
-    # only Ask Biblica: it fills the page; its hide button goes (one pane always stays)
+    # only Biblica AI: it fills the page; its hide button goes (one pane always stays)
     page.click("#ws-res [data-hide=res]")
     page.click(".rd-head .rd-hide")
     expect(sh).to_have_class(re.compile(r"\bask-full\b"))

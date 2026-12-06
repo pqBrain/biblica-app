@@ -64,9 +64,9 @@ export async function Settings(params = {}) {
     catch (e) { toast(e.message); }
   };
 }
-/* P8.3s: Ask Biblica's history: the note and the opt-out live here, not under the question box */
+/* P8.3s: Biblica AI's history: the note and the opt-out live here, not under the question box */
 function historyCard() {
-  return `<section class="card settings" id="st-hist"><h2>${tr('Ask Biblica history')}</h2>
+  return `<section class="card settings" id="st-hist"><h2>${tr('Biblica AI history')}</h2>
     <p class="st-desc" id="st-hist-note">${tr(CHAT.nosave ? 'History is off in this browser: new questions are not saved and cannot get feedback.' : 'Conversations are saved on the Biblica server to improve the app.')}</p>
     <label class="ck st-nosave"><input type="checkbox" id="st-nosave"${CHAT.nosave ? ' checked' : ''}> ${tr('Do not save my history')}</label></section>`;
 }

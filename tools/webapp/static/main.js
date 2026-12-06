@@ -17,7 +17,7 @@
      pagetext.js   a page's markdown as HTML;  report.js  "report a text error"
      verse.js      the Verse workspace and word study;  compare.js  its Compare view
      settings.js   the PDF source settings
-     chat/*.js     Ask Biblica: strings, store, markdown, panel, stream */
+     chat/*.js     Biblica AI: strings, store, markdown, panel, stream */
 import { mountDock } from './chat/panel.js';
 import { resume } from './chat/stream.js';
 import { applyChrome, loadStatus } from './chrome.js';

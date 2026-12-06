@@ -22,7 +22,7 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
 #toast { bottom: calc(20px + var(--sa-b)) }
 .settings select { max-width: min(460px, 100%) }
 
-/* Ask Biblica as a drawer (below 1200 px) and the filters as a sheet (below 900 px) */
+/* Biblica AI as a drawer (below 1200 px) and the filters as a sheet (below 900 px) */
 @media (max-width: 1199px) {
   .dock { top: calc(var(--sa-t) + var(--top-h)); padding-right: var(--sa-r) }
   .kb .dock, .kb .shell.ask-full .dock { position: fixed; top: calc(var(--vv-t) + var(--sa-t)); bottom: auto; height: calc(var(--vv-h) - var(--sa-t)); z-index: 45 }
@@ -78,7 +78,7 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   .shell.ask-full .dock, .kb .shell.ask-full .dock { height: calc(var(--app-h) - var(--top-h) - var(--tab-h)) }
   .shell.ask-full .dock #chat-root { padding-bottom: 0 }
   .kb .shell.ask-full .dock { position: static; height: calc(var(--vv-h) - var(--sa-t) - var(--top-h)) }
-  /* Ask Biblica as a drawer (from a citation or the book): between the header and the tab bar */
+  /* Biblica AI as a drawer (from a citation or the book): between the header and the tab bar */
   .shell.chat-over .dock { top: calc(var(--sa-t) + var(--top-h)); bottom: var(--tab-h); width: 100vw }
   .kb .shell.chat-over .dock { bottom: auto }
   .res-sc { padding-bottom: 24px }
@@ -92,7 +92,13 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   .chat-ex .btn { width: 100%; text-align: left; justify-content: flex-start }
   .chat-hello { text-align: left }
   /* the head on one row: New conversation as a + button; no empty preview band before a citation */
-  #chat-root #chat-new .cl { display: none }
+  #chat-root #chat-new .cl, #chat-root #chat-hist .cl { display: none }
+  #chat-root #chat-hist svg { margin-right: 0 }
+  .hist-q { font-size: 16px; height: 44px }
+  .hist-head .btn { font-size: 14px; min-height: 40px }
+  .doc-dl { min-height: 40px; font-size: 14px }
+  .doc-page, .doc-slide { padding: 14px }
+  .hist-item .ibtn { width: 40px; height: 40px }
   #chat-root #chat-new { width: 40px; padding: 0; justify-content: center }
   .chat-head { flex-wrap: nowrap }
   /* the book toolbar fits: the printed page box only (the pdf box from 400 px), no quality badge below 400 px */
@@ -178,7 +184,7 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   #openpdf { font-size: 14px }   /* the Book section's PDF link (P7.1 audit view `citations`) */
 
   .chip, .small, .label, .seg, .badge, .hit-f, .hit-f .btn, .examples, .examples button, .filters, .filters legend,
-  .pgbox, .rbar2 .zlab, .rd-title .small, #chat-model, #chat-toggle, #chat-new .cl, #chat-back, #chat-full, .msg-tools, .msg-tools .btn,
+  .pgbox, .rbar2 .zlab, .rd-title .small, #chat-model, #chat-toggle, #chat-new .cl, #chat-hist .cl, #chat-web .cl, #chat-back, #chat-full, .msg-tools, .msg-tools .btn,
   .chat-foot, .chat-dock .chat-foot, .msg .who, .msg-steps, .msg-status, .msg-err, .pv-tools, .pv-tools .btn, .pv-label .small, #pv-note,
   .chat-preview .empty, .cite-chip, .msg.asst .md code, .ask code, .meta-list, .bt-grid > div.h, .bt-foot, .vtabs a, .vgroup h2,
   .vbook .pp, .yr, .side-status, .cite .small, .update-banner, .text .tag, .text .running_header, .text .page_number,

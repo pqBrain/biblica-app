@@ -1,4 +1,4 @@
-/* Ask Biblica panel: the answer's markdown, drawn safely (everything is escaped first). */
+/* Biblica AI panel: the answer's markdown, drawn safely (everything is escaped first). */
 import { t } from './strings.js';
 import { $$, esc, toast } from '../dom.js';
 
@@ -16,7 +16,9 @@ export function inline(s) {
     .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
     .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>')
     .replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, '$1<em>$2</em>')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    // P8.9: a file Biblica AI made: a download button
+    .replace(/\[([^\]]+)\]\(\/api\/chat\/file\?id=([A-Za-z0-9_-]{22})\)/g, '<a class="file-chip" href="/api/chat/file?id=$2" download><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v9m0 0-3.5-3.5M10 12.5l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>$1</a>');
   return out.replace(/\u0000(\d+)\u0000/g, (_, i) => chips[+i]);
 }
 const TSEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;

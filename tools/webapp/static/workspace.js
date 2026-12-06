@@ -1,8 +1,8 @@
-/* ---------- the workspace (P8.3g, P8.3q): results | Reader | Ask Biblica ----------
+/* ---------- the workspace (P8.3g, P8.3q): results | Reader | Biblica AI ----------
    #/search?<search params>&<reader params> shows the results of the search on the left and the
    book in the middle; #/read?<reader params> (links from citations, Compare, Positions, old
    bookmarks) opens the same view with the last search on the left. #/ask?<reader params> is the
-   same workspace again, with the results hidden by default and Ask Biblica as its main pane: a
+   same workspace again, with the results hidden by default and Biblica AI as its main pane: a
    citation opens its page in the same Reader (one reader for Search and Ask, P8.3q). Clicking a
    result opens its page in the middle without leaving the page; Back goes to the result opened
    before. The three panes are independent: each one is shown or hidden on its own (layout.js). */
@@ -10,13 +10,14 @@ import { $, $$, closest, view } from './dom.js';
 import { activeFilters } from './filters.js';
 import { tr } from './i18n.js';
 import { DOCK, MQ, applyLayout, bump, dragWidth, panes, saveUi } from './layout.js';
+import { DocReader } from './docview.js';
 import { READER, Reader, goPage } from './pdfview.js';
 import { SearchPane } from './search.js';
 import { LAST, SS, saveScroll, setLast } from './state.js';
 import { Verse } from './verse.js';
 
 export const SEARCH_KEYS = ['q', 'mode', 'where', 'gospel', 'lang', 'genre', 'author', 'xauthor', 'xbook', 'year_from', 'year_to', 'k', 'group', 'sort', 'lemma'];
-export const READ_KEYS = ['book', 'pdf', 'hl', 'line', 'printed', 'at'];
+export const READ_KEYS = ['book', 'pdf', 'hl', 'line', 'printed', 'at', 'file'];
 /** P8.3s: the Verse workspace's own params (its left pane), beside the Reader's */
 export const VERSE_KEYS = ['ref', 'versions', 'tab', 'cmp', 'pin', 'w'];
 /** the workspace: keys of the search and book on screen, the narrow-screen tab, the params */
@@ -72,7 +73,7 @@ export function Workspace(p, name) {
     document.onkeydown = null;
     view.innerHTML = `<div class="wsp" id="ws">
       <div class="ws-tabs" role="tablist" aria-label="${tr('Panes')}">
-    <button type="button" role="tab" data-wtab="res">${tr('Results')}</button><button type="button" role="tab" data-wtab="book">${tr('Book')}</button><button type="button" role="tab" data-wtab="ask" class="ws-tab-ask">${tr('Ask Biblica')}</button>
+    <button type="button" role="tab" data-wtab="res">${tr('Results')}</button><button type="button" role="tab" data-wtab="book">${tr('Book')}</button><button type="button" role="tab" data-wtab="ask" class="ws-tab-ask">${tr('Biblica AI')}</button>
       </div>
       <section class="ws-res" id="ws-res" aria-label="${tr('Search')}"><div class="res-sc" id="res-sc"></div></section>
       <div class="gutter" id="res-gutter" role="separator" aria-orientation="vertical" aria-label="${tr('Drag to resize the results')}" title="${tr('Drag to resize (double-click: default width)')}"></div>
@@ -98,14 +99,14 @@ export function Workspace(p, name) {
   const sk = verse ? 'verse:' + JSON.stringify(pick(p, ['ref', 'versions'])) : JSON.stringify(sp), rk = JSON.stringify({ ...rp, at: undefined });
   const sNew = sk !== WS.sKey, rNew = rk !== WS.rKey;
   const ask = WS.name === 'ask';
-  if (rNew) WS.tab = rp.book ? 'book' : ask ? 'ask' : 'res';
+  if (rNew) WS.tab = rp.book || rp.file ? 'book' : ask ? 'ask' : 'res';
   else if (sNew && !ask) WS.tab = 'res';
   if (ask && prev !== 'ask') WS.tab = 'ask';             // coming to Ask: the chat first
   if (WS.want) { WS.tab = WS.want; WS.want = null; }      // the phone tab bar asked for a pane
-  if (rNew && rp.book && !panes().rd) { if (!MQ.wide.matches && panes().res) bump('res'); bump('rd'); saveUi(); }   // opening a page shows the Reader
+  if (rNew && (rp.book || rp.file) && !panes().rd) { if (!MQ.wide.matches && panes().res) bump('res'); bump('rd'); saveUi(); }   // opening a page shows the Reader
   $('#ws').classList.toggle('ws-verse', verse);
   if (sNew) { WS.sKey = sk; if (verse) Verse(sp); else SearchPane(sp); }
-  if (rNew) { WS.rKey = rk; Reader(rp); }
+  if (rNew) { WS.rKey = rk; if (rp.file && !rp.book) DocReader(/** @type {{ file: string }} */ (rp)); else Reader(rp); }
   else if (rp.at && READER.ready && +rp.at !== READER.cur && READER.byPdf && READER.byPdf.has(+rp.at)) goPage(+rp.at);
   markOpenHit();
   wsTabs();
@@ -125,14 +126,14 @@ function paneIcon(/** @type {string} */ t) {
   return el ? el.outerHTML : '';
 }
 /* P8.3m, P8.3s: the phone tab bar picks the pane on screen, with the names and icons of the top
-   bar's switches (Results / Book / Ask Biblica); the last search URL, so Results and Book
+   bar's switches (Results / Book / Biblica AI); the last search URL, so Results and Book
    come back to it from Settings */
 export function markTabbar() {
   const bar = $('#tabbar'); if (!bar) return;
   const h = location.hash, ws = $('#ws');
   if (ws && /^#\/(search|read|verse)/.test(h)) WS.last = h;
   const on = ws && /^#\/(search|read|ask|verse)/.test(h || '#/search') ? WS.tab : '';
-  const L = /** @type {Record<string, string>} */ ({ res: 'Results', book: 'Book', ask: 'Ask Biblica' });
+  const L = /** @type {Record<string, string>} */ ({ res: 'Results', book: 'Book', ask: 'Biblica AI' });
   $$('[data-bt]', bar).forEach(b => {
     const t = b.dataset.bt || '';
     if (t === on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
@@ -166,10 +167,20 @@ export function markOpenHit() {
 export function narrow() { return MQ.narrow.matches; }
 export function hasFilters(p) { return activeFilters(p).length > 0; }
 
-/* Ask Biblica (chat/panel.js) opens a cited page in the Reader of the workspace: in place when the
+/* Biblica AI (chat/panel.js) opens a cited page in the Reader of the workspace: in place when the
    workspace is on screen (Search, Read, Ask), else by going to #/read (P8.3q: no second reader) */
 export const BiblicaApp = {
   canOpen() { return !!$('#rd') && $('#shell').classList.contains('ws-mode'); },
+  /** P8.9b: a file Biblica AI made, in the Reader (`tab`: switch the phone to the Book tab) */
+  openFile(/** @type {string} */ id, tab = true) {
+    if (!MQ.wide.matches) DOCK.over = false;
+    if (!panes().rd) { if (panes().chat) bump('chat'); bump('rd'); saveUi(); }
+    const rp = { file: id };
+    if (!this.canOpen()) { WS.want = tab ? 'book' : 'ask'; location.hash = '#/ask' + qs(rp); return true; }
+    if (!tab) WS.want = WS.tab;
+    location.hash = wsHref(rp);
+    return true;
+  },
   openPage(p) {
     const rp = { book: p.book };
     if (p.pdf) rp.pdf = p.pdf; else if (p.line) rp.line = p.line;

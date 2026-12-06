@@ -252,7 +252,7 @@ def test_gemini_tool_round_trip_keeps_thought_signatures(tmp_path):
     assert b["systemInstruction"] == {"parts": [{"text": "SYSTEM PROMPT"}]}
     assert b["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "high"}
     assert b["contents"][0] == {"role": "user", "parts": [{"text": "q0"}]} and b["contents"][1]["role"] == "model"
-    assert len(b["tools"][0]["functionDeclarations"]) == 9          # 7 library + 2 web tools (P8.8)
+    assert len(b["tools"][0]["functionDeclarations"]) == 11         # 7 library + 2 web tools (P8.8) + make_file, file_content (P8.9)
     model_turn, user_turn = r2["body"]["contents"][-2:]
     assert model_turn["role"] == "model" and model_turn["parts"][0]["thoughtSignature"] == "SIG-A"
     fr = user_turn["parts"][0]["functionResponse"]

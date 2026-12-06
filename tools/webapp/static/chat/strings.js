@@ -1,10 +1,10 @@
-/* Ask Biblica panel: its labels in English and Vietnamese (P8.3d, P8.3f). */
+/* Biblica AI panel: its labels in English and Vietnamese (P8.3d, P8.3f). */
 import { UILANG } from '../i18n.js';
 
 export const T = {
   en: {
-    title: 'Ask Biblica', hideChat: 'Hide the Ask Biblica pane', full: 'Open Ask as the main pane', dock: '‹ Back to Search', newc: 'New conversation', send: 'Send', stop: 'Stop', copy: 'Copy', copied: 'Answer copied',
-    ph: 'Ask Biblica anything', phTip: 'Ask about a verse, a Greek word, an author or a topic (Enter to send, Shift+Enter for a new line)',
+    title: 'Biblica AI', hideChat: 'Hide the Biblica AI pane', full: 'Open Biblica AI as the main pane', dock: '‹ Back to Search', newc: 'New conversation', send: 'Send', stop: 'Stop', copy: 'Copy', copied: 'Answer copied',
+    ph: 'Ask anything', phTip: 'Ask about a verse, a Greek word, an author or a topic (Enter to send, Shift+Enter for a new line)',
     hello: 'Ask a question about the Gospels. The assistant searches the commentaries, reads the passages and cites author, title and printed page (click a citation to see the PDF page); it follows what you are reading, and can add Church documents and general background, always labelled.',
     ex: ['What do commentators say about the “messianic secret” in Mk 8:27-30?', 'αὐτομάτη in Mk 4:28: how is it explained?', 'Who disagrees that the rock in Mt 16:18 is Peter himself?'],
     starting: 'Starting…', thinking: 'Thinking…', searching: 'Searching the library', reading: 'Reading', positions: 'Comparing positions',
@@ -30,8 +30,14 @@ export const T = {
     fbPh: 'Optional: what was wrong or missing? (short)', fbSend: 'Send comment', fbSent: 'Comment sent. Thank you.', fbFail: 'Feedback could not be saved',
     saveNote: 'Conversations are saved on the Biblica server to improve the app.', noSave: 'Do not save my history', noSaveOn: 'History is off in this browser: new questions are not saved and cannot get feedback.',
     quota: 'Today\'s chat limit is reached. Please try again tomorrow.', rate: 'You asked many questions this hour. Please try again later.',
-    web: 'Searching Catholic sources', web_read: 'Reading a Church source',
+    web: 'Searching Catholic sources', web_read: 'Reading a Church source', make_file: 'Making the file', file_content: 'Reading the file',
+    ctxDoc: 'Open file', dSum: 'Summarise this file', dShort: 'Make it shorter', dMore: 'Add more sources', dEdit: 'Change this file…',
+    pDocSum: l => `Summarise the file I have open (${l}) in a few sentences.`,
+    pDocShort: l => `Make the file I have open (${l}) shorter and tighter, keeping its citations: a new version.`,
+    pDocMore: l => `Add to the file I have open (${l}) what other commentators say, with citations: a new version.`,
+    pDocEdit: l => `Change the file I have open (${l}): `,
     ctxRead: 'Reading', ctxVerse: 'Passage', ctxTopic: 'Your search',
+    hist: 'History', histTip: 'Your earlier conversations on this device', histSearch: 'Search your conversations', histNone: 'No conversation yet on this device.', histNoHit: 'No conversation matches.', histDel: 'Delete this conversation from this device', histQs: n => `${n} question${n === 1 ? '' : 's'}`, histBack: '‹ Back to the conversation', histNote: 'Kept in this browser only.',
     webOn: 'Web search', webTipOff: 'Library only. Turn on to also search reputable Catholic web sources (Vatican, Church documents, the Fathers).', webTipOn: 'Also searching reputable Catholic web sources. Turn off for the library only.',
     ctxClear: 'Forget my journey', askNext: 'Ask next',
     sSum: 'Summarise this page', sViews: 'Overview of the views', sCmp: 'Compare with other commentators', sMore: 'Explore further', sChurch: 'What the Church teaches',
@@ -44,8 +50,8 @@ export const T = {
     pTopicChurch: q => `What does the Catholic Church teach on «${q}» (Church documents, the Catechism, the Fathers)?`,
   },
   vi: {
-    title: 'Hỏi Biblica', hideChat: 'Ẩn khung Hỏi Biblica', full: 'Mở Hỏi Biblica làm khung chính', dock: '‹ Về Tìm kiếm', newc: 'Cuộc trò chuyện mới', send: 'Gửi', stop: 'Dừng', copy: 'Sao chép', copied: 'Đã sao chép câu trả lời',
-    ph: 'Hỏi Biblica bất cứ điều gì', phTip: 'Hỏi về một câu Kinh Thánh, một từ Hy Lạp, một tác giả hay một chủ đề (Enter để gửi, Shift+Enter để xuống dòng)',
+    title: 'Biblica AI', hideChat: 'Ẩn khung Biblica AI', full: 'Mở Biblica AI làm khung chính', dock: '‹ Về Tìm kiếm', newc: 'Cuộc trò chuyện mới', send: 'Gửi', stop: 'Dừng', copy: 'Sao chép', copied: 'Đã sao chép câu trả lời',
+    ph: 'Hỏi bất cứ điều gì', phTip: 'Hỏi về một câu Kinh Thánh, một từ Hy Lạp, một tác giả hay một chủ đề (Enter để gửi, Shift+Enter để xuống dòng)',
     hello: 'Hãy đặt câu hỏi về các sách Tin Mừng. Trợ lý tìm trong các sách chú giải, đọc các đoạn liên quan và trích dẫn tác giả, tựa sách, số trang in (bấm vào trích dẫn để xem trang PDF); trợ lý theo sát sách bạn đang đọc, và có thể bổ sung văn kiện của Hội Thánh và kiến thức chung, luôn ghi rõ nguồn.',
     ex: ['Ý nghĩa của "bí mật Đấng Messia" trong Mc 8,27-30?', 'Các nhà chú giải nói gì về αὐτομάτη trong Mc 4,28?', 'Ai không đồng ý rằng "tảng đá" trong Mt 16,18 là chính Phêrô?'],
     starting: 'Đang khởi động…', thinking: 'Đang suy nghĩ…', searching: 'Đang tìm trong thư viện', reading: 'Đang đọc', positions: 'Đang so sánh quan điểm',
@@ -71,8 +77,14 @@ export const T = {
     fbPh: 'Không bắt buộc: câu trả lời sai hay thiếu gì? (ngắn gọn)', fbSend: 'Gửi góp ý', fbSent: 'Đã gửi góp ý. Cảm ơn bạn.', fbFail: 'Không lưu được góp ý',
     saveNote: 'Các cuộc trò chuyện được lưu trên máy chủ Biblica để cải thiện ứng dụng.', noSave: 'Không lưu lịch sử của tôi', noSaveOn: 'Đã tắt lưu lịch sử trên trình duyệt này: câu hỏi mới không được lưu và không thể góp ý.',
     quota: 'Đã tạm hết hạn mức hôm nay. Xin thử lại vào ngày mai.', rate: 'Bạn đã hỏi nhiều câu trong giờ này. Xin thử lại sau.',
-    web: 'Đang tìm trong nguồn Công giáo', web_read: 'Đang đọc nguồn của Hội Thánh',
+    web: 'Đang tìm trong nguồn Công giáo', web_read: 'Đang đọc nguồn của Hội Thánh', make_file: 'Đang tạo file', file_content: 'Đang đọc file',
+    ctxDoc: 'Đang xem file', dSum: 'Tóm tắt file này', dShort: 'Rút gọn', dMore: 'Bổ sung nguồn', dEdit: 'Sửa file này…',
+    pDocSum: l => `Tóm tắt file tôi đang mở (${l}) trong vài câu.`,
+    pDocShort: l => `Rút gọn file tôi đang mở (${l}) cho cô đọng, giữ các trích dẫn: tạo bản mới.`,
+    pDocMore: l => `Bổ sung vào file tôi đang mở (${l}) ý kiến của các nhà chú giải khác, có trích dẫn: tạo bản mới.`,
+    pDocEdit: l => `Sửa file tôi đang mở (${l}): `,
     ctxRead: 'Đang đọc', ctxVerse: 'Đoạn Kinh Thánh', ctxTopic: 'Bạn đang tìm',
+    hist: 'Lịch sử', histTip: 'Các cuộc trò chuyện trước của bạn trên thiết bị này', histSearch: 'Tìm trong các cuộc trò chuyện', histNone: 'Chưa có cuộc trò chuyện nào trên thiết bị này.', histNoHit: 'Không có cuộc trò chuyện nào khớp.', histDel: 'Xoá cuộc trò chuyện này khỏi thiết bị', histQs: n => `${n} câu hỏi`, histBack: '‹ Về cuộc trò chuyện', histNote: 'Chỉ lưu trên trình duyệt này.',
     webOn: 'Tìm internet', webTipOff: 'Chỉ tìm trong thư viện. Bật để tìm thêm các nguồn Công giáo uy tín trên internet (Vatican, văn kiện Hội Thánh, Giáo phụ).', webTipOn: 'Đang tìm thêm các nguồn Công giáo uy tín trên internet. Tắt để chỉ tìm trong thư viện.',
     ctxClear: 'Xoá hành trình', askNext: 'Hỏi tiếp',
     sSum: 'Tóm tắt trang này', sViews: 'Tổng quan các quan điểm', sCmp: 'So sánh với các tác giả khác', sMore: 'Khai thác thêm', sChurch: 'Hội Thánh dạy gì',

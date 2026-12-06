@@ -418,8 +418,8 @@ def test_tool_runner_uses_the_lock_for_model_tools():
 def test_proxy_forwards_every_biblica_tool():
     import chat_mcp as P
     from providers import tools as T
-    assert {t["name"] for t in T.tools()} == set(C.MCP_TOOLS) == set(P.T.NAMES) | set(T.WEB_NAMES)
-    assert [t["name"] for t in T.tools(web=False)] == list(T.NAMES)
+    assert {t["name"] for t in T.tools()} == set(C.MCP_TOOLS) == set(P.T.NAMES) | set(T.WEB_NAMES) | set(T.FILE_NAMES)
+    assert [t["name"] for t in T.tools(web=False)] == list(T.NAMES) + list(T.FILE_NAMES)
     assert {T.to_call(n, {"ref": "Mk 1,1", "word": "x", "book": "b"})[0] for n in T.NAMES} == C.TOOL_FUNCS
 
 
@@ -652,3 +652,60 @@ def test_web_switch_off_keeps_the_turn_in_the_library(tmp_path, fake_cli):
     c = calls(rec)[-1]
     assert "mcp__biblica__catholic_search" in c["argv"][c["argv"].index("--allowedTools") + 1]
     assert "Web search is off" not in c["stdin"] and svc.info()["web"] is True
+
+
+def test_reopened_conversation_starts_from_the_pairs_the_browser_sent(tmp_path, fake_cli):
+    """P8.9: a conversation from the browser's history that this server does not know: the
+    earlier pairs it sent (bounded, strings only) are the memory of the first turn."""
+    exe, rec = fake_cli
+    svc = service(tmp_path, exe)
+    cid = "histconv-0123456789ab"
+    prior = [["Ai là Marcô?", "Marcô là tác giả Tin Mừng thứ hai."], ["bad"], [1, 2]] + [["q", "a"]] * 20
+    svc.turn("Còn Matthêu?", cid, None, lambda e: None, prior=prior)
+    c = calls(rec)[-1]
+    assert "--resume" not in c["argv"] and "q" in c["stdin"] and "New question:\nCòn Matthêu?" in c["stdin"]
+    assert C.clean_prior(prior)[0] == ["q", "a"] and len(C.clean_prior(prior)) == C.MAX_PAIRS
+    assert C.clean_prior("x") == [] and C.clean_prior([["Ai là Marcô?", "Marcô"]]) == [["Ai là Marcô?", "Marcô"]]
+    svc.turn("Và Luca?", cid, None, lambda e: None, prior=[["ignored", "now known"]])
+    c = calls(rec)[-1]
+    assert "--resume" in c["argv"] and "ignored" not in c["stdin"]
+
+
+def test_make_file_tool_serves_a_download(tmp_path, fake_cli):
+    """P8.9: make_file through the tool endpoint stores a file; GET /api/chat/file?id= serves it
+    as an attachment; a bad id or format is refused."""
+    exe, rec = fake_cli
+    svc = service(tmp_path, exe)
+    pytest.importorskip("docx")
+    out = svc.tool({"tool": "make_file", "arguments": {"format": "docx", "title": "Dụ ngôn hạt cải",
+                                                         "content": "# Hạt cải\n\nMột câu [Marcus, Mark, 3](biblica:x@1 \"a\")."}})
+    assert out["name"] == "du-ngon-hat-cai.docx" and out["url"].startswith("/api/chat/file?id=")
+    fid = out["url"].split("=", 1)[1]
+    data, name, mime = svc.files.get(fid)
+    assert data[:2] == b"PK" and "wordprocessingml" in mime
+    assert svc.files.get("../../etc") is None and svc.files.get("x" * 22) is None
+    assert svc.tool({"tool": "make_file", "arguments": {"format": "exe", "title": "x", "content": "y"}})["error"]
+    assert svc.tool({"tool": "make_file", "arguments": {"format": "pdf", "title": "x", "content": " "}})["error"]
+
+
+def test_file_content_and_new_version_for_the_reader(tmp_path, fake_cli):
+    """P8.9b: file_content gives the model what a file holds; make_file with replaces makes
+    version 2; meta() feeds the Reader; the journey names the open file in the hint."""
+    exe, rec = fake_cli
+    svc = service(tmp_path, exe)
+    pytest.importorskip("docx")
+    a = svc.tool({"tool": "make_file", "arguments": {"format": "docx", "title": "Hạt cải", "content": "# Một\n\nA."}})
+    fid = a["file_id"]
+    got = svc.tool({"tool": "file_content", "arguments": {"file_id": fid}})
+    assert got["content"] == "# Một\n\nA." and got["version"] == 1 and got["format"] == "docx"
+    b = svc.tool({"tool": "make_file", "arguments": {"format": "docx", "title": "Hạt cải",
+                                                       "content": "# Một\n\nB.", "replaces": fid}})
+    assert b["version"] == 2 and b["file_id"] != fid
+    m = svc.files.meta(b["file_id"])
+    assert m["replaces"] == fid and m["content"].endswith("B.") and m["title"] == "Hạt cải"
+    assert svc.tool({"tool": "file_content", "arguments": {"file_id": "x" * 22}})["error"]
+    assert svc.tool({"tool": "file_content", "arguments": {"file_id": "../x"}})["error"]
+    assert svc.tool({"tool": "make_file", "arguments": {"format": "pdf", "title": "x", "content": "y", "replaces": "bad"}})["error"]
+    hint = C.context_hint({"doc": {"file": b["file_id"], "title": "Hạt cải", "format": "docx"}})
+    assert f"file_id={b['file_id']}" in hint and "replaces=" in hint
+    assert "file_id" not in (C.context_hint({"doc": {"file": "../etc", "title": "x"}}) or "")

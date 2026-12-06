@@ -8,7 +8,7 @@ import { UILANG } from './i18n.js';
 
 const L = {
   en: {
-    h: 'AI for Ask Biblica', intro: 'The first ready provider of this list answers; if it fails before writing, the next one does. Tick the ones to use and move them to change the order.',
+    h: 'AI for Biblica AI', intro: 'The first ready provider of this list answers; if it fails before writing, the next one does. Tick the ones to use and move them to change the order.',
     local: 'AI settings can be changed only on the computer that runs Biblica (open http://127.0.0.1:8770/#/settings there).',
     active: 'Answering now: {p}', none: 'No AI is ready: paste a key below, or sign in to Claude (right-click the B icon > Sign in to Claude again).',
     ready: 'ready', notReady: 'not ready', key: 'API key', saved: 'Saved: {m}', noKey: 'no key', paste: 'Paste the API key', pasteOpt: 'API key (optional)',
@@ -28,7 +28,7 @@ const L = {
     why: { 'no API key': 'no key', 'the claude CLI is not logged in': 'Claude is not signed in', 'the claude CLI is not installed': 'the Claude app is not installed', cap: 'daily spend cap reached', 'no base URL': 'no base URL', 'no model': 'no model' },
   },
   vi: {
-    h: 'AI cho Hỏi Biblica', intro: 'Nhà cung cấp sẵn sàng đầu tiên trong danh sách sẽ trả lời; nếu lỗi trước khi viết, nhà cung cấp kế tiếp trả lời. Đánh dấu những nhà cung cấp muốn dùng và di chuyển để đổi thứ tự.',
+    h: 'AI cho Biblica AI', intro: 'Nhà cung cấp sẵn sàng đầu tiên trong danh sách sẽ trả lời; nếu lỗi trước khi viết, nhà cung cấp kế tiếp trả lời. Đánh dấu những nhà cung cấp muốn dùng và di chuyển để đổi thứ tự.',
     local: 'Chỉ thay đổi cài đặt AI được trên máy đang chạy Biblica (mở http://127.0.0.1:8770/#/settings trên máy đó).',
     active: 'Đang trả lời: {p}', none: 'Chưa có AI để trả lời: dán API key bên dưới, hoặc đăng nhập Claude (chuột phải biểu tượng B > Đăng nhập lại Claude).',
     ready: 'sẵn sàng', notReady: 'chưa sẵn sàng', key: 'API key', saved: 'Đã lưu: {m}', noKey: 'chưa có khóa', paste: 'Dán API key', pasteOpt: 'API key (không bắt buộc)',

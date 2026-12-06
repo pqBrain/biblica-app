@@ -35,7 +35,7 @@ from providers.base import Provider, Result, TurnContext  # noqa: E402
 PROXY = WEBAPP / "chat_mcp.py"
 MODELS = {"sonnet", "opus", "haiku"}
 MCP_TOOLS = ("search", "read", "positions", "word_study", "passage_map", "bible_text", "cite",
-             "catholic_search", "web_read")
+             "catholic_search", "web_read", "make_file", "file_content")
 ALLOWED_TOOLS = [f"mcp__biblica__{t}" for t in MCP_TOOLS]
 # P8.8: the CLI's own WebSearch (links and snippets only) when web lookup is on; pages are read
 # with the allowlisted web_read, never with WebFetch
@@ -47,7 +47,7 @@ DENIED_TOOLS = ["Bash", "BashOutput", "KillShell", "Edit", "MultiEdit", "Write",
 STATUS_OF = {"search": "searching", "positions": "positions", "read": "reading",
              "word_study": "word_study", "passage_map": "passage_map", "bible_text": "bible_text",
              "cite": "citing", "catholic_search": "web", "web_read": "web_read", "WebSearch": "web",
-             "web_search": "web"}
+             "web_search": "web", "make_file": "make_file", "file_content": "file_content"}
 
 
 def find_claude() -> str:
@@ -124,6 +124,8 @@ def short_input(name: str, inp: dict) -> str:
         return str(inp.get("query") or "")[:160]
     if name == "web_read":
         return str(inp.get("url") or "").removeprefix("https://")[:160]
+    if name == "make_file":
+        return f"{inp.get('format', '')}: {inp.get('title', '')}"[:160]
     if name == "read":
         if inp.get("chunk_id") is not None:
             return f"passage {inp['chunk_id']}"
@@ -148,6 +150,10 @@ def result_label(name: str, content) -> str:
         return str(d["error"])[:120]
     if isinstance(d.get("results"), list) and "query" in d:          # catholic_search (P8.8)
         return f"{len(d['results'])} Catholic sources"[:160]
+    if d.get("url") and d.get("format") and d.get("name"):            # make_file (P8.9)
+        return str(d["name"])[:160]
+    if d.get("file_id") and "content" in d:                            # file_content (P8.9b)
+        return str(d.get("title") or d["file_id"])[:160]
     if d.get("url") and "text" in d:                                   # web_read (P8.8)
         return str(d.get("title") or d["url"])[:160]
     if isinstance(d.get("cite"), str) and d["cite"]:

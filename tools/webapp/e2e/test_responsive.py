@@ -83,7 +83,7 @@ def test_dark_fits(pw, browsers, server, dev):
 @pytest.mark.parametrize("dev,view", [("iphone-15", "ask_empty"), ("iphone-se", "dock"), ("ipad", "dock")])
 def test_keyboard_keeps_input_visible(pw, browsers, server, dev, view):
     """With the keyboard open (the visual viewport 300 px shorter, as on iOS) the chat input and
-    the head of Ask Biblica stay inside what is visible; closing it restores the layout."""
+    the head of Biblica AI stay inside what is visible; closing it restores the layout."""
     if view == "dock" and not server["library"]:
         pytest.skip("needs the library and index")
     ctx, page, errors = _open(pw, browsers, dev, server, keyboard=True)
