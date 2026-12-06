@@ -15,6 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TOOLS_JSON = HERE / "tools.json"
 NAMES = ("search", "read", "positions", "word_study", "passage_map", "bible_text", "cite")
+WEB_NAMES = ("catholic_search", "web_read")      # P8.8: chat-only web tools (providers/web.py)
 
 
 @lru_cache(maxsize=1)
@@ -22,10 +23,15 @@ def spec() -> dict:
     return json.loads(TOOLS_JSON.read_text(encoding="utf-8"))
 
 
-def tools() -> list[dict]:
-    """[{name, description, input_schema}] in a fixed order (prompt caching needs a stable list)."""
+def tools(web: bool = True) -> list[dict]:
+    """[{name, description, input_schema}] in a fixed order (prompt caching needs a stable list):
+    the seven Biblica tools, then the two web tools of P8.8 unless `web` is False."""
     by = {t["name"]: t for t in spec()["tools"]}
-    return [by[n] for n in NAMES]
+    out = [by[n] for n in NAMES]
+    if web:
+        from providers import web as W
+        out += W.SPEC
+    return out
 
 
 def instructions() -> str:
@@ -41,6 +47,9 @@ def _defaults(name: str, arguments: dict) -> dict:
 
 def validate(name: str, arguments) -> str | None:
     """None when `arguments` fit the tool's schema, else a short reason."""
+    if name in WEB_NAMES:
+        from providers import web as W
+        return W.validate(name, arguments)
     if name not in NAMES:
         return f"unknown tool {name!r}"
     if not isinstance(arguments, dict):

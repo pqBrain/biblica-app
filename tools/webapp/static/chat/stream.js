@@ -8,6 +8,7 @@
    question of a conversation behind the first instead of refusing it. */
 import { apiPost } from '../api.js';
 import { renderList, renderMsg, setBusyUi } from './panel.js';
+import { journeyContext } from './journey.js';
 import { S, persist } from './store.js';
 import { t } from './strings.js';
 import { $, toast } from '../dom.js';
@@ -68,7 +69,7 @@ export async function run(a, post) {
     try {
       let r;
       if (post) {
-        r = await fetch('/api/chat', { method: 'POST', signal: ctrl.signal, cache: 'no-store', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ message: a.q, conversation: S.conv, cmid: a.cmid, save: !S.nosave, lang: UILANG, ui: UI_VERSION }) });
+        r = await fetch('/api/chat', { method: 'POST', signal: ctrl.signal, cache: 'no-store', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ message: a.q, conversation: S.conv, cmid: a.cmid, save: !S.nosave, lang: UILANG, ui: UI_VERSION, context: journeyContext() }) });
       } else {
         const qs = a.turn ? { turn: a.turn, after: a.seq } : { conversation: S.conv, cmid: a.cmid, after: a.seq };
         r = await fetch('/api/chat/stream?' + new URLSearchParams(qs), { signal: ctrl.signal, cache: 'no-store', headers: { Accept: 'text/event-stream' } });
@@ -132,7 +133,7 @@ export function finish(a) {
   if (next) setTimeout(() => begin(next), 300);
 }
 
-export const toolLabel = name => t({ search: 'searching', read: 'reading', positions: 'positions', word_study: 'word_study', passage_map: 'passage_map', bible_text: 'bible_text', cite: 'citing' }[name] || 'tool') || name;
+export const toolLabel = name => t({ search: 'searching', read: 'reading', positions: 'positions', word_study: 'word_study', passage_map: 'passage_map', bible_text: 'bible_text', cite: 'citing', catholic_search: 'web', web_search: 'web', WebSearch: 'web', web_read: 'web_read' }[name] || 'tool') || name;
 export function onEvent(a, ev, d) {
   if (ev === 'meta') { if (d.conversation) S.conv = d.conversation; a.turn = d.turn; S.turn = d.turn; a.model = d.model; persist(); }
   else if (ev === 'queue') a.status = d.behind ? t('behind') : t('queue')(d.position);

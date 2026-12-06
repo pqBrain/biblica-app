@@ -63,12 +63,23 @@ export function md(src) {
   flush();
   return html;
 }
+/** P8.8: the follow-up questions the model puts at the end (lines starting with `?> `), apart
+    from the answer; a line still being typed (`?` or `?>` alone) is hidden too */
+export function splitUps(/** @type {string} */ src) {
+  const ups = [], body = [];
+  for (const ln of String(src || '').split('\n')) {
+    const m = ln.match(/^\s*\?>\s*(.*)$/);
+    if (m) { if (m[1].trim()) ups.push(m[1].trim().slice(0, 300)); } else body.push(ln);
+  }
+  while (body.length && /^\s*\??\s*$/.test(body[body.length - 1])) body.pop();
+  return { body: body.join('\n'), ups: ups.slice(0, 4) };
+}
 export const plain = s => String(s || '').replace(/\[((?:[^\[\]\n]|\[[^\[\]\n]{0,40}\])+)\]\(biblica:[^)]*\)/g, '[$1]');
 /* P8.3h: copy an answer with its formatting (headings, bold, lists, quotes) for Word or Docs,
    not as markdown; citation chips become plain text; the plain-text copy has no markdown marks */
 export async function copyAnswer(src) {
   const box = document.createElement('div');
-  box.innerHTML = md(src);
+  box.innerHTML = md(splitUps(src).body);
   $$('.cite-chip', box).forEach(c => c.replaceWith(document.createTextNode(c.textContent)));
   $$('[class]', box).forEach(e => e.removeAttribute('class'));
   const html = box.innerHTML;

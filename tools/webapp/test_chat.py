@@ -418,7 +418,8 @@ def test_tool_runner_uses_the_lock_for_model_tools():
 def test_proxy_forwards_every_biblica_tool():
     import chat_mcp as P
     from providers import tools as T
-    assert {t["name"] for t in T.tools()} == set(C.MCP_TOOLS) == set(P.T.NAMES)
+    assert {t["name"] for t in T.tools()} == set(C.MCP_TOOLS) == set(P.T.NAMES) | set(T.WEB_NAMES)
+    assert [t["name"] for t in T.tools(web=False)] == list(T.NAMES)
     assert {T.to_call(n, {"ref": "Mk 1,1", "word": "x", "book": "b"})[0] for n in T.NAMES} == C.TOOL_FUNCS
 
 

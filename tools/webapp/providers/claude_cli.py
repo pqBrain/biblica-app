@@ -34,15 +34,20 @@ from providers.base import Provider, Result, TurnContext  # noqa: E402
 
 PROXY = WEBAPP / "chat_mcp.py"
 MODELS = {"sonnet", "opus", "haiku"}
-MCP_TOOLS = ("search", "read", "positions", "word_study", "passage_map", "bible_text", "cite")
+MCP_TOOLS = ("search", "read", "positions", "word_study", "passage_map", "bible_text", "cite",
+             "catholic_search", "web_read")
 ALLOWED_TOOLS = [f"mcp__biblica__{t}" for t in MCP_TOOLS]
+# P8.8: the CLI's own WebSearch (links and snippets only) when web lookup is on; pages are read
+# with the allowlisted web_read, never with WebFetch
+WEB_BUILTIN = "WebSearch"
 DENIED_TOOLS = ["Bash", "BashOutput", "KillShell", "Edit", "MultiEdit", "Write", "Read", "Glob",
                 "Grep", "LS", "WebFetch", "WebSearch", "Task", "Agent", "NotebookEdit",
                 "NotebookRead", "TodoWrite", "ExitPlanMode", "SlashCommand", "Skill",
                 "PowerShell", "Monitor", "ToolSearch", "Workflow"]
 STATUS_OF = {"search": "searching", "positions": "positions", "read": "reading",
              "word_study": "word_study", "passage_map": "passage_map", "bible_text": "bible_text",
-             "cite": "citing"}
+             "cite": "citing", "catholic_search": "web", "web_read": "web_read", "WebSearch": "web",
+             "web_search": "web"}
 
 
 def find_claude() -> str:
@@ -52,16 +57,19 @@ def find_claude() -> str:
 
 
 def build_argv(model: str, mcp_config: Path, prompt: str, resume: str | None = None,
-               claude: str | None = None) -> list[str]:
-    """The CLI argv. The user's message is NOT in it (it goes on stdin)."""
+               claude: str | None = None, web: bool = False) -> list[str]:
+    """The CLI argv. The user's message is NOT in it (it goes on stdin). `web` (P8.8) lets the
+    CLI use its WebSearch tool as well; every other built-in tool stays off."""
     if model not in MODELS:
         raise ValueError(f"model must be one of {sorted(MODELS)}")
+    allowed = ALLOWED_TOOLS + ([WEB_BUILTIN] if web else [])
+    denied = [t for t in DENIED_TOOLS if not (web and t == WEB_BUILTIN)]
     argv = [claude or find_claude(),
             "-p", "--model", model,
             "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-            "--tools", "",
-            "--allowedTools", ",".join(ALLOWED_TOOLS),
-            "--disallowedTools", ",".join(DENIED_TOOLS),
+            "--tools", WEB_BUILTIN if web else "",
+            "--allowedTools", ",".join(allowed),
+            "--disallowedTools", ",".join(denied),
             "--permission-mode", "dontAsk",
             "--strict-mcp-config", "--mcp-config", str(mcp_config),
             "--setting-sources", "",
@@ -111,6 +119,10 @@ def short_input(name: str, inp: dict) -> str:
         if inp.get("ref"):
             s = (s + " " if s else "") + f"[{inp['ref']}]"
         return s[:160]
+    if name in ("catholic_search", "WebSearch", "web_search"):
+        return str(inp.get("query") or "")[:160]
+    if name == "web_read":
+        return str(inp.get("url") or "").removeprefix("https://")[:160]
     if name == "read":
         if inp.get("chunk_id") is not None:
             return f"passage {inp['chunk_id']}"
@@ -133,6 +145,10 @@ def result_label(name: str, content) -> str:
         return ""
     if d.get("error"):
         return str(d["error"])[:120]
+    if isinstance(d.get("results"), list) and "query" in d:          # catholic_search (P8.8)
+        return f"{len(d['results'])} Catholic sources"[:160]
+    if d.get("url") and "text" in d:                                   # web_read (P8.8)
+        return str(d.get("title") or d["url"])[:160]
     if isinstance(d.get("cite"), str) and d["cite"]:
         return d["cite"][:160]
     hits = d.get("hits")
@@ -344,7 +360,8 @@ class ClaudeCli(Provider):
         if not resume and ctx.pairs:            # the conversation began with another provider
             message = earlier_text(ctx.pairs) + message
         model = ctx.model if ctx.model in MODELS else "sonnet"
-        argv = build_argv(model, self.mcp_config, ctx.prompt, resume, self.claude)
+        from providers import web as W
+        argv = build_argv(model, self.mcp_config, ctx.prompt, resume, self.claude, web=W.enabled(cfg))
         p = subprocess.Popen(OSC.script_argv(argv), cwd=self.cwd, env=cli_env(), stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              encoding="utf-8", errors="replace", bufsize=1,

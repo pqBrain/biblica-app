@@ -107,9 +107,15 @@ class AnthropicApi(Provider):
                "messages": messages, "cache_control": {"type": "ephemeral"},
                "thinking": {"type": "adaptive"}, "output_config": {"effort": effort}}
         if with_tools:
+            from providers import web as W
+            web = W.enabled(cfg)
             req["tools"] = [{"name": t["name"], "description": t["description"],
                              "input_schema": t["input_schema"], "eager_input_streaming": True}
-                            for t in T.tools()]
+                            for t in T.tools(web)]
+            if web and model in WEB_SEARCH_MODELS:
+                # P8.8: Anthropic's own search, held to the Catholic sites by allowed_domains
+                req["tools"].append({"type": "web_search_20260209", "name": "web_search",
+                                     "max_uses": WEB_SEARCH_USES, "allowed_domains": W.domains(cfg)[:64]})
         if pc.get("fallbacks", True) and model in ("claude-sonnet-5-5", "claude-opus-5-5"):
             req["betas"] = [FALLBACK_BETA]
             req["fallbacks"] = "default"
@@ -131,6 +137,7 @@ class AnthropicApi(Provider):
         calls = 0
         cap = int(cfg.get("tool_cap") or 10)
         json_retries = 0
+        web_searches = 0
         steps = 0
         err: tuple[str | None, str] = (None, "")
         nb = [False]                    # a new text block follows tool results: separate it
@@ -163,6 +170,13 @@ class AnthropicApi(Provider):
                             cb = _attr(ev, "content_block")
                             if _attr(cb, "type") == "tool_use":
                                 ctx.emit({"event": "status", "phase": "tool", "tool": _attr(cb, "name")})
+                            elif _attr(cb, "type") == "server_tool_use":
+                                ctx.emit({"event": "tool", "name": "web_search", "phase": "web", "detail": ""})
+                            elif _attr(cb, "type") == "web_search_tool_result":
+                                res = _attr(cb, "content")
+                                ctx.emit({"event": "tool_done", "name": "web_search",
+                                          "detail": f"{len(res)} results" if isinstance(res, list) else "no result",
+                                          **({} if isinstance(res, list) else {"error": True})})
                             elif _attr(cb, "type") == "thinking":
                                 ctx.emit({"event": "status", "phase": "thinking"})
                     if ctx.cancelled():
@@ -191,6 +205,7 @@ class AnthropicApi(Provider):
             usage["output"] += _attr(u, "output_tokens", 0) or 0
             usage["cache_read"] += _attr(u, "cache_read_input_tokens", 0) or 0
             usage["cache_write"] += _attr(u, "cache_creation_input_tokens", 0) or 0
+            web_searches += _attr(_attr(u, "server_tool_use"), "web_search_requests", 0) or 0
             model_used = _attr(final, "model") or model_used
             stop = _attr(final, "stop_reason")
             content = list(_attr(final, "content") or [])
@@ -232,8 +247,11 @@ class AnthropicApi(Provider):
             messages.append({"role": "assistant", "content": content})
             messages.append({"role": "user", "content": results})
         c = cost(model_used, usage)
+        if c is not None and web_searches:
+            c = round(c + web_searches * WEB_SEARCH_USD, 6)
         return Result(text="".join(text), error=err[0], message=err[1], usage=usage, cost_usd=c,
-                      billed=True, model_id=model_used, extra={"steps": steps, "calls": calls})
+                      billed=True, model_id=model_used, extra={"steps": steps, "calls": calls,
+                                                               **({"web_searches": web_searches} if web_searches else {})})
 
     def test(self, cfg: dict) -> dict:
         key = keystore.get("anthropic")
@@ -269,6 +287,11 @@ class AnthropicApi(Provider):
                 "first_token_s": round(first, 2) if first else None, "usage": usage,
                 "cost_usd": cost(_attr(final, "model") or model, usage), "reply": reply[:200]}
 
+
+WEB_SEARCH_MODELS = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-5", "claude-opus-5",
+                     "claude-fable-5-2", "claude-opus-4-8", "claude-sonnet-4-6")
+WEB_SEARCH_USES = 2
+WEB_SEARCH_USD = 0.01                # per search (USD 10 per 1,000)
 
 LIMIT_MSG = ("tool limit reached ({n} calls in this answer): do not call more tools; answer now "
              "with the passages you have already read, citing them, and say briefly what you "

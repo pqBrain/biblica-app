@@ -184,7 +184,7 @@ def book_meta(row: dict) -> dict:
         "edition": row.get("edition") or None,
         "series": None,
         "lang": [lang] if lang and lang != "unknown" else [],
-        "covers": list(FOLDER_COVERS.get(row.get("folder", ""), [])),
+        "covers": GF.osis_list(f"{row.get('folder', '')}/{row.get('file', '')}"),   # P5.12: MULTI folders
         "bible_translation_quoted": None,
         "tags": sorted(set(["commentary"] + [f.strip() for f in flags])),
         "properties": props,

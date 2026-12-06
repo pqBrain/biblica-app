@@ -2,6 +2,7 @@
    cache), result cards, grouping and sorting, more results as the list scrolls (P8.3h). */
 import { api, apiCached, cachePut, cachedNow } from './api.js';
 import { loadStatus } from './chrome.js';
+import { noteSearch } from './chat/journey.js';
 import { $, $$, closest, esc, toast } from './dom.js';
 import { EXAMPLES, FLABEL, WHERE, activeFilters, bookName, familyNames, filterFields, rememberBooks, splitList } from './filters.js';
 import { UILANG, tr } from './i18n.js';
@@ -151,6 +152,7 @@ export function intro() {
 export let searchSeq = 0;
 export async function runSearch(p, v) {
   const my = ++searchSeq;
+  noteSearch(p.q);                              // P8.8: the reading journey
   const res = $('#results'), det = $('#detect');
   const q0 = { ...p }; delete q0.group; delete q0.sort; if (q0.where === 'none') q0.where = '';
   const hit = cachedNow('/api/search', q0);

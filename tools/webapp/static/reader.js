@@ -1,6 +1,7 @@
 /* The middle pane's frame: title line, toolbar buttons, the page-tools drawer (cite, text, report,
    book), its keys, the text readers (books without a PDF here, DOCX/TXT by line), citation box. */
 import { api } from './api.js';
+import { noteBook } from './chat/journey.js';
 import { citeBox, loadCitations } from './citations.js';
 import { $, $$, esc } from './dom.js';
 import { tr } from './i18n.js';
@@ -109,6 +110,7 @@ export function readerKeys(step) {
 export function ReaderText(r, p, why) {
   const m = r.meta || r.book, pg = r.pages[0];
   const flags = pg.flags || [];
+  noteBook(m, p.book, pg.pdf_page, pg.printed_page);
   const go = pdf => { location.hash = wsHref({ book: p.book, pdf }); };
   $('#rd').innerHTML = `
   ${rdHead(m, qualityBadge(r.quality, flags.includes('review')))}
@@ -138,6 +140,7 @@ export function ReaderText(r, p, why) {
 export function ReaderPageless(r, p) {
   const m = r.meta || r.book;
   const [a, z] = r.lines || [1, 1];
+  noteBook(m, p.book, null, null, a);
   const go = line => { location.hash = wsHref({ book: p.book, line }); };
   $('#rd').innerHTML = `
   ${rdHead(m, `<span class="chip pill warn" title="${tr('This source is a {k} file without page numbers', { k: esc(m.kind || 'DOCX / TXT') })}">${tr('No page numbers')} · ${esc(tr(LANG[m.lang] || m.lang || ''))}</span>`)}

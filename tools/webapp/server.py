@@ -126,7 +126,7 @@ import admin as ADMIN  # noqa: E402  (P8.3l /admin: providers, keys, logs, histo
 import applog  # noqa: E402  (P8.3l structured logs)
 
 STATIC = HERE / "static"
-BOOK_DIRS = tuple(GF.FOLDERS)   # P5.9: tools/gospel_folders.py
+BOOK_DIRS = GF.ALL   # P5.9: tools/gospel_folders.py (P5.12: multi-Gospel folders too)
 MODES = ("hybrid", "semantic", "rg", "rerank")
 WHERE_ALL = ("body", "footnote", "scripture", "heading", "back")
 KIND_OF_MARKER = {

@@ -1,0 +1,182 @@
+{
+ "about": "Reputable Roman Catholic web sources the Ask Biblica tools catholic_search and web_read may use (P8.8, decision 0099). A host is allowed when it is one of `domains` or a subdomain of one. `search_sites` are the domains a web search is restricted to (the search engine takes a short list). `documents` are key Church texts found by keyword without any search engine. Default list chosen by the builder; the owner may add or remove entries (admin.json `web.domains_extra` adds hosts without a release).",
+ "domains": [
+  "vatican.va",
+  "vaticannews.va",
+  "press.vatican.va",
+  "biblico.it",
+  "usccb.org",
+  "newadvent.org",
+  "catholicculture.org",
+  "papalencyclicals.net",
+  "ccel.org",
+  "catholic.com",
+  "ewtn.com",
+  "hdgmvietnam.com",
+  "ktcgkpv.org",
+  "tonggiaophanhanoi.org",
+  "tgpsaigon.net"
+ ],
+ "search_sites": [
+  "vatican.va",
+  "vaticannews.va",
+  "usccb.org",
+  "newadvent.org",
+  "catholicculture.org",
+  "biblico.it",
+  "hdgmvietnam.com",
+  "ktcgkpv.org"
+ ],
+ "documents": [
+  {
+   "title": "Dei Verbum: Dogmatic Constitution on Divine Revelation (Vatican II, 1965)",
+   "keys": [
+    "dei verbum",
+    "divine revelation",
+    "mạc khải",
+    "mặc khải",
+    "inspiration",
+    "linh hứng",
+    "inerrancy",
+    "scripture and tradition"
+   ],
+   "url": "https://www.vatican.va/archive/hist_councils/ii_vatican_council/documents/vat-ii_const_19651118_dei-verbum_en.html"
+  },
+  {
+   "title": "The Interpretation of the Bible in the Church (Pontifical Biblical Commission, 1993)",
+   "keys": [
+    "interpretation of the bible",
+    "pontifical biblical commission",
+    "ủy ban kinh thánh giáo hoàng",
+    "historical-critical",
+    "phương pháp phê bình lịch sử",
+    "hermeneutics",
+    "chú giải"
+   ],
+   "url": "https://www.catholicculture.org/culture/library/view.cfm?id=7795"
+  },
+  {
+   "title": "Verbum Domini: Post-Synodal Apostolic Exhortation (Benedict XVI, 2010)",
+   "keys": [
+    "verbum domini",
+    "word of god",
+    "lời chúa",
+    "lectio divina"
+   ],
+   "url": "https://www.vatican.va/content/benedict-xvi/en/apost_exhortations/documents/hf_ben-xvi_exh_20100930_verbum-domini.html"
+  },
+  {
+   "title": "Divino Afflante Spiritu: Encyclical on biblical studies (Pius XII, 1943)",
+   "keys": [
+    "divino afflante spiritu",
+    "literary genres",
+    "thể văn",
+    "biblical studies"
+   ],
+   "url": "https://www.vatican.va/content/pius-xii/en/encyclicals/documents/hf_p-xii_enc_30091943_divino-afflante-spiritu.html"
+  },
+  {
+   "title": "Providentissimus Deus: Encyclical on the study of Holy Scripture (Leo XIII, 1893)",
+   "keys": [
+    "providentissimus deus",
+    "study of holy scripture"
+   ],
+   "url": "https://www.vatican.va/content/leo-xiii/en/encyclicals/documents/hf_l-xiii_enc_18111893_providentissimus-deus.html"
+  },
+  {
+   "title": "Catechism of the Catholic Church (index)",
+   "keys": [
+    "catechism",
+    "giáo lý",
+    "ccc",
+    "sách giáo lý hội thánh công giáo"
+   ],
+   "url": "https://www.vatican.va/archive/ENG0015/_INDEX.HTM"
+  },
+  {
+   "title": "Lumen Gentium: Dogmatic Constitution on the Church (Vatican II, 1964)",
+   "keys": [
+    "lumen gentium",
+    "church",
+    "hội thánh",
+    "giáo hội",
+    "peter",
+    "phêrô",
+    "primacy",
+    "collegiality"
+   ],
+   "url": "https://www.vatican.va/archive/hist_councils/ii_vatican_council/documents/vat-ii_const_19641121_lumen-gentium_en.html"
+  },
+  {
+   "title": "Sacrosanctum Concilium: Constitution on the Sacred Liturgy (Vatican II, 1963)",
+   "keys": [
+    "sacrosanctum concilium",
+    "liturgy",
+    "phụng vụ"
+   ],
+   "url": "https://www.vatican.va/archive/hist_councils/ii_vatican_council/documents/vat-ii_const_19631204_sacrosanctum-concilium_en.html"
+  },
+  {
+   "title": "Church Fathers (New Advent: texts of the Fathers in English)",
+   "keys": [
+    "church fathers",
+    "fathers of the church",
+    "giáo phụ",
+    "patristic",
+    "augustine",
+    "augustinô",
+    "chrysostom",
+    "kim khẩu",
+    "jerome",
+    "giêrônimô",
+    "origen"
+   ],
+   "url": "https://www.newadvent.org/fathers/"
+  },
+  {
+   "title": "Catholic Encyclopedia (New Advent, 1913)",
+   "keys": [
+    "catholic encyclopedia",
+    "bách khoa"
+   ],
+   "url": "https://www.newadvent.org/cathen/"
+  },
+  {
+   "title": "Kinh Thánh, bản dịch của Nhóm Phiên Dịch Các Giờ Kinh Phụng Vụ",
+   "keys": [
+    "kinh thánh",
+    "bản dịch kinh thánh",
+    "các giờ kinh phụng vụ",
+    "ktcgkpv"
+   ],
+   "url": "https://ktcgkpv.org/bible"
+  },
+  {
+   "title": "Hội đồng Giám mục Việt Nam (văn kiện, Giáo lý, Kinh Thánh)",
+   "keys": [
+    "hội đồng giám mục",
+    "hdgmvn",
+    "văn kiện"
+   ],
+   "url": "https://hdgmvietnam.com/"
+  },
+  {
+   "title": "Pontifical Biblical Institute (Biblicum, Rome)",
+   "keys": [
+    "biblicum",
+    "pontifical biblical institute",
+    "giáo hoàng học viện kinh thánh"
+   ],
+   "url": "https://www.biblico.it/"
+  },
+  {
+   "title": "Pontifical Biblical Commission: index of its documents (vatican.va)",
+   "keys": [
+    "pontifical biblical commission",
+    "ủy ban kinh thánh",
+    "pcb"
+   ],
+   "url": "https://www.vatican.va/roman_curia/congregations/cfaith/pcb_doc_index.htm"
+  }
+ ]
+}

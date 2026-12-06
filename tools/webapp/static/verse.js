@@ -1,5 +1,6 @@
 /* ---------- Verse workspace ---------- */
 import { apiCached } from './api.js';
+import { noteVerse } from './chat/journey.js';
 import { cmpLabel, drawCompare, pinParam } from './compare.js';
 import { $, $$, closest, esc, toast, view } from './dom.js';
 import { UILANG, tr } from './i18n.js';
@@ -24,6 +25,7 @@ export function verseState(o) {
 }
 export async function Verse(p) {
   const ref = p.ref || '';
+  noteVerse(ref);                               // P8.8: the reading journey
   if (p.cmp !== undefined || CMP.ref !== ref) {
     CMP.ids = (p.cmp || '').split(',').filter(Boolean).slice(0, 4);
     CMP.pins = Object.fromEntries((p.pin || '').split(',').filter(x => x.includes(':')).map(x => x.split(':')));

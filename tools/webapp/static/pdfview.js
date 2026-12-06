@@ -1,5 +1,6 @@
 /* ---------- Reader (the middle pane of the workspace) ---------- */
 import { api, apiCached } from './api.js';
+import { noteBook, notePage } from './chat/journey.js';
 import { $, $$, esc, toQuery, toast } from './dom.js';
 import { tr } from './i18n.js';
 import { UI, applyLayout, saveUi } from './layout.js';
@@ -57,6 +58,7 @@ export async function Reader(p) {
   const known = pages.filter(x => x.w && x.h).map(x => x.h / x.w).sort((a, b) => a - b);
   const R = READER;
   Object.assign(R, { book: p.book, r, pages, byPdf, tgt, cur: null, meta: m, hl: p.hl || '', ready: false, info: new Map([[tgt, r]]), ratio0: known.length ? known[Math.floor(known.length / 2)] : 1.5 });
+  noteBook(m, p.book, at, (pages[byPdf.get(at)] || {}).printed);   // P8.8: the reading journey
   R.zoom = ZOOMS.includes(LS.get('reader.zoom')) ? LS.get('reader.zoom') : 100;
   pane.innerHTML = `
   ${rdHead(m, qualityBadge(r.quality, (pg0.flags || []).includes('review')))}
@@ -231,6 +233,7 @@ export function trackPage() {
 export function setCurrent(pdf) {
   const R = READER; if (R.cur === pdf) return;
   R.cur = pdf; setIndicator();
+  notePage(R.book, pdf, (R.pages[R.byPdf.get(pdf)] || {}).printed);
   const [path, qs] = location.hash.split('?');
   const q = new URLSearchParams(qs || '');
   if (pdf === R.tgt) q.delete('at'); else q.set('at', pdf);

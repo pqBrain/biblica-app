@@ -5,7 +5,8 @@
    #/read with the page. */
 /* ---------- panel ---------- */
 import { api, apiPost } from '../api.js';
-import { copyAnswer, md } from './markdown.js';
+import { J, bookLabel, clearJourney, reading, setJourneyOn, verseNow } from './journey.js';
+import { copyAnswer, md, splitUps } from './markdown.js';
 import { S, mounted, persist } from './store.js';
 import { send, stop, toolLabel } from './stream.js';
 import { t } from './strings.js';
@@ -46,6 +47,7 @@ export function mountDock() {
         <button type="button" class="btn sm icon2 pane-hide" id="chat-hide" data-hide="chat" title="${esc(t('hideChat'))}" aria-label="${esc(t('hideChat'))}">${HIDE_ICON}</button>
       </header>
       <div class="chat-list" id="chat-list" aria-live="polite"></div>
+      <div class="chat-ctx" id="chat-ctx"></div>
       <form class="chat-form" id="chat-form">
         <textarea id="chat-input" rows="1" maxlength="4000" placeholder="${esc(t('ph'))}" aria-label="${esc(t('ph'))}" title="${esc(t('phTip'))}"></textarea>
         <button type="submit" class="btn primary" id="chat-send">${esc(t('send'))}</button>
@@ -62,7 +64,9 @@ export function mountDock() {
   ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(ta.value); } };
   ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(220, ta.scrollHeight) + 'px'; };
   $('#chat-list').addEventListener('click', onListClick);
+  $('#chat-ctx').addEventListener('click', onCtxClick);
   layout();
+  renderCtx();
   renderList();
   setBusyUi();
   if (!S.info) api('/api/chat/info').then(i => { S.info = i; }).catch(() => {});
@@ -80,7 +84,38 @@ export function enterAsk() {
   const list = $('#chat-list'); if (list) list.scrollTop = list.scrollHeight;
 }
 document.addEventListener('biblica:layout', () => layout());
-window.addEventListener('hashchange', () => setTimeout(layout, 0));
+window.addEventListener('hashchange', () => setTimeout(() => { layout(); renderCtx(); }, 0));
+document.addEventListener('biblica:journey', () => renderCtx());
+
+/* ---------- P8.8: the reading journey above the question box ----------
+   What is open (a book page, a passage, the last search) and two or three one-click questions
+   about it; the switch turns the journey off for this device (nothing is sent then). */
+/** @returns {{ head: string, label: string, ask: [string, string][] }} */
+export function suggestions() {
+  const r = reading(), v = verseNow(), q = J.searches[0] || '';
+  if (r) {
+    const l = bookLabel(r, t('page'));
+    return { head: t('ctxRead'), label: l, ask: [[t('sSum'), t('pSum')(l)], [t('sCmp'), t('pCmp')(l)], [t('sMore'), t('pMore')(l, q)]] };
+  }
+  if (v) return { head: t('ctxVerse'), label: v, ask: [[t('sViews'), t('pVerse')(v)], [t('sChurch'), t('pVerseChurch')(v)]] };
+  if (q) return { head: t('ctxTopic'), label: `«${q}»`, ask: [[t('sViews'), t('pTopic')(q)], [t('sChurch'), t('pTopicChurch')(q)]] };
+  return { head: '', label: '', ask: [] };
+}
+export function renderCtx() {
+  const box = $('#chat-ctx'); if (!box) return;
+  const tog = `<label class="ctx-tog small" title="${esc(t('ctxTip'))}"><input type="checkbox" id="ctx-on"${J.on ? ' checked' : ''}> <span class="ctx-tl">${esc(t('ctxOn'))}</span></label>`;
+  if (!J.on) { box.innerHTML = `<div class="ctx-row">${tog}</div>`; return; }
+  const s = suggestions();
+  if (!s.ask.length) { box.innerHTML = J.books.length || J.verses.length ? `<div class="ctx-row">${tog}</div>` : ''; return; }
+  box.innerHTML = `<div class="ctx-row"><span class="ctx-what small"><b>${esc(s.head)}:</b> <span class="ctx-label">${esc(s.label)}</span></span></div>
+    <div class="ctx-chips">${s.ask.map(([lab, p]) => `<button type="button" class="btn sm ctx-ask" data-ask="${esc(p)}" title="${esc(p)}">${esc(lab)}</button>`).join('')}<span class="grow"></span><span class="ctx-end">${tog}<button type="button" class="ibtn ctx-clear" data-ctxclear title="${esc(t('ctxClear'))}" aria-label="${esc(t('ctxClear'))}">×</button></span></div>`;
+}
+function onCtxClick(/** @type {MouseEvent} */ e) {
+  const a = closest(e, '[data-ask]'); if (a) { send(a.dataset.ask); return; }
+  if (closest(e, '[data-ctxclear]')) { clearJourney(); renderCtx(); return; }
+  const tg = /** @type {HTMLInputElement | null} */ (e.target instanceof HTMLInputElement && e.target.id === 'ctx-on' ? e.target : null);
+  if (tg) { setJourneyOn(tg.checked); renderCtx(); }
+}
 
 export function setBusyUi() {
   if (!mounted()) return;
@@ -94,8 +129,10 @@ export function msgHtml(m, i) {
   const err = m.error ? `<div class="msg-err">${esc(m.error)}${m.setup && !(STATE.status && STATE.status.public) ? ` <a href="#/settings?s=ai" class="msg-setup">${esc(t('openAi'))} →</a>` : ''}</div>` : '';
   // P8.3s: one quiet row of icons under an answer: copy, then helpful / not helpful
   const fb = fbHtml(m, i);
+  const { body, ups } = splitUps(m.text);
+  const next = !m.live && ups.length ? `<div class="msg-next"><span class="small mute">${esc(t('askNext'))}:</span>${ups.map(u => `<button type="button" class="btn sm ex nx" data-ask="${esc(u)}">${esc(u)}</button>`).join('')}</div>` : '';
   const tools = !m.live && m.text ? `<div class="msg-tools${fb ? ' msg-fb' : ''}"><button type="button" class="ibtn" data-copy="${i}" title="${esc(t('copy'))}" aria-label="${esc(t('copy'))}">${I_COPY}</button>${fb}</div>` : '';
-  return `<div class="msg asst" data-i="${i}"><div class="who">${esc(t('asst'))}</div><div class="bubble">${steps}<div class="md">${md(m.text)}</div>${st}${err}</div>${tools}</div>`;
+  return `<div class="msg asst" data-i="${i}"><div class="who">${esc(t('asst'))}</div><div class="bubble">${steps}<div class="md">${md(body)}</div>${st}${err}${next}</div>${tools}</div>`;
 }
 
 const I_COPY = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="9.5" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13 7V5.5a2 2 0 0 0-2-2H5.5a2 2 0 0 0-2 2V11a2 2 0 0 0 2 2H7" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
@@ -145,6 +182,8 @@ export function renderMsg(m) {
 }
 
 export function onListClick(e) {
+  const nx = closest(e, '[data-ask]');
+  if (nx) { send(nx.dataset.ask); return; }
   const chip = closest(e, '.cite-chip');
   if (chip) {
     e.preventDefault();
