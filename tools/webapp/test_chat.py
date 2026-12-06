@@ -709,3 +709,11 @@ def test_file_content_and_new_version_for_the_reader(tmp_path, fake_cli):
     hint = C.context_hint({"doc": {"file": b["file_id"], "title": "Hạt cải", "format": "docx"}})
     assert f"file_id={b['file_id']}" in hint and "replaces=" in hint
     assert "file_id" not in (C.context_hint({"doc": {"file": "../etc", "title": "x"}}) or "")
+
+
+def test_cli_prompt_names_tools_with_their_prefix():
+    """P8.9b fix: the CLI's tools are mcp__biblica__<name>; the system prompt says so, since a
+    model that called bare make_file got "No such tool available" on the public site."""
+    from providers import claude_cli as CC
+    assert "mcp__biblica__make_file" in CC.NAMES_NOTE and "mcp__biblica__file_content" in CC.NAMES_NOTE
+    assert all(t in CC.NAMES_NOTE for t in CC.ALLOWED_TOOLS)

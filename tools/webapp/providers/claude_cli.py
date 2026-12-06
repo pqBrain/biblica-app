@@ -37,6 +37,12 @@ MODELS = {"sonnet", "opus", "haiku"}
 MCP_TOOLS = ("search", "read", "positions", "word_study", "passage_map", "bible_text", "cite",
              "catholic_search", "web_read", "make_file", "file_content")
 ALLOWED_TOOLS = [f"mcp__biblica__{t}" for t in MCP_TOOLS]
+# The prompt and tool descriptions name tools bare (make_file); in the CLI they are
+# mcp__biblica__<name>, and a model that calls the bare name gets "No such tool available"
+# (seen live 2026-12-06 with make_file). This note goes at the end of the CLI's system prompt.
+NAMES_NOTE = ("\n\n# Tool names here\nIn this app every tool carries the prefix mcp__biblica__: call "
+              + ", ".join(ALLOWED_TOOLS) + ". A bare name such as make_file does not exist; use "
+              "mcp__biblica__make_file.")
 # P8.8: the CLI's own WebSearch (links and snippets only) when web lookup is on; pages are read
 # with the allowlisted web_read, never with WebFetch
 WEB_BUILTIN = "WebSearch"
@@ -368,7 +374,7 @@ class ClaudeCli(Provider):
             message = earlier_text(ctx.pairs) + message
         model = ctx.model if ctx.model in MODELS else "sonnet"
         from providers import web as W
-        argv = build_argv(model, self.mcp_config, ctx.prompt, resume, self.claude, web=W.enabled(cfg))
+        argv = build_argv(model, self.mcp_config, ctx.prompt + NAMES_NOTE, resume, self.claude, web=W.enabled(cfg))
         p = subprocess.Popen(OSC.script_argv(argv), cwd=self.cwd, env=cli_env(), stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              encoding="utf-8", errors="replace", bufsize=1,
