@@ -45,6 +45,11 @@ CACHE_CAP = 5 * 1000 ** 3             # LRU cap of the PDF cache, bytes
 ALLOWED_SUFFIXES = (".sharepoint.com", ".sharepoint.us", ".sharepoint.de", ".sharepoint.cn")
 MAX_DEPTH = 8                         # subfolder levels listed below the shared folder
 LIST_TTL = 7 * 86400.0                # seconds a folder listing is reused (kept on disk)
+# P5.12c: a listing that does not find every library book is made again sooner. New books
+# arrive with a data release, after the listing was kept; a listing that stopped early ("every
+# book found") never saw the folders the new books sit in (`03. Commentari` series volumes).
+RELIST_INCOMPLETE = 600.0             # stopped early and books are missing: list again after this
+RELIST_MISSING = 86400.0              # complete listing, books still missing: try again daily
 LIST_WORKERS = 8                      # folders listed in parallel
 FOLDER_HINTS = ("comment", "matte", "marc", "mark", "matt", "vangel", "gospel", "evang", "sinott")
 UA = "Biblica-web/0.1"
@@ -679,6 +684,7 @@ class PdfSource:
         self.folder: SharePointFolder | None = None
         self.listing: Listing | None = None
         self.matched: dict | None = None
+        self._refs_key: int | None = None         # the library books `matched` was made for
         self.downloads: dict[str, dict] = {}      # book_id -> {done, total, error, t0}
         self.last_error = ""
 
@@ -698,7 +704,7 @@ class PdfSource:
 
     def reset(self) -> None:
         with self._lock:
-            self.folder, self.listing, self.matched = None, None, None
+            self.folder, self.listing, self.matched, self._refs_key = None, None, None, None
 
     def _folder(self, link: str | None = None) -> SharePointFolder:
         link = link or self.link()
@@ -742,6 +748,13 @@ class PdfSource:
         listing = folder.list_tree(stop=None if full else stop)
         return listing, match(refs, listing.files)
 
+    @staticmethod
+    def _stale(l: Listing, m: dict) -> bool:
+        """P5.12c: books of the library are missing and the listing is old enough to try again."""
+        if not m["missing"]:
+            return False
+        return time.time() - l.at > (RELIST_MISSING if l.complete else RELIST_INCOMPLETE)
+
     def refresh(self, link: str | None = None, force: bool = False) -> dict:
         """List the folder and match it to the library. The listing is kept in memory and on
         disk (the cache folder, file names only, not the link) for LIST_TTL; `force` lists
@@ -750,18 +763,34 @@ class PdfSource:
             link = link or self.link()
             if not link:
                 raise ValueError("no PDF folder link set")
+            refs = list(self._refs()) if self._refs else []
+            key = hash(tuple((r.book_id, r.source, r.size_mb) for r in refs))
             if (not force and self.listing and self.folder and self.folder.link == link
                     and time.time() - self.listing.at < LIST_TTL):
-                return self.matched
+                if key != self._refs_key:                            # new books since the last call
+                    self.matched, self._refs_key = match(refs, self.listing.files), key
+                if not self._stale(self.listing, self.matched):
+                    return self.matched
+                force = True                                         # P5.12c: list again
             folder = self._folder(link)
             listing = None if force else self._load_listing(link)
             if listing is not None:
-                m = match(list(self._refs()) if self._refs else [], listing.files)
-                self.listing, self.matched = listing, m
-                return m
-            listing, m = self._walk(folder)
+                m = match(refs, listing.files)
+                if not self._stale(listing, m):
+                    self.listing, self.matched, self._refs_key = listing, m, key
+                    return m
+            try:
+                listing, m = self._walk(folder)
+            except Exception as e:  # noqa: BLE001  keep the older listing when listing again fails
+                old = self.listing or listing
+                if old is None:
+                    raise
+                log(f"listing again failed, the older listing stays: {type(e).__name__}: {e}")
+                old.at = time.time()                                 # try again later, not on every call
+                self.listing, self.matched, self._refs_key = old, match(refs, old.files), key
+                return self.matched
             self._save_listing(link, listing)
-            self.listing, self.matched = listing, m
+            self.listing, self.matched, self._refs_key = listing, m, key
             log(f"listed {mask_link(link)}: {len(listing.files)} files, {listing.listed} folders listed "
                 f"of {listing.folders + 1} seen{'' if listing.complete else ' (stopped: every book found)'}, "
                 f"{len(m['matched'])} matched, {len(m['missing'])} missing ({listing.seconds} s)")
@@ -787,7 +816,7 @@ class PdfSource:
         self._save_listing(link, listing)      # reused by the Reader once the link is saved
         if link == self.link():
             with self._lock:
-                self.folder, self.listing, self.matched = folder, listing, m
+                self.folder, self.listing, self.matched, self._refs_key = folder, listing, m, None
                 self.last_error = ""
         log(f"test {mask_link(link)}: {len(listing.files)} files, {len(m['matched'])} matched "
             f"({listing.seconds} s)")

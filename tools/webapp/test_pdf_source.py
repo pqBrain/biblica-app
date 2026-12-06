@@ -491,3 +491,50 @@ def test_walk_lists_commentary_folders_first(share):
     names = [p.rsplit("/", 1)[-1] for p in seen[1:]]
     first_misc = min(i for i, n in enumerate(names) if n.startswith("aa"))
     assert {"Commentari - Marco", "01.Matteo-Commentari", "extra"} == set(names[:first_misc])
+
+
+def test_books_added_after_the_listing_are_found_by_listing_again(share, tmp_path, monkeypatch):
+    """P5.12c: a data release adds books whose PDFs sit in folders the kept listing never saw
+    (a curated `Serie - Vangeli` book lives in a series sub-folder of `03. Commentari`, found by
+    file name; `Tieng Viet` is `Tiếng Việt` on OneDrive). The kept listing is made again when
+    books are missing and it is older than RELIST_INCOMPLETE; before that it is reused."""
+    fake, root = share
+    for i in range(130):                                   # unrelated folders, listed last
+        (root / f"zz{i:03d} other").mkdir()
+        (root / f"zz{i:03d} other" / "x.pdf").write_bytes(b"%PDF")
+    refs = [ref_for(root, MARK, "mark1"), ref_for(root, MATT, "matt1")]
+    src = make_source(fake, root, tmp_path, refs=refs)
+    assert len(src.refresh()["matched"]) == 2 and not src.listing.complete
+    # the release adds a series volume and a Vietnamese book, uploaded in new folders
+    serie = "03. Commentari/Series X/Rossi, P., Vangelo (2001).pdf"
+    viet = "04. Commentari - Vangeli/Tiếng Việt/Nguyễn, A., Tin Mừng (2010).pdf"
+    make_pdf(root / serie, seed=4)
+    make_pdf(root / viet, seed=5)
+    refs += [PS.BookRef("serie1", "Serie - Vangeli/Rossi, P., Vangelo (2001).pdf",
+                        round((root / serie).stat().st_size / 1e6, 1), None),
+             PS.BookRef("viet1", "Tieng Viet/Nguyễn, A., Tin Mừng (2010).pdf",
+                        round((root / viet).stat().st_size / 1e6, 1), None)]
+    before = fake.count("api")
+    m = src.refresh()                                     # listing is fresh: reused, books wait
+    assert m["missing"] == ["serie1", "viet1"] and fake.count("api") == before
+    src.listing.at -= PS.RELIST_INCOMPLETE + 1            # older than the retry delay
+    m = src.refresh()
+    assert not m["missing"] and fake.count("api") > before
+    assert m["how"]["serie1"] == "name" and m["how"]["viet1"] == "name"
+    # a new process reads the same new listing from disk
+    src2 = make_source(fake, root, tmp_path, refs=refs)
+    before = fake.count("api")
+    assert not src2.refresh()["missing"] and fake.count("api") == before
+
+
+def test_listing_again_that_fails_keeps_the_older_listing(share, tmp_path, monkeypatch):
+    fake, root = share
+    src = make_source(fake, root, tmp_path)
+    src.refresh()
+    src._refs = lambda: [ref_for(root, MARK, "mark1"), PS.BookRef("gone", "Tieng Viet/Nope.pdf", 1.0, None)]
+    src.listing.at -= PS.RELIST_MISSING + 1
+    monkeypatch.setattr(PS.SharePointFolder, "list_tree", lambda *a, **k: (_ for _ in ()).throw(OSError("net down")))
+    m = src.refresh()
+    assert "mark1" in m["matched"] and m["missing"] == ["gone"]
+    n = fake.count("api")
+    assert src.refresh()["missing"] == ["gone"] and fake.count("api") == n      # not again at once
