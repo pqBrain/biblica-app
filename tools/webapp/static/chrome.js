@@ -8,7 +8,7 @@ import { route } from './router.js';
 import { STATE, saveScroll } from './state.js';
 import { WS, wsTabs } from './workspace.js';
 
-export const NAV = { search: 'Library', verse: 'Verse workspace', settings: 'Settings' };
+export const NAV = { search: 'Library', verse: 'Verse', settings: 'Settings' };
 /** the pages' names on a narrow phone (below 420 px) */
 export const NAV_SHORT = { search: 'Library', verse: 'Verse' };
 export function applyChrome() {

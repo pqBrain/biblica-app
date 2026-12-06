@@ -302,13 +302,16 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .update-hist .err { color: var(--err); }
 
 /* P5.11 Library sources: folder tree with a stacked status bar per folder */
+.card.src { padding: 14px 16px }
+.src-t { margin: 0 -16px; width: calc(100% + 32px) }
+.src-t th:first-child, .src-t td:first-child { padding-left: 16px } .src-t th:last-child, .src-t td:last-child { padding-right: 16px }
 .src-crumbs { font-size: 13px; margin-bottom: 6px; word-break: break-word }
 .src-head { margin-bottom: 8px }
 .src-bar .sb { height: 10px }
 .src-legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px }
 .src-f { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--ink2); text-decoration: none; background: var(--panel) }
 .src-f.on { background: var(--acc-bg); border-color: var(--acc); color: var(--acc-ink); font-weight: 600 }
-.src-t { width: 100%; border-collapse: collapse; font-size: 13px }
+.src-t { border-collapse: collapse; font-size: 13px }
 .src-t th { text-align: left; font-weight: 600; color: var(--mute); border-bottom: 1px solid var(--line); padding: 6px 8px }
 .src-t td { border-bottom: 1px solid var(--line2); padding: 6px 8px; vertical-align: middle }
 .src-t .num { text-align: right; white-space: nowrap }

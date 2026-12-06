@@ -187,7 +187,7 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   .pchip { height: 40px; min-width: 40px }
   .side.top .side-more { width: 44px; height: 44px }
   .side.top .side-pan .side-lang button { min-height: 40px }
-  .side.top .pages a[data-nav] { height: 40px }
+  .side.top .pages a[data-nav] { height: 34px }
   .side.top .side-pan .side-theme { height: 40px; font-size: 14px }
   .side.top .side-pan .side-theme .nl { font-size: 14px }
 }
