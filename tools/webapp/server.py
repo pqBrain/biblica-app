@@ -176,6 +176,30 @@ def app_version() -> str:
 
 
 APP_VERSION = app_version()
+
+DATA_RELEASE_RE = re.compile(r"\d{4}\.\d{2}\.\d{2}\.\d+")
+
+
+def data_release(dv: str | None) -> str | None:
+    """The data release name (YYYY.MM.DD.N, owner 2026-12-07: dated, easy to follow) for the
+    status popover. On the PC it is the manifest's `data_version`. On the build station there is
+    no manifest: the newest publish report (`build/P8.5c/publish-<v>.json`, publish.py) names the
+    release when it was written after the live index, i.e. it holds this index. Else None."""
+    if dv and DATA_RELEASE_RE.fullmatch(dv):
+        return dv
+    work = Path(os.environ.get("BIBLICA_PUBLISH_WORK") or ROOT / "build" / "P8.5c")
+    try:
+        reps = [p for p in work.glob("publish-*.json")
+                if DATA_RELEASE_RE.fullmatch(p.stem[len("publish-"):])]
+        if not reps:
+            return None
+        key = lambda p: tuple(int(x) for x in p.stem[len("publish-"):].split("."))  # noqa: E731
+        last = max(reps, key=key)
+        if last.stat().st_mtime >= M.index_db().stat().st_mtime:
+            return last.stem[len("publish-"):]
+    except (OSError, ValueError):
+        pass
+    return None
 UPDATE_MIN_GAP_S = 60.0              # a second "check for updates" within this is not recorded
 
 
@@ -785,8 +809,8 @@ class App:
                 "verse_index": M.ref_index_db().exists(), "bible_texts": M.verses_db().exists(),
                 "models_ready": self.ready.is_set(), "preload_error": self.preload_error,
                 "uptime_s": round(time.time() - self.t0), "app_version": APP_VERSION,
-                "data_version": M.data_version(), "generation": M.state().gen,
-                "update": self.update_brief()}
+                "data_version": (dv := M.data_version()), "data_release": data_release(dv),
+                "generation": M.state().gen, "update": self.update_brief()}
 
     def update_brief(self) -> dict | None:
         """The updater's state for the UI banner (P8.5e): state, the last event, when."""

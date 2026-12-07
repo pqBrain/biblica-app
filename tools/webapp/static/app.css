@@ -37,6 +37,10 @@ mark { background: var(--mark); color: inherit; padding: 0 1px; border-radius: 2
 .side-lang { align-self: flex-start; margin: 4px 12px; font-size: 12px }
 .side-lang button { padding: 4px 10px }
 .side-status { font-size: 12px; color: var(--mute); padding: 8px 12px; line-height: 1.5 }
+.side-status .st-line { color: var(--ink2) }
+.side-status .st-ver { display: grid; grid-template-columns: auto 1fr; gap: 1px 12px; margin: 4px 0 0 13px }
+.side-status .st-ver dd { margin: 0; font-variant-numeric: tabular-nums; color: var(--ink2) }
+.side-status .st-out { display: inline-block; margin: 4px 0 0 13px; padding: 0 }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #C9CDD4; margin-right: 6px; vertical-align: 1px }
 .dot.ok { background: #3C8A5A } .dot.wait { background: #D49A2A }
 main { flex: 1 1 auto; min-width: 0; padding: 24px 28px 60px; outline: none }

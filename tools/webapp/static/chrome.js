@@ -66,10 +66,16 @@ document.addEventListener('click', e => { if (closest(e, '#side-theme') && windo
 document.addEventListener('biblica-theme', drawThemeButton);
 
 export function drawStatus(s) {
-  // owner, 2026-12-07: "Status: Operational" and "Version: v0.1.25" (the release, never a git
-  // hash); the book count lives in Library sources
+  // owner, 2026-12-07: "Version: v0.1.26" (the GitHub release, never a git hash), then the data
+  // release by date (2026.12.07.2), laid out as a short two-line list that is easy to read; the
+  // book count lives in Library sources
   const v = String(s.app_version || ''), ver = /^\d/.test(v) ? 'v' + v : v;
-  $('#side-status').innerHTML = `<span class="dot ${s.models_ready ? 'ok' : 'wait'}"></span>${tr('Status')}: ${s.models_ready ? tr('Operational') : tr('Loading models…')}${ver ? `<br>${tr('Version')}: <span class="tab">${esc(ver)}</span>` : ''}${s.signed_in ? `<br><a href="/logout">${tr('Sign out')}</a>` : ''}`;
+  const dv = String(s.data_version || ''), stamp = /^index-(\d{4})(\d{2})(\d{2})T/.exec(dv);
+  const data = s.data_release || (stamp ? `${stamp[1]}.${stamp[2]}.${stamp[3]}` : '');
+  const rows = [[tr('Version'), ver], [tr('Data'), data]].filter(r => r[1]);
+  $('#side-status').innerHTML = `<div class="st-line"><span class="dot ${s.models_ready ? 'ok' : 'wait'}"></span>${s.models_ready ? tr('Operational') : tr('Loading models…')}</div>`
+    + (rows.length ? `<dl class="st-ver">${rows.map(([k, x]) => `<dt>${k}</dt><dd>${esc(x)}</dd>`).join('')}</dl>` : '')
+    + (s.signed_in ? `<a class="st-out" href="/logout">${tr('Sign out')}</a>` : '');
 }
 const UPDATE_BUSY = ['checking', 'downloading', 'testing', 'waiting_chat', 'applying'];
 /** P8.5e: a banner while the updater works, and for an hour after it applied or rolled back. */

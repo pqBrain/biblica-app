@@ -317,7 +317,7 @@ main#view { padding: 24px 28px 60px }
 .side.top .side-pan .side-lang button { flex: 1 1 0; min-height: 34px }
 .side.top .side-pan .side-theme { display: flex; align-self: stretch; margin: 0; height: 36px; padding: 0 12px }
 .side.top .side-pan .side-theme .nl { display: inline }
-.side.top .side-pan .side-status { padding: 6px 12px 2px }
+.side.top .side-pan .side-status { padding: 8px 12px 2px; margin-top: 4px; border-top: 1px solid var(--line) }
 /* narrower: the switches keep their icons, the pages their names */
 /* from 768 to 899 px the pages take their short names, so the switches keep theirs */
 @media (min-width: 768px) and (max-width: 899px) { .side.top .pages a[data-nav] .nl { display: none } .side.top .pages a[data-nav] .ns { display: inline } }

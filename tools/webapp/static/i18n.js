@@ -131,7 +131,7 @@ export const VI = {
   'Updates': 'Cập nhật', 'App version': 'Phiên bản ứng dụng', 'Data version': 'Phiên bản dữ liệu', 'Updater': 'Trình cập nhật',
   'not installed on this machine': 'chưa cài trên máy này', 'last check {t}': 'kiểm tra lần cuối {t}', 'Check for updates': 'Kiểm tra cập nhật',
   'Last request: {t}': 'Yêu cầu gần nhất: {t}', 'Asked: the updater checks within a few seconds.': 'Đã gửi yêu cầu: trình cập nhật sẽ kiểm tra trong vài giây.',
-  'Updating Biblica ({what} {v})…': 'Đang cập nhật Biblica ({what} {v})…', 'data': 'dữ liệu', 'app': 'ứng dụng', 'Details': 'Chi tiết',
+  'Updating Biblica ({what} {v})…': 'Đang cập nhật Biblica ({what} {v})…', 'data': 'dữ liệu', 'Data': 'Dữ liệu', 'app': 'ứng dụng', 'Details': 'Chi tiết',
   'idle': 'nghỉ', 'checking': 'đang kiểm tra', 'downloading': 'đang tải', 'testing': 'đang tự kiểm tra', 'waiting_chat': 'chờ trợ lý trả lời xong', 'applying': 'đang áp dụng',
   'Opening the link and listing the folder…': 'Đang mở liên kết và liệt kê thư mục…', 'Settings saved': 'Đã lưu cài đặt', 'Link removed': 'Đã xoá liên kết', 'Cap saved': 'Đã lưu giới hạn',
   'The link works.': 'Liên kết hoạt động.', 'The link opened, but no PDF matches a library book.': 'Liên kết mở được, nhưng không có PDF nào khớp với sách trong thư viện.',

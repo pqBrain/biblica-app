@@ -687,3 +687,26 @@ def test_status_labels_the_library_counts(lib):
     s = W.App(preload=False).status({})
     assert (s["books"], s["books_pdf"], s["bible_text_files"], s["files"]) == (2, 1, 0, 2)
     assert W.library_counts() == {"files": 2, "books": 2, "books_pdf": 1, "bible_text_files": 0}
+
+
+def test_data_release_name(monkeypatch, tmp_path):
+    """Owner 2026-12-07: the status popover names the data release by date (YYYY.MM.DD.N). A
+    manifest version is used as is; on the build station the newest publish report written after
+    the live index names it; an index newer than every report has no release name."""
+    import os
+    assert W.data_release("2026.12.07.2") == "2026.12.07.2"
+    work = tmp_path / "work"
+    work.mkdir()
+    idx = tmp_path / "index.sqlite"
+    idx.write_text("x")
+    monkeypatch.setenv("BIBLICA_PUBLISH_WORK", str(work))
+    monkeypatch.setattr(W.M, "index_db", lambda: idx)
+    assert W.data_release("index-20261207T103541Z-708567") is None
+    for name in ("publish-2026.12.07.2.json", "publish-2026.12.07.10.json",
+                 "publish-2026.12.07.11-dry.json", "publish-2026.12.06.4.json"):
+        (work / name).write_text("{}")
+    os.utime(idx, (1, 1))
+    assert W.data_release("index-20261207T103541Z-708567") == "2026.12.07.10"
+    os.utime(idx, None)
+    os.utime(work / "publish-2026.12.07.10.json", (2, 2))
+    assert W.data_release("index-20261207T103541Z-708567") is None
