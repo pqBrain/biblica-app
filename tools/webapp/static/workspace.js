@@ -73,11 +73,11 @@ export function Workspace(p, name) {
     document.onkeydown = null;
     view.innerHTML = `<div class="wsp" id="ws">
       <div class="ws-tabs" role="tablist" aria-label="${tr('Panes')}">
-    <button type="button" role="tab" data-wtab="res">${tr('Results')}</button><button type="button" role="tab" data-wtab="book">${tr('Book')}</button><button type="button" role="tab" data-wtab="ask" class="ws-tab-ask">${tr('Biblica AI')}</button>
+    <button type="button" role="tab" data-wtab="res">${tr('Results')}</button><button type="button" role="tab" data-wtab="book">${tr('Read')}</button><button type="button" role="tab" data-wtab="ask" class="ws-tab-ask">${tr('Biblica AI')}</button>
       </div>
       <section class="ws-res" id="ws-res" aria-label="${tr('Search')}"><div class="res-sc" id="res-sc"></div></section>
       <div class="gutter" id="res-gutter" role="separator" aria-orientation="vertical" aria-label="${tr('Drag to resize the results')}" title="${tr('Drag to resize (double-click: default width)')}"></div>
-      <section class="ws-rd" id="rd" aria-label="${tr('Book')}"></section>
+      <section class="ws-rd" id="rd" aria-label="${tr('Read')}"></section>
     </div>`;
     WS.sKey = WS.rKey = null;
     $('.ws-tabs', $('#ws')).addEventListener('click', e => { const b = closest(e, '[data-wtab]'); if (b) tabbarGo(b.dataset.wtab || 'res'); });
@@ -133,7 +133,7 @@ export function markTabbar() {
   const h = location.hash, ws = $('#ws');
   if (ws && /^#\/(search|read|verse)/.test(h)) WS.last = h;
   const on = ws && /^#\/(search|read|ask|verse)/.test(h || '#/search') ? WS.tab : '';
-  const L = /** @type {Record<string, string>} */ ({ res: 'Results', book: 'Book', ask: 'Biblica AI' });
+  const L = /** @type {Record<string, string>} */ ({ res: 'Results', book: 'Read', ask: 'Biblica AI' });
   $$('[data-bt]', bar).forEach(b => {
     const t = b.dataset.bt || '';
     if (t === on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');

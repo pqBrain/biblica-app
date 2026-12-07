@@ -229,3 +229,24 @@ def test_no_font_raises(monkeypatch):
     monkeypatch.setattr(F, "find_fonts", lambda: [])
     with pytest.raises(F.FileError, match="no Unicode font"):
         F.make("pdf", "t", "x")
+
+
+def test_reader_preview_of_each_format(tmp_path):
+    """Owner, 2026-12-07: the Reader shows a made file as its format looks: page images for PDF
+    and Word, cells for Excel, slides for PowerPoint."""
+    import chat_files as CF
+    files = CF.ChatFiles(tmp_path)
+    content = "# Title\n\nA paragraph.\n\n---\n\n## Second\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
+    ids = {f: files.make({"format": f, "title": "Test", "content": content})["file_id"]
+           for f in ("pdf", "docx", "xlsx", "pptx", "html")}
+    for f in ("pdf", "docx"):
+        pv = files.preview(ids[f])
+        assert pv["kind"] == "pages" and pv["n"] >= 1, (f, pv)
+        png = files.page_png(ids[f], 1, 600)
+        assert png and png[:8] == b"\x89PNG\r\n\x1a\n"
+        assert files.page_png(ids[f], pv["n"] + 1, 600) is None
+    sh = files.preview(ids["xlsx"])
+    assert sh["kind"] == "sheets" and any("1" in r for s in sh["sheets"] for r in s["rows"])
+    assert files.preview(ids["pptx"]) == {"kind": "slides"}
+    assert files.preview(ids["html"]) == {"kind": "none"}
+    assert files.preview("x" * 22) is None

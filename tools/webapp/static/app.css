@@ -283,7 +283,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .pg-err { position: absolute; inset: 30% 10% auto; text-align: center; color: var(--err); font-size: 13px; display: flex; flex-direction: column; gap: 8px; align-items: center }
 .pg .bb { position: absolute; z-index: 1; border: 1px solid rgba(44,74,140,.35); border-radius: 2px; cursor: pointer }
 .pg .bb:hover { background: rgba(44,74,140,.07) }
-.pg .bb.hl { border: 2px solid var(--acc); background: rgba(252,239,180,.42); box-shadow: 0 0 0 3px rgba(252,239,180,.6) }
+.pg .bb.hl { border: 2px solid var(--acc); background: rgba(252,239,180,.42); box-shadow: 0 0 0 3px rgba(252,239,180,.6); mix-blend-mode: multiply }
 .pdfnote { max-width: 880px; margin: 0 auto 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); text-align: center; display: flex; flex-direction: column; gap: 6px; align-items: center }
 .pdfnote .bar { width: 70%; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden }
 .pdfnote .bar i { display: block; height: 100%; background: var(--acc); transition: width .3s }

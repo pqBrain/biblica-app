@@ -2,11 +2,12 @@
 import { apiPost } from './api.js';
 import { $, $$, esc, toast } from './dom.js';
 import { tr } from './i18n.js';
+import { toggleChat } from './layout.js';
 import { showDrawer } from './reader.js';
 import { overlap, words } from './text.js';
 
 export const REPORT_KINDS = [['wrong_word', 'Wrong word or accent'], ['missing_verse_number', 'Verse number missing'], ['wrong_order', 'Wrong reading order'], ['wrong_type', 'Wrong type (footnote, heading, quote…)'], ['other', 'Other']];
-export const REPORT = { ctx: null, target: { selected: '', block_id: null } };
+export const REPORT = { ctx: null, target: { selected: '', block_id: null }, chatText: '' };
 export function reportCard() {
   return `<div class="card report" id="report">
     <div class="label" style="color:var(--err)">${tr('Report a text error')}</div>
@@ -44,11 +45,14 @@ export function setupReport(r, ctx) {
   };
   $('#rp-cancel').onclick = close;
   fl.onmousedown = e => e.preventDefault();          // keep the selection
-  fl.onclick = open;
+  // owner, 2026-12-07: the button by selected words asks Biblica AI about them (the report
+  // stays in the ⋯ menu and the top bar's menu, and takes the same selection)
+  fl.onclick = () => askAbout(REPORT.chatText || REPORT.target.selected);
   $('#text').addEventListener('mouseup', () => setTimeout(() => {
     const sel = window.getSelection(), t = (sel.toString() || '').replace(/\s+/g, ' ').trim();
     if (!t || !sel.rangeCount || !$('#text').contains(sel.anchorNode)) { fl.hidden = true; return; }
     REPORT.target = { selected: t.slice(0, 200), block_id: blockIdFor(sel.anchorNode) };
+    REPORT.chatText = t.slice(0, 1500);
     const rc = sel.getRangeAt(0).getBoundingClientRect();
     fl.style.left = Math.max(8, Math.min(window.innerWidth - 170, rc.left)) + 'px';
     fl.style.top = Math.min(window.innerHeight - 40, rc.bottom + 6) + 'px';
@@ -63,6 +67,17 @@ export function setupReport(r, ctx) {
     catch (err) { toast(tr('Report failed: ') + err.message); }
     finally { $('#rp-send').disabled = false; }
   };
+}
+/* open Biblica AI with the selected words quoted in its box, the cursor after them */
+export function askAbout(/** @type {string} */ t) {
+  const fl = $('#rp-float'); if (fl) fl.hidden = true;
+  toggleChat(true);
+  setTimeout(() => {
+    const ta = /** @type {HTMLTextAreaElement | null} */ (/** @type {unknown} */ ($('#chat-input'))); if (!ta) return;
+    ta.value = `“${t}”\n`;
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  }, 80);
 }
 /* the book-JSON block id of the text block a node is in (best word overlap) */
 export function blockIdFor(node) {

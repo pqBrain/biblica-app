@@ -152,6 +152,88 @@ class ChatFiles:
         except (OSError, ValueError, KeyError):
             return None
 
+    # ---- owner, 2026-12-07: the Reader shows a file as its format looks, or as text ----
+    PREVIEW_ROWS, PREVIEW_COLS = 500, 40
+
+    def _dir(self, fid) -> Path | None:
+        if self.meta(fid) is None:
+            return None
+        return self.root / fid
+
+    def _preview_pdf(self, fid: str) -> Path | None:
+        """The PDF whose pages show the file: the file itself for a PDF, a PDF made from the
+        same content for Word (kept next to the file as preview.pdf)."""
+        m = self.meta(fid)
+        if m is None or m["format"] not in ("pdf", "docx"):
+            return None
+        d = self.root / fid
+        if m["format"] == "pdf":
+            return d / "file"
+        pv = d / "preview.pdf"
+        with self.lock:
+            if not pv.exists():
+                data, _, _ = FM.make("pdf", m["title"] or "Biblica", m["content"] or " ")
+                pv.write_bytes(data)
+        return pv
+
+    def preview(self, fid: str) -> dict | None:
+        """How the Reader draws the file in its own format: `pages` (pdf, docx: page images
+        from /api/chat/file?id=&page=n), `sheets` (xlsx: the cells of each sheet), `slides`
+        (pptx: the content's slides, drawn by the page), or `none` (html)."""
+        m = self.meta(fid)
+        if m is None:
+            return None
+        fmt = m["format"]
+        if fmt in ("pdf", "docx"):
+            import pypdfium2 as pdfium
+            doc = pdfium.PdfDocument(str(self._preview_pdf(fid)))
+            try:
+                sizes = [list(doc.get_page_size(i)) for i in range(len(doc))]
+            finally:
+                doc.close()
+            return {"kind": "pages", "n": len(sizes), "sizes": sizes}
+        if fmt == "xlsx":
+            import openpyxl
+            import io
+            wb = openpyxl.load_workbook(io.BytesIO((self.root / fid / "file").read_bytes()), read_only=True, data_only=True)
+            sheets = []
+            try:
+                for ws in wb.worksheets:
+                    rows = []
+                    for row in ws.iter_rows(max_row=self.PREVIEW_ROWS, max_col=self.PREVIEW_COLS, values_only=True):
+                        rows.append(["" if v is None else str(v) for v in row])
+                    while rows and not any(rows[-1]):
+                        rows.pop()
+                    width = max((max((i + 1 for i, v in enumerate(r) if v), default=0) for r in rows), default=0)
+                    rows = [r[:width] for r in rows]
+                    sheets.append({"name": ws.title, "rows": rows})
+            finally:
+                wb.close()
+            return {"kind": "sheets", "sheets": sheets}
+        if fmt == "pptx":
+            return {"kind": "slides"}
+        return {"kind": "none"}
+
+    def page_png(self, fid: str, n: int, width: int) -> bytes | None:
+        """Page n (from 1) of the file's preview PDF as a PNG, `width` pixels wide."""
+        pv = self._preview_pdf(fid)
+        if pv is None:
+            return None
+        import io
+        import pypdfium2 as pdfium
+        doc = pdfium.PdfDocument(str(pv))
+        try:
+            if not 1 <= n <= len(doc):
+                return None
+            page = doc[n - 1]
+            w, _ = page.get_size()
+            img = page.render(scale=max(0.5, min(4.0, width / w))).to_pil()
+            buf = io.BytesIO()
+            img.save(buf, "PNG", optimize=True)
+            return buf.getvalue()
+        finally:
+            doc.close()
+
     def prune(self) -> None:
         now = time.time()
         if not self.root.is_dir():

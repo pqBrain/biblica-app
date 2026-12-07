@@ -22,7 +22,7 @@ export function applyChrome() {
   const pn = $('#panes'); if (pn) pn.setAttribute('aria-label', tr('Panes'));
   $$('[data-uilang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.uilang === UILANG)));
   const g = $('.side-lang'); if (g) g.setAttribute('aria-label', tr('Language'));
-  const f = $('#rp-float'); if (f) f.textContent = tr('Report an error');
+  const f = $('#rp-float'); if (f) f.textContent = tr('Ask Biblica AI');
   const sr = $('#side-report .nl'); if (sr) sr.textContent = tr('Report an error on this page');
   const mo = $('#side-more'); if (mo) { mo.title = tr('Menu'); mo.setAttribute('aria-label', tr('Menu')); }
   const sb = $('nav.side'); if (sb) sb.setAttribute('aria-label', tr('Main'));
@@ -66,7 +66,9 @@ document.addEventListener('click', e => { if (closest(e, '#side-theme') && windo
 document.addEventListener('biblica-theme', drawThemeButton);
 
 export function drawStatus(s) {
-  $('#side-status').innerHTML = `<span class="dot ${s.models_ready ? 'ok' : 'wait'}"></span>${s.models_ready ? tr('Ready') : tr('Loading models…')}<br>${tr('{n} books', { n: s.books })}${s.signed_in ? ` · <a href="/logout">${tr('Sign out')}</a>` : ''}`;
+  // owner, 2026-12-07: "Running" and the release on screen (v0.1.24), not "Ready"
+  const v = String(s.app_version || ''), ver = /^\d/.test(v) ? 'v' + v : v;
+  $('#side-status').innerHTML = `<span class="dot ${s.models_ready ? 'ok' : 'wait'}"></span>${s.models_ready ? tr('Running') : tr('Loading models…')}${ver ? ` <span class="tab" title="${tr('App version')}">${esc(ver)}</span>` : ''}<br>${tr('{n} books', { n: s.books })}${s.signed_in ? ` · <a href="/logout">${tr('Sign out')}</a>` : ''}`;
 }
 const UPDATE_BUSY = ['checking', 'downloading', 'testing', 'waiting_chat', 'applying'];
 /** P8.5e: a banner while the updater works, and for an hour after it applied or rolled back. */

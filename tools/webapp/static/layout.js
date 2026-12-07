@@ -20,7 +20,7 @@ export const MQ = { wide: window.matchMedia('(min-width: 1200px)'), narrow: wind
 export const DOCK = { over: false };                 // the chat drawer on Verse and Settings below 1200 px (not remembered)
 export const PANES = /** @type {const} */ (['res', 'rd', 'chat']);
 /** each pane's name in the menu and its tab below 900 px */
-export const PANE_NAME = { res: 'Results', rd: 'Book', chat: 'Biblica AI' };
+export const PANE_NAME = { res: 'Results', rd: 'Read', chat: 'Biblica AI' };
 /** a pane's name: the same on every page and every width (P8.3s) */
 export function paneName(/** @type {string} */ k) { return PANE_NAME[k]; }
 export const PANE_TAB = { res: 'res', rd: 'book', chat: 'ask' };

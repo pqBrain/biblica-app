@@ -1032,6 +1032,27 @@ def handle_get(h, path: str, qs: dict | None = None) -> bool:
         return False
     if SERVICE is None:
         h.jsend(503, {"error": "the chat is not available on this server"})
+    elif path == "/api/chat/file" and qs.get("preview"):   # owner, 2026-12-07: the file as its format looks
+        try:
+            pv = SERVICE.files.preview(str(qs.get("id") or ""))
+        except Exception as e:  # noqa: BLE001  a file the preview cannot read
+            pv = {"kind": "none", "error": str(e)}
+        if pv is None:
+            h.jsend(404, {"error": "this file is no longer on the server (files are kept 7 days)"})
+        else:
+            h.jsend(200, pv)
+    elif path == "/api/chat/file" and qs.get("page"):      # a page of that preview, as a PNG
+        try:
+            n, w = int(qs.get("page") or 0), max(300, min(int(qs.get("w") or 1100), 2000))
+            png = SERVICE.files.page_png(str(qs.get("id") or ""), n, w)
+        except (ValueError, OSError) as e:
+            png = None
+            h.jsend(400, {"error": str(e)})
+            return True
+        if png is None:
+            h.jsend(404, {"error": "no such page"})
+        else:
+            h.send(200, png, "image/png", {"Cache-Control": "private, max-age=3600"})
     elif path == "/api/chat/file" and qs.get("view"):   # P8.9b: the Reader shows the file
         m = SERVICE.files.meta(str(qs.get("id") or ""))
         if m is None:

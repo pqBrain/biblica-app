@@ -452,6 +452,24 @@ def test_looks_like_bibliography():
                                          "Marcus J., invece, legge diversamente.")
 
 
+def test_looks_like_index():
+    """Decision 0104: index pages typed as body leave the default search results."""
+    scripture = "\n".join(["25:32 228, 263", "25:34 228, 230, 282, 352", "25:34-40 344", "25:35 502",
+                           "25:35-36 229, 450, 502", "25:36 107, 361", "25:37 134, 228, 230, 332"])
+    authors = "\n".join(["Lohse, E.", "9, 96, 197, 297, 426,", "438, 444", "Loisy, A. F.", "197",
+                         "Luz, U. 12, 45, 301", "Lyonnet, S. 88", "Mann, C. S. 14, 15n3"])
+    italian = "\n".join(["13,9: 19, 180, 364, 354", "13,9bc: 9", "13,9-13: 33, 49, 390",
+                         "13,10: 57, 115, 132,", "309, 3583, 347", "13,11: 93, 384", "13,20: 25, 66, 85, 269"])
+    for t in (scripture, authors, italian):
+        assert W.looks_like_index(t), t
+    prose = ("Gesù annunzia la pienezza dei tempi (Mc 1,15; cf. Gal 4,4).\nIl regno di Dio è vicino: "
+             "cf. Mt 3,2; 4,17; 10,7.\n") * 4
+    footnote = ("[^p92-1]: Cf. 1:1, 5, 14–15, 21–22, 28, 32–34, 39, 45; 2:1–2, 13, 15; 3:6, 7–12;\n"
+                "    4:1–2, 33–34; 5:21; 6:1, 6b, 7, 12–13, 30–33, 53–56; 7:1–2, 24, 31;\n") * 4
+    for t in (prose, footnote, "1:1 2\n3:4 5"):
+        assert not W.looks_like_index(t), t
+
+
 # ---------------------------------------------------------------- verse workspace: Positions
 
 def test_positions_calls_the_mcp_public_signature(lib, fakes, monkeypatch):

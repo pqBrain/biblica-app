@@ -125,6 +125,31 @@ document.addEventListener('click', e => {
   if (String(window.getSelection() || '').trim()) return;          // selecting text, not opening
   const h = c.getAttribute('data-href'); if (h) location.hash = hitHref(h);   // P8.3s: the card is the Open button
 });
+/* a ⋯ menu opens below its button, or above it when there is more room there, and never past
+   the edges of the window or of the pane that scrolls it (owner, 2026-12-07) */
+function placeMenu(/** @type {HTMLDetailsElement} */ d) {
+  const pop = /** @type {HTMLElement | null} */ ($('.xm-pop', d)), sum = $('summary', d); if (!pop || !sum) return;
+  pop.classList.remove('up'); pop.style.maxHeight = ''; pop.style.right = ''; pop.style.maxWidth = '';
+  let top = 0, bottom = innerHeight, left = 0, right = innerWidth;
+  for (let el = d.parentElement; el; el = el.parentElement) {
+    const cs = getComputedStyle(el);
+    if (/(auto|scroll|hidden)/.test(cs.overflowY + cs.overflowX)) {
+      const r = el.getBoundingClientRect();
+      top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom); left = Math.max(left, r.left); right = Math.min(right, r.right);
+    }
+  }
+  const s = sum.getBoundingClientRect(), h = pop.scrollHeight, below = bottom - s.bottom - 8, above = s.top - top - 8;
+  if (h > below && above > below) { pop.classList.add('up'); if (h > above) pop.style.maxHeight = above + 'px'; }
+  else if (h > below) pop.style.maxHeight = Math.max(below, 120) + 'px';
+  pop.style.maxWidth = Math.max(160, right - left - 16) + 'px';
+  const r = pop.getBoundingClientRect();
+  if (r.left < left + 8) pop.style.right = (r.left - left - 8) + 'px';
+  else if (r.right > right - 8) pop.style.right = (r.right - right + 8) + 'px';
+}
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if (d instanceof HTMLDetailsElement && d.classList.contains('xmenu') && d.open) placeMenu(d);
+}, true);
 /* an open ⊘ menu closes when the user clicks elsewhere */
 document.addEventListener('pointerdown', e => {
   for (const d of $$('.xmenu[open]')) if (!d.contains(/** @type {Node} */ (e.target))) d.removeAttribute('open');
@@ -334,14 +359,13 @@ export function card(h, q, inGroup, pre = '', post = '') {
   const title = `${esc(h.author || '')}${h.author ? ', ' : ''}<i>${esc(h.title || h.path)}</i>`;
   const refs = (h.refs || []).slice(0, 6).map(o => `<a class="ref" href="#/verse?ref=${encodeURIComponent(o)}" title="${tr('Open the verse workspace')}">${esc(refLabel(o))}</a>`).join('');
   const hq = q || STATE.search?.p?.q || '';
+  const xm = xMenu(h), kind = h.kind && h.kind !== 'body' ? tr(KIND[h.kind] || h.kind) : '';
   return `<article class="card hit" data-href="${href}" data-book="${esc(h.book_id || h.path)}" data-pdf="${esc(h.pdf_page || '')}" data-line="${esc(h.pdf_page ? '' : h.line || '')}">
-    ${inGroup ? '' : `<div class="hit-h">${pre}<a class="hit-t" href="${href}">${title}</a><span class="chip">${esc(h.year || tr('n.d.'))}</span>${genreChips(h.genre)}${post}</div>`}
+    ${xm ? `<div class="hit-x">${xm}</div>` : ''}${inGroup ? '' : `<div class="hit-h">${pre}<a class="hit-t" href="${href}">${title}</a><span class="chip">${esc(h.year || tr('n.d.'))}</span>${genreChips(h.genre)}${post}</div>`}
     <p class="hit-s">${highlight(cleanSnippet(h.snippet), hq)}</p>${lemmaNote(h)}
     <div class="hit-f"><span class="tab">${h.pdf_page ? pageLabel(h.printed_page, h.pdf_page) : `<span style="color:var(--warn);font-weight:600">${tr('no page numbers (DOCX)')}</span>`}</span>
-      <span>${esc(tr(LANG[h.lang] || h.lang || ''))}</span><span class="kind">${esc(tr(KIND[h.kind] || h.kind || ''))}</span>
-      ${refs ? `<span class="refs">${refs}</span>` : ''}
-      <span class="grow"></span>
-      ${xMenu(h)}</div>
+      <span>${esc(tr(LANG[h.lang] || h.lang || ''))}</span>${kind ? `<span class="kind" title="${tr('Where the passage sits in the book')}">${esc(kind)}</span>` : ''}
+      ${refs ? `<span class="refs">${refs}</span>` : ''}</div>
   </article>`;
 }
 

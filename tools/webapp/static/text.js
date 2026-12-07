@@ -62,11 +62,14 @@ export function osisLabel(o) {
 }
 export const LANG = { en: 'English', it: 'Italiano', fr: 'Français', es: 'Español', de: 'Deutsch', vi: 'Tiếng Việt', la: 'Latin', grc: 'Greek', hbo: 'Hebrew' };
 export const MODE = { auto: 'Auto', hybrid: 'Hybrid (words + meaning)', rg: 'Exact words', semantic: 'Meaning only', rerank: 'Hybrid + reranker (slower)' };
-export const KIND = { body: 'commentary', footnote: 'footnote', scripture: 'quoted scripture', heading: 'heading', back: 'bibliography / index' };
+/* where in the book the passage sits (the block kind); the main text is the usual case and is
+   not labelled on a result card */
+export const KIND = { body: 'in the main text', footnote: 'in a footnote', scripture: 'in quoted scripture', heading: 'in a heading', back: 'in the bibliography / index' };
 export function genreClass(g) { return g.startsWith('patristic') ? 'g-patristic' : g.startsWith('translator') ? 'g-translator' : g === 'exegetical' ? 'g-exegetical' : ''; }
 export function genreChips(gs) { return (gs || []).filter(g => g !== 'bible text').map(g => `<span class="chip ${genreClass(g)}">${esc(tr(g))}</span>`).join(''); }
 export function pageLabel(printed, pdf) {
-  return printed ? `${tr('p.')} ${esc(printed)} · pdf ${esc(pdf)}` : `<span style="color:var(--warn);font-weight:600">pdf ${esc(pdf)} · ${tr('no printed page')}</span>`;
+  // the printed page when the book has one, else the PDF page (owner, 2026-12-07: one of the two)
+  return printed ? `<span title="pdf ${esc(pdf)}">${tr('p.')} ${esc(printed)}</span>` : `<span title="${tr('no printed page')}">pdf ${esc(pdf)}</span>`;
 }
 export function readHref(book, pdf, hl, line) {
   const p = new URLSearchParams({ book });

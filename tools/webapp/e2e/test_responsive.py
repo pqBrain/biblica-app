@@ -185,7 +185,7 @@ def test_phone_menu(pw, browsers, server):
         expect(page.locator("#side-pan")).to_be_hidden()
         page.click("#side-more")
         page.click("[data-uilang=vi]")
-        expect(page.locator("#tabbar [data-bt=book] .tl")).to_have_text("Sách")
+        expect(page.locator("#tabbar [data-bt=book] .tl")).to_have_text("Đọc")
         page.keyboard.press("Escape")
         expect(page.locator("#side-pan")).to_be_hidden()
         assert not errors, errors

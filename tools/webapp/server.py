@@ -325,6 +325,43 @@ def looks_like_bibliography(text: str) -> bool:
     return n >= 3 and n * 3 >= len(lines)
 
 
+# Index pages (decision 0104): a book's index of Bible passages, authors or subjects that the
+# pipeline typed as body. A line is an index line when half of its words are numbers or
+# references (`13,9: 19, 180, 364`, `25:34 228, 230`), or when it is a short name followed by
+# page numbers only (`Lohse, E. 9, 96, 197`).
+INDEX_NUM = re.compile(r"[\(\[]?(?:[\dIVXLCivxlc]+[a-z]?|n\.?|nn\.?|nota|ff?\.?|s{1,2}\.?)"
+                       r"(?:[.,:]\d+[a-z]?)*(?:[-–—]+\d+[a-z]?(?:[.,:]\d+[a-z]?)*)*"
+                       r"(?:f{1,2}\.?|s{1,2}\.?|n\.?\d*)?[\)\]]?[,;.:]?")
+INDEX_NAME_PAGES = re.compile(r"^[^\d]{2,70}?[,:.]?\s+(?:[\[\(]?\d+[a-z]?(?:[-–]\d+)?"
+                              r"(?:\s?nn?\.?\s?\d+)?[\]\)]?[,;.]?\s*)+$")
+
+
+def _index_line(s: str) -> bool:
+    toks = s.split()
+    num = sum(1 for t in toks if any(c.isdigit() for c in t) and INDEX_NUM.fullmatch(t))
+    return num * 2 >= len(toks) or (len(s) <= 90 and bool(INDEX_NAME_PAGES.match(s)))
+
+
+def looks_like_index(text: str) -> bool:
+    """A chunk that is a page of a book's index (decision 0104): at least six lines, 60% or
+    more of them index lines, and short lines (median 70 characters or less). Footnotes,
+    headings and footnote continuation lines are left out of the count, so a footnote that
+    lists many references (`Cf. 1:1, 5, 14-15; 2:1-2, 13 …`) is not an index. Measured on
+    every 13th chunk of the index (54,581): 1.0% flagged, 40 of 40 sampled were index or
+    bibliography pages."""
+    lines = []
+    for x in (text or "").splitlines():
+        s = x.strip()
+        if not s or s.startswith(("<!--", "[^", "#")) or x.startswith("    "):
+            continue
+        lines.append(s)
+    if len(lines) < 6:
+        return False
+    n = sum(1 for s in lines if _index_line(s))
+    med = sorted(len(s) for s in lines)[len(lines) // 2]
+    return n >= 6 and n * 10 >= len(lines) * 6 and med <= 70
+
+
 def chunk_kind(lines: list[str], line_start: int, line_end: int) -> str:
     """Block kind of a chunk: the kind of most of its text lines ("back" for bibliography,
     index and contents)."""
@@ -769,7 +806,11 @@ class App:
         mode = (q.get("mode") or "auto").lower()
         k = max(1, min(int(q.get("k") or 20), M.MAX_K))
         where = [w for w in (q.get("where") or "").split(",") if w in WHERE_ALL]
-        filt_where = bool(where) and set(where) != set(WHERE_ALL)
+        # decision 0104: with no `where`, the default of the Filters popup (everything but the
+        # bibliography and index); index pages typed as body go with "back"
+        if not where:
+            where = [w for w in WHERE_ALL if w != "back"]
+        filt_where = set(where) != set(WHERE_ALL)
         info = detect(query)
         ref = q.get("ref") or (info.get("ref") if info["kind"] == "ref" else None)
         text = info.get("rest", query) if info["kind"] == "ref" and not q.get("ref") else query
@@ -794,7 +835,7 @@ class App:
         if len(after) >= MAX_AFTER:
             return {"error": f"at most {MAX_AFTER} passages per search: refine the query or the filters",
                     "detected": info, "hits": [], "n": 0, "end": True}
-        fetch = min(M.MAX_K, k * 3) if filt_where else k
+        fetch = (min(M.MAX_K, k * 3) if q.get("where") else min(M.MAX_K, k + max(5, k // 2))) if filt_where else k
         with SEARCH_LOCK:                   # one model, one query at a time
             if genre:
                 res = self._search_genre(text, mode, args, genre, fetch, ref, set(after))
@@ -803,6 +844,11 @@ class App:
         if "error" in res:
             return {**res, "detected": info}
         hits = res.get("hits") or []
+        texts = {}
+        idx = _con("idx", M.index_db())
+        ids = [h["chunk_id"] for h in hits if h.get("chunk_id") is not None]
+        if idx is not None and ids:
+            texts = dict(idx.execute(f"select id, text from chunks where id in ({','.join('?' * len(ids))})", ids))
         for h in hits:
             b = M._by_rel().get(h.get("path"))
             if b is not None:
@@ -811,6 +857,8 @@ class App:
                     h["kind"] = block_kind(lines, h["line"])
                 except OSError:
                     h["kind"] = "body"
+                if h["kind"] in ("body", "heading") and looks_like_index(texts.get(h.get("chunk_id"), "")):
+                    h["kind"] = "back"          # an index page typed as body (decision 0104)
                 h["lang"] = b.meta.get("lang")
                 h["genre"] = b.meta.get("genre") or []
                 h["has_pdf"] = has_pdf(b)

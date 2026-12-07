@@ -176,6 +176,7 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   /* the closed page tools drawer waits off to the right: keep it out of the page's width */
   .rd-body { overflow: clip }
   .xmenu > summary { width: 44px; height: 40px; margin: 0 }
+  .hit-x + * { padding-right: 52px }
   .rmode { padding: 2px }
   .rmode button { height: 40px; min-width: 48px; font-size: 14px }
   .rd-more > summary.btn.icon { width: 44px; height: 40px }

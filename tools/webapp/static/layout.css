@@ -264,12 +264,18 @@ main#view { padding: 24px 28px 60px }
 .xmenu > summary svg { width: 18px; height: 18px }
 .xmenu > summary::-webkit-details-marker { display: none }
 .xmenu[open] > summary { border-color: var(--acc); color: var(--ink) }
-.xm-pop { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 20; min-width: 220px; display: flex; flex-direction: column; padding: 4px;
+.xm-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 220px; display: flex; flex-direction: column; padding: 4px; overflow-y: auto;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(27,30,36,.18) }
 .xm-pop button { border: 0; background: transparent; text-align: left; padding: 8px 10px; border-radius: 6px; font-size: 13px; color: var(--ink); white-space: normal }
 .xm-pop button:hover, .xm-pop button:focus-visible { background: var(--acc-bg2) }
 .xm-pop hr { border: 0; border-top: 1px solid var(--line2); margin: 4px 6px }
 .hit[data-href] { cursor: pointer }
+.xmenu .xm-pop.up { top: auto; bottom: calc(100% + 4px) }
+/* owner, 2026-12-07: a result's ⋯ menu sits in the card's top right corner, over no text */
+.hit { position: relative }
+.hit-x { position: absolute; top: 8px; right: 8px; z-index: 2 }
+.hit-x + * { padding-right: 38px }
+.hit:has(.xmenu[open]) { z-index: 5 }
 /* the chat header in a narrow pane: the model name gives its room to the buttons */
 #chat-root { container-type: inline-size }
 @container (max-width: 420px) { #chat-model { display: none } .chat-dock #chat-back { padding: 0 8px; white-space: nowrap } }
@@ -348,3 +354,16 @@ main#view { padding: 24px 28px 60px }
 .doc-md h1, .doc-md h2, .doc-md h3 { font-family: var(--serif) }
 .doc-md table { border-collapse: collapse; width: 100% }
 .doc-md th, .doc-md td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top }
+/* owner, 2026-12-07: a file Biblica AI made, as its format looks (pages, slides, sheets) */
+.doc-169 { aspect-ratio: 16 / 9; overflow: auto; padding: 4% 5%; display: flex; flex-direction: column; justify-content: center }
+.doc-pg { flex: none; max-width: 860px; width: 100%; margin: 0 auto; padding: 0; overflow: hidden; background: #fff }
+.doc-pg img { display: block; width: 100%; height: 100% }
+.doc-sheets { padding: 0; overflow: hidden; max-width: 100% }
+.doc-tabs { display: flex; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--line); overflow-x: auto }
+.doc-tabs button { border: 1px solid transparent; border-bottom: 0; background: transparent; padding: 6px 12px; border-radius: 6px 6px 0 0; font-size: 13px; color: var(--ink2); cursor: pointer; white-space: nowrap }
+.doc-tabs button[aria-selected="true"] { background: var(--panel); border-color: var(--line); color: var(--acc-ink); font-weight: 600; margin-bottom: -1px }
+.doc-grid-w { overflow: auto; max-height: 75vh }
+.doc-grid { border-collapse: collapse; font-size: 13px; font-family: var(--sans) }
+.doc-grid th, .doc-grid td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; vertical-align: top; white-space: pre-wrap; max-width: 360px }
+.doc-grid thead th, .doc-grid tbody th { background: var(--line2); color: var(--mute); font-weight: 500; text-align: center; position: sticky; top: 0 }
+.doc-grid tbody th { position: sticky; left: 0; top: auto; min-width: 32px }

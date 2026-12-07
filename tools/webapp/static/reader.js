@@ -31,10 +31,10 @@ export const ICON = {
    Reader, the book stays open; close the book) */
 export function rdHead(m, badge) {
   return `<div class="rd-head">
-    <div class="rd-title">${m ? `<span class="serif"><b>${esc(m.author || '')}</b>${m.author ? ', ' : ''}<i>${esc(m.title || '')}</i></span> <span class="mute small">${esc([m.volume && 'vol. ' + m.volume, m.year].filter(Boolean).join(' · ') || tr('n.d.'))}</span>` : `<span class="mute">${tr('Book')}</span>`}</div>
+    <div class="rd-title">${m ? `<span class="serif"><b>${esc(m.author || '')}</b>${m.author ? ', ' : ''}<i>${esc(m.title || '')}</i></span> <span class="mute small">${esc([m.volume && 'vol. ' + m.volume, m.year].filter(Boolean).join(' · ') || tr('n.d.'))}</span>` : `<span class="mute">${tr('Read')}</span>`}</div>
     ${badge !== undefined ? `<span id="qbadge" class="rd-badge">${badge}</span>` : ''}
     ${m ? `<button type="button" class="btn icon" data-tg="focus" aria-label="${tr('Focus mode')}">${ICON.focus}</button>` : ''}
-    <button type="button" class="btn icon rd-hide pane-hide" data-tg="rd" data-hide="rd" title="${tr('Hide the Book pane')}" aria-label="${tr('Hide the Book pane')}">${ICON.hide}</button>
+    <button type="button" class="btn icon rd-hide pane-hide" data-tg="rd" data-hide="rd" title="${tr('Hide the Read pane')}" aria-label="${tr('Hide the Read pane')}">${ICON.hide}</button>
     ${m ? `<button type="button" class="btn icon" id="b-close" title="${tr('Close the book')}" aria-label="${tr('Close the book')}">${ICON.close}</button>` : ''}
   </div>`;
 }

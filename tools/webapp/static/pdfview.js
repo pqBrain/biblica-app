@@ -80,7 +80,7 @@ export async function Reader(p) {
     <section class="strip" id="strip" aria-label="${tr('PDF pages')}" style="--pgw:${R.zoom / 100}" tabindex="-1">
       <div class="pdfnote" id="pdfnote" hidden></div><div id="rows"></div>
     </section>
-    <section class="rd-text rd-tv" aria-label="${tr('Text')}"><p class="small mute rd-tv-h">${tr('The text of this page as Biblica reads it. Select words to report an error in them.')}</p><div class="card text" id="text"></div></section>
+    <section class="rd-text rd-tv" aria-label="${tr('Text')}"><p class="small mute rd-tv-h">${tr('The text of this page as Biblica reads it; the reading can have errors. Select words to ask Biblica AI about them.')}</p><div class="card text" id="text"></div></section>
     ${rdDrawer(m, pg0, true, true)}
   </div>`;
   const strip = sc();
@@ -273,6 +273,8 @@ export function fillText(pdf) {
   const r = READER.info.get(pdf); if (!$('#text')) return;
   if (!r) { $('#text').innerHTML = `<span class="spinner"></span>${tr('Loading…')}`; return; }   // pageInfo fills it
   $('#text').innerHTML = renderPage(r.pages[0].markdown, pdf === READER.tgt ? READER.hl : '', r);
+  // owner, 2026-12-07: the Text view goes to the passage highlighted in yellow
+  const hl = $('#text .blk.hl'); if (hl) requestAnimationFrame(() => hl.scrollIntoView({ block: 'center' }));
 }
 export async function pdfReady(book) {
   const note = $('#pdfnote');
@@ -374,8 +376,11 @@ export function drawBlocks(pdf) {
     if (n === pdf && $('#bbnote')) $('#bbnote').textContent = !g || !blocks.length ? tr('No block positions for this page.') : '';
     if (!g || !show.length) continue;
     if (g.rotation) { if (n === pdf && $('#bbnote')) $('#bbnote').textContent = tr('Block positions do not match this page (rotated).'); continue; }
+    // owner, 2026-12-07: a little room around the text, so the outline does not touch the letters
+    const px = g.width * 0.012, py = g.height * 0.006;
     for (const b of show) {
-      const [x0, y0, x1, y1] = b.bbox, d = document.createElement('div');
+      const x0 = Math.max(0, b.bbox[0] - px), y0 = Math.max(0, b.bbox[1] - py), x1 = Math.min(g.width, b.bbox[2] + px), y1 = Math.min(g.height, b.bbox[3] + py);
+      const d = document.createElement('div');
       d.className = 'bb' + (hl.has(b.id) ? ' hl' : '');
       Object.assign(d.style, { left: (x0 / g.width * 100) + '%', top: (y0 / g.height * 100) + '%', width: ((x1 - x0) / g.width * 100) + '%', height: ((y1 - y0) / g.height * 100) + '%' });
       d.title = hl.has(b.id) ? tr('The passage found by the search') : `${tr(b.type)}${b.refs && b.refs.length ? ' · ' + b.refs.map(osisLabel).join(', ') : ''} · ${tr('click to report an error in it')}`;
