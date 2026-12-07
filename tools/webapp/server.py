@@ -152,7 +152,9 @@ def iso(t: float) -> str:
 
 
 def app_version() -> str:
-    """The app version: the VERSION file of a release (P8.5b), else `git describe`, else "dev"."""
+    """The app version: the VERSION file of a release (P8.5b), else the newest release tag of the
+    exported app repo (a build on the build station shows the release it was shipped as), else "dev".
+    Never a git hash: the users are not technical (owner, 2026-12-07)."""
     v = ROOT / "VERSION"
     try:
         s = v.read_text(encoding="utf-8").strip()
@@ -162,10 +164,12 @@ def app_version() -> str:
         pass
     import subprocess
     try:
-        out = subprocess.run(["git", "-C", str(ROOT), "describe", "--tags", "--always", "--dirty"],
+        app = Path(os.environ.get("BIBLICA_APP_REPO") or ROOT / "build" / "app-repo")
+        out = subprocess.run(["git", "-C", str(app), "describe", "--tags", "--abbrev=0"],
                              capture_output=True, text=True, timeout=5)
-        if out.returncode == 0 and out.stdout.strip():
-            return "git-" + out.stdout.strip()
+        tag = out.stdout.strip() if out.returncode == 0 else ""
+        if re.fullmatch(r"v?\d+(\.\d+)*", tag):
+            return tag.lstrip("v")
     except (OSError, subprocess.SubprocessError):
         pass
     return "dev"

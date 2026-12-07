@@ -152,6 +152,23 @@ def test_version_file_wins(monkeypatch, tmp_path):
     assert W.app_version() == "v0.3.1"
 
 
+def test_build_station_shows_release_tag_not_git_hash(monkeypatch, tmp_path):
+    """owner, 2026-12-07: a build without VERSION shows the newest release tag of the app repo."""
+    import subprocess
+    app = tmp_path / "app"
+    app.mkdir()
+    g = ["git", "-C", str(app), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(g + ["init", "-q"], check=True)
+    subprocess.run(g + ["commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    subprocess.run(g + ["tag", "v0.1.25"], check=True)
+    subprocess.run(g + ["commit", "-q", "--allow-empty", "-m", "y"], check=True)
+    monkeypatch.setattr(W, "ROOT", tmp_path)
+    monkeypatch.setenv("BIBLICA_APP_REPO", str(app))
+    assert W.app_version() == "0.1.25"
+    monkeypatch.setenv("BIBLICA_APP_REPO", str(tmp_path / "none"))
+    assert W.app_version() == "dev"
+
+
 # ---------------------------------------------------------------- /api/update/check
 
 def test_update_check_records_and_rate_limits(srv, tmp_path):

@@ -6,7 +6,7 @@ import { LS } from './state.js';
 /** @type {Record<string, string>} */
 export const VI = {
   // owner feedback 2026-12-07: result cards, the Read pane, the status line
-  'Read': 'Đọc', 'Running': 'Đang hoạt động', 'in the main text': 'trong thân bài', 'in a footnote': 'trong cước chú',
+  'Read': 'Đọc', 'Running': 'Đang hoạt động', 'Operational': 'Hoạt động', 'Version': 'Phiên bản', 'in the main text': 'trong thân bài', 'in a footnote': 'trong cước chú',
   'in quoted scripture': 'trong đoạn Kinh Thánh được trích', 'in a heading': 'trong tiêu đề mục', 'in the bibliography / index': 'trong thư mục / chỉ mục',
   'Where the passage sits in the book': 'Vị trí của đoạn này trong sách',
   '{n} books in the library': '{n} sách trong thư viện', 'Ask Biblica AI': 'Hỏi Biblica AI',

@@ -66,9 +66,10 @@ document.addEventListener('click', e => { if (closest(e, '#side-theme') && windo
 document.addEventListener('biblica-theme', drawThemeButton);
 
 export function drawStatus(s) {
-  // owner, 2026-12-07: "Running" and the release on screen (v0.1.24), not "Ready"
+  // owner, 2026-12-07: "Status: Operational" and "Version: v0.1.25" (the release, never a git
+  // hash); the book count lives in Library sources
   const v = String(s.app_version || ''), ver = /^\d/.test(v) ? 'v' + v : v;
-  $('#side-status').innerHTML = `<span class="dot ${s.models_ready ? 'ok' : 'wait'}"></span>${s.models_ready ? tr('Running') : tr('Loading models…')}${ver ? ` <span class="tab" title="${tr('App version')}">${esc(ver)}</span>` : ''}<br>${tr('{n} books', { n: s.books })}${s.signed_in ? ` · <a href="/logout">${tr('Sign out')}</a>` : ''}`;
+  $('#side-status').innerHTML = `<span class="dot ${s.models_ready ? 'ok' : 'wait'}"></span>${tr('Status')}: ${s.models_ready ? tr('Operational') : tr('Loading models…')}${ver ? `<br>${tr('Version')}: <span class="tab">${esc(ver)}</span>` : ''}${s.signed_in ? `<br><a href="/logout">${tr('Sign out')}</a>` : ''}`;
 }
 const UPDATE_BUSY = ['checking', 'downloading', 'testing', 'waiting_chat', 'applying'];
 /** P8.5e: a banner while the updater works, and for an hour after it applied or rolled back. */
