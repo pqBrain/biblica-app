@@ -49,6 +49,7 @@ export const VI = {
   'last seen {d}': 'tin cuối {d}', 'no message in 12 h': 'không có tin trong 12 giờ', 'runner: current {b}, {n} in queue': 'bộ điều phối: lô hiện tại {b}, {n} lô trong hàng đợi',
   'step {s}': 'bước {s}', '{a} of {b} pages': '{a} / {b} trang', '{d} ago': '{d} trước', '{n} failed': '{n} lỗi', '{n} pages waiting': '{n} trang đang chờ',
   '{n} pages/h': '{n} trang/giờ', '{n} pending': '{n} đang chờ',
+  'Admin': 'Quản trị',
   // sidebar and shared
   'Main': 'Điều hướng chính', 'Search': 'Tìm kiếm', 'Verse workspace': 'Không gian câu Kinh Thánh', 'Reader': 'Trình đọc',
   'Ask': 'Hỏi', 'Sections': 'Các mục', 'Menu': 'Trình đơn', 'Settings': 'Cài đặt', 'Language': 'Ngôn ngữ', 'Light': 'Sáng', 'Dark': 'Tối', 'Device': 'Theo thiết bị', 'Theme: {now} (click for {next})': 'Giao diện: {now} (bấm để chọn {next})', 'Connecting…': 'Đang kết nối…', 'Ready': 'Sẵn sàng',

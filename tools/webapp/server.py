@@ -86,6 +86,12 @@ API (all GET, JSON unless noted)
     GET  /api/update                    the updater's status.json (P8.5e) with the versions
     POST /api/report                    an error report (JSON) appended to
                                         feedback/user-reports.jsonl (feature 12)
+    GET  /api/me                        {email, role, beta, enforce, local} (P8.16, access.py): the
+                                        role is "admin" with the switch off (today's open site)
+Roles (P8.16, decision 0113): web.json `access.enforce` (off by default). On, every request needs the
+Cloudflare Access JWT (or comes from this computer) and a reader gets 403 on /api/sources,
+/api/pipeline, /api/settings, /api/update, POST /api/settings[/test], /api/update/check,
+/api/_reload and everything under /admin and /api/admin (access.ADMIN_GET, ADMIN_POST).
 """
 from __future__ import annotations
 
@@ -128,6 +134,7 @@ import pipeline_feed as PIPE  # noqa: E402  (P4.40 live OCR pipeline status)
 import pdf_source as PS  # noqa: E402
 import chat as CHAT  # noqa: E402  (P8.3d Ask chatbot: chat.py)
 import admin as ADMIN  # noqa: E402  (P8.3l /admin: providers, keys, logs, history)
+import access as ACCESS  # noqa: E402  (P8.16 roles: Cloudflare Access JWT, admin / reader; off by default)
 import applog  # noqa: E402  (P8.3l structured logs)
 
 STATIC = HERE / "static"
@@ -1668,6 +1675,15 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                 self.send_header("Strict-Transport-Security", "max-age=31536000")
             self.end_headers()
 
+        def remote_blocked(self, path: str) -> bool:
+            """Settings and the reload stay on the computer that runs Biblica (decision 0051);
+            with the roles on (P8.16) a verified admin may use Settings through the tunnel."""
+            if not (self.public and path in LOCAL_ONLY_PATHS):
+                return False
+            p = getattr(self, "principal", None)
+            return not (ACCESS.settings().enforce and p is not None and p.role == "admin"
+                        and ACCESS.admin_may_use_remotely(path))
+
         def do_HEAD(self):
             self.do_GET()
 
@@ -1675,12 +1691,14 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
             u = urlparse(self.path)
             if not self.gate():
                 return
+            if not ACCESS.enforce(self, "POST", u.path, self.refuse):    # P8.16: roles (switch off: always on)
+                return
             if u.path == "/login":
                 if self.public and not require_key:
                     self.drain()
                     return self.redirect("/")
                 return self.login()
-            if u.path in LOCAL_ONLY_PATHS and self.public:
+            if self.remote_blocked(u.path):
                 return self.refuse(403, {"error": "available only on the computer that runs Biblica"})
             # cross-site request guard: a page elsewhere can send a "simple" POST to localhost;
             # JSON content type forces a CORS preflight (never answered) and Origin must be us
@@ -1754,6 +1772,8 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
             # Host check: a page on another site cannot reach this server by DNS rebinding
             if not self.gate():
                 return
+            if not ACCESS.enforce(self, "GET", u.path, self.jsend):      # P8.16: roles (switch off: always on)
+                return
             if u.path in ("/login", "/logout") and self.public and not require_key:
                 return self.redirect("/")             # old bookmarks (decision 0051: no key)
             if u.path == "/login":
@@ -1765,12 +1785,16 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                 if not ok:
                     return self.jsend(401, {"error": "token required (BIBLICA_WEB_TOKEN)"})
                 return CHAT.handle_get(self, u.path, qs) or self.jsend(405, {"error": "use POST"})
+            if u.path == "/api/me":             # P8.16: who am I (works with the roles off too)
+                if not ok:
+                    return self.jsend(401, {"error": "token required (BIBLICA_WEB_TOKEN)"})
+                return self.jsend(200, ACCESS.me(self))
             if ADMIN.owns(u.path):              # P8.3l /admin: Access JWT or local, else 403
                 return ADMIN.handle_get(self, u.path, qs, CHAT.SERVICE)
             if u.path in routes or u.path in ("/api/page.png", "/api/pdf"):
                 if not ok:
                     return self.jsend(401, {"error": "token required (BIBLICA_WEB_TOKEN)"})
-                if u.path in LOCAL_ONLY_PATHS and self.public:
+                if self.remote_blocked(u.path):
                     return self.jsend(403, {"error": "available only on the computer that runs Biblica"})
                 try:
                     if u.path == "/api/page.png":

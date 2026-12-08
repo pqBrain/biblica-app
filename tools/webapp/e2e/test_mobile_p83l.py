@@ -113,7 +113,7 @@ def test_phone_feedback_and_opt_out(pw, p83l_browsers, server, dev):
         ctx.close()
 
 
-TABS = ["ai", "usage", "logs", "hist"]
+TABS = ["sources", "pipeline", "settings", "ai", "logs", "users"]      # P8.16
 
 
 @pytest.mark.parametrize("dev", PHONES + ["iphone-15-land"])

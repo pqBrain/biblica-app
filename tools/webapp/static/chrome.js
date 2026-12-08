@@ -5,10 +5,10 @@ import { $, $$, closest, esc } from './dom.js';
 import { UILANG, setLang, tr } from './i18n.js';
 import { sideToggleLabel } from './layout.js';
 import { route } from './router.js';
-import { STATE, saveScroll } from './state.js';
+import { ME, STATE, beta, saveScroll } from './state.js';
 import { WS, wsTabs } from './workspace.js';
 
-import { setHTML } from './html.js';
+import { appendHTML, setHTML } from './html.js';
 export const NAV = { search: 'Library', verse: 'Verse', settings: 'Settings' };
 /** the pages' names on a narrow phone (below 420 px) */
 export const NAV_SHORT = { search: 'Library', verse: 'Verse' };
@@ -24,6 +24,7 @@ export function applyChrome() {
   $$('[data-uilang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.uilang === UILANG)));
   const g = $('.side-lang'); if (g) g.setAttribute('aria-label', tr('Language'));
   const f = $('#rp-float'); if (f) f.textContent = tr('Ask Biblica AI');
+  const na = $('#nav-admin .nl'); if (na) na.textContent = tr('Admin');
   const sr = $('#side-report .nl'); if (sr) sr.textContent = tr('Report an error on this page');
   const mo = $('#side-more'); if (mo) { mo.title = tr('Menu'); mo.setAttribute('aria-label', tr('Menu')); }
   const sb = $('nav.side'); if (sb) sb.setAttribute('aria-label', tr('Main'));
@@ -37,7 +38,7 @@ export function setUiLang(l) {
   if (l !== 'vi' && l !== 'en') return;
   setLang(l);
   applyChrome();
-  if (STATE.status) drawStatus(STATE.status); else $('#side-status').textContent = tr('Connecting…');
+  if (STATE.status) { drawStatus(STATE.status); drawRoles(); } else $('#side-status').textContent = tr('Connecting…');
   // P8.3k: the Search workspace is drawn once and only redrawn for a new search or book, so it
   // is rebuilt here: the results come from the tab cache (scroll kept), the book reopens at the
   // page on screen (&at=); the pane on screen (phone tabs) and an unsent query are kept.
@@ -94,15 +95,36 @@ export function drawUpdateBanner(s) {
     ? `<span class="spinner"></span>${tr('Updating Biblica ({what} {v})…', { what: tr(u.channel === 'data' ? 'data' : 'app'), v: esc(u.target || '') })}`
     : `${esc(last.message_vi || '')} <a href="#/settings">${tr('Details')}</a>`);
 }
+/** P8.16: who am I. A server without /api/me, or the switch off, leaves today's menu as it is. */
+export async function loadMe() {
+  try { Object.assign(ME, await api('/api/me')); } catch { /* an older server: the open site */ }
+}
+/** P8.16: with the roles on, Library sources and Settings live in /admin, and only an administrator
+    sees the way there; the beta feature `whoami` shows the signed-in email in the status. */
+export function drawRoles() {
+  if (!ME.enforce) return;
+  document.querySelectorAll('[data-nav="sources"], [data-nav="settings"]').forEach(a => { /** @type {HTMLElement} */ (a).hidden = true; });
+  const pan = $('#side-pan');
+  if (ME.role === 'admin' && pan && !$('#nav-admin')) {
+    appendHTML(pan, `<a href="/admin" id="nav-admin"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5l6 2.3v4.4c0 4-2.6 6.6-6 8.3-3.4-1.7-6-4.3-6-8.3V4.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="nl">${esc(tr('Admin'))}</span></a>`);
+    const a = $('#nav-admin'); if (a) pan.insertBefore(a, pan.firstChild);
+  }
+  if (beta('whoami') && ME.email) {
+    const st = $('#side-status');
+    if (st && !$('#whoami')) appendHTML(st, `<div id="whoami" class="small mute">${esc(ME.email)} · ${esc(ME.role)}</div>`);
+  }
+}
 export async function loadStatus() {
   try {
     const s = await api('/api/status'); STATE.status = s;
+    await loadMe();
     drawStatus(s);
     drawUpdateBanner(s);
     const u = /** @type {any} */ (s.update);
     if (s.models_ready && u && UPDATE_BUSY.includes(u.state)) setTimeout(loadStatus, 5000);
     // P8.3c: through the tunnel the Settings page (the OneDrive link) stays on the owner's Mac
     const st = $('[data-nav="settings"]'); if (st) st.hidden = !!s.public;
+    drawRoles();                                                // P8.16: after the line above (it also sets `hidden`)
     if (!s.models_ready) setTimeout(loadStatus, 3000);
     return s;
   } catch (e) {

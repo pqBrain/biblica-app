@@ -1,7 +1,8 @@
 """The admin pages of the web app (P8.3l, decision 0060): AI providers, keys, limits, usage,
 logs, chat history and feedback.
 
-Who may open them (defence in depth; Cloudflare Access is the first gate, docs/admin-access.vi.md):
+Who may open them (defence in depth; Cloudflare Access is the first gate, docs/admin-access.vi.md;
+with the switch `access.enforce` on, access.py decides: the role admin):
 - a request through the tunnel needs a valid Cloudflare Access JWT (header
   Cf-Access-Jwt-Assertion): RS256 signature checked against the team's keys
   (https://<team>.cloudflareaccess.com/cdn-cgi/access/certs, cached), `aud` contains the
@@ -23,6 +24,10 @@ Team, AUD and emails live in the local admin.json (next to web.json), never in t
     GET  /api/admin/history             ?q=&rating=up|down|any&days=&offset=
     GET  /api/admin/conversation        ?id=
     GET  /api/admin/export              ?all=1: JSONL of the conversations (with feedback)
+    GET  /api/admin/users               P8.16: the users (admin.json + users.json) and the change history
+    POST /api/admin/users               {action: add|role|remove, email, role}
+    GET  /api/admin/logs?kind=access    P8.16: the access log (email, method, path, time)
+With web.json `access.enforce` on (P8.16, access.py) the gate above is the role: only an admin.
 """
 from __future__ import annotations
 
@@ -257,15 +262,13 @@ class Jwks:
 JWKS = Jwks()
 
 
-def verify_jwt(token: str, access: dict, jwks: Jwks | None = None, now: float | None = None) -> tuple[str | None, str]:
-    """(email, "") when the token is valid for this application, else (None, reason)."""
+def verify_token(token: str, team: str, aud: str, jwks: Jwks | None = None,
+                 now: float | None = None) -> tuple[dict | None, str]:
+    """(claims, "") when the token is a valid Access JWT of this team and application (RS256
+    signature against the team's keys, `aud`, `exp`, `nbf` within 30 s of clock skew, `iss`),
+    else (None, reason). Who the email is, and what it may do, is the caller's business."""
     jwks = jwks or JWKS
-    team = str(access.get("team") or "").strip()
-    aud = str(access.get("aud") or "").strip()
-    emails = {str(x).strip().lower() for x in access.get("emails") or [] if str(x).strip()}
-    if not (team and aud and emails):
-        return None, "access not configured"
-    if not re.fullmatch(r"[a-z0-9-]{1,63}", team):
+    if not re.fullmatch(r"[a-z0-9-]{1,63}", team or ""):
         return None, "bad team name"
     parts = (token or "").split(".")
     if len(parts) != 3:
@@ -276,7 +279,7 @@ def verify_jwt(token: str, access: dict, jwks: Jwks | None = None, now: float | 
         sig = b64url(parts[2])
     except (ValueError, TypeError):
         return None, "bad JWT encoding"
-    if head.get("alg") != "RS256" or not isinstance(claims, dict):
+    if not isinstance(head, dict) or head.get("alg") != "RS256" or not isinstance(claims, dict):
         return None, "bad algorithm"
     key = jwks.get(team, str(head.get("kid") or ""))
     if not key or key.get("kty") != "RSA":
@@ -301,6 +304,20 @@ def verify_jwt(token: str, access: dict, jwks: Jwks | None = None, now: float | 
         return None, "bad times"
     if claims.get("iss") != f"https://{team}.cloudflareaccess.com":
         return None, "wrong issuer"
+    return claims, ""
+
+
+def verify_jwt(token: str, access: dict, jwks: Jwks | None = None, now: float | None = None) -> tuple[str | None, str]:
+    """(email, "") when the token is valid for this application and the email is in the
+    admin list of admin.json, else (None, reason)."""
+    team = str(access.get("team") or "").strip()
+    aud = str(access.get("aud") or "").strip()
+    emails = {str(x).strip().lower() for x in access.get("emails") or [] if str(x).strip()}
+    if not (team and aud and emails):
+        return None, "access not configured"
+    claims, why = verify_token(token, team, aud, jwks, now)
+    if claims is None:
+        return None, why
     email = str(claims.get("email") or "").strip().lower()
     if email not in emails:
         return None, "email not allowed"
@@ -308,7 +325,13 @@ def verify_jwt(token: str, access: dict, jwks: Jwks | None = None, now: float | 
 
 
 def who(h) -> tuple[str | None, str]:
-    """('local' | email, '') when this request may see the admin pages, else (None, reason)."""
+    """('local' | email, '') when this request may see the admin pages, else (None, reason).
+    Switch off (the default): a local request, or a valid Access JWT whose email is in the
+    admin list of admin.json. Switch on (web.json access.enforce, P8.16): the role decides."""
+    import access
+    if access.settings().enforce:
+        p = access.principal(h)
+        return (p.email or "local", "") if p.role == "admin" else (None, p.reason or "not an admin")
     if not getattr(h, "public", True) and h.client_address[0] in ("127.0.0.1", "::1") \
             and not h.headers.get("CF-Connecting-IP"):
         return "local", ""
@@ -415,7 +438,7 @@ def _deny(h, why: str) -> None:
 
 def page(h) -> None:
     html = (STATIC / "admin.html").read_text(encoding="utf-8")
-    v = str(int(max((STATIC / f).stat().st_mtime for f in ("admin.js", "admin.css", "admin.html"))))
+    v = str(int(max(f.stat().st_mtime for f in STATIC.rglob("*") if f.suffix in (".js", ".css", ".html"))))
     body = html.replace("{{V}}", v).encode()
     h.send_response(200)
     for k, val in (("Content-Type", "text/html; charset=utf-8"), ("Cache-Control", "no-store"),
@@ -467,6 +490,9 @@ def handle_get(h, path: str, qs: dict, chat_service) -> bool:
     hist = chat_service.history if chat_service else None
     if path == "/api/admin/state":
         h.jsend(200, {**state(chat_service), "user": user})
+    elif path == "/api/admin/users":
+        import access
+        h.jsend(200, {**access.users_state(), "me": user})
     elif path == "/api/admin/usage":
         h.jsend(200, usage(_int(qs, "days", 30, 1, 90)))
     elif path == "/api/admin/logs":
@@ -520,6 +546,9 @@ def handle_post(h, path: str, body, chat_service) -> bool:
             applog.event("admin", action="config", user=user,
                          fields=sorted(k for k in body if k != "key"))
             h.jsend(200, state(chat_service))
+        elif path == "/api/admin/users":              # P8.16: add, change or remove a user
+            import access
+            h.jsend(200, {**access.users_apply(user, body), "me": user})
         elif path == "/api/admin/key":
             name = str(body.get("provider") or "")
             keystore.set(name, str(body.get("key") or "").strip())

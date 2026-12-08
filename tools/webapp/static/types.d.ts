@@ -13,6 +13,15 @@ export interface Status {
   [k: string]: unknown;
 }
 
+/** GET /api/me (P8.16) */
+export interface Me {
+  email: string | null;
+  role: 'admin' | 'reader';
+  beta: string[];
+  enforce: boolean;
+  local: boolean;
+}
+
 /** a search hit (GET /api/search, word study passages) */
 export interface Hit {
   chunk_id?: number;

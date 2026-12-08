@@ -13,6 +13,16 @@ import { $ } from './dom.js';
  */
 export const STATE = { status: null, search: null, lastSearchHash: '#/search' };
 
+/**
+ * Who is asking (GET /api/me, P8.16). With the roles switch off (`enforce` false: today's open
+ * site) everybody is `admin` and nothing is hidden; on, a reader does not see the admin entries.
+ * `beta` lists the features only administrators see (web.json `beta`).
+ * @type {import('./types').Me}
+ */
+export const ME = { email: null, role: 'admin', beta: [], enforce: false, local: false };
+/** is this beta feature on for me? @param {string} name */
+export const beta = name => ME.beta.includes(name);
+
 /** sessionStorage as JSON (this tab); never throws */
 export const SS = {
   /** @param {string} k @returns {any} */

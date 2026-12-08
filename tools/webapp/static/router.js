@@ -7,7 +7,7 @@ import { DOCK, MQ, applyLayout, bump, saveUi } from './layout.js';
 import { Pipeline } from './pipeline.js';
 import { Settings } from './settings.js';
 import { Sources } from './sources.js';
-import { SCROLL, SS, STATE, saveScroll, setLast } from './state.js';
+import { ME, SCROLL, SS, STATE, saveScroll, setLast } from './state.js';
 import { Workspace, leaveWorkspace } from './workspace.js';
 
 export function route() {
@@ -15,6 +15,11 @@ export function route() {
   const [path, qs] = h.slice(1).split('?');
   const params = Object.fromEntries(new URLSearchParams(qs || ''));
   const name = (path.replace(/^\//, '') || 'search');
+  // P8.16: with the roles on, Library sources, the pipeline and Settings are tabs of /admin; a reader goes to Library
+  if (ME.enforce && ['settings', 'sources', 'pipeline'].includes(name)) {
+    if (ME.role === 'admin') location.replace('/admin#/' + name + (qs ? '?' + qs : '')); else location.replace('#/search');
+    return;
+  }
   const ws = !['settings', 'sources', 'pipeline'].includes(name);   // search, read, ask, verse (P8.3s) and unknown routes
   // the pages (Verse, Settings); the three panes' switches are set by applyLayout
   // P8.3s: two pages in the top bar, Library (search, read, ask) and Verse workspace

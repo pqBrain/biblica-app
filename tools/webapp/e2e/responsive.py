@@ -32,7 +32,7 @@ from __future__ import annotations
 TAP = 40
 # boxes meant to scroll sideways: the page toolbar, the Bible text table, the compare columns,
 # the zoomed page strip, the search examples, code blocks and form fields
-SIDE_SCROLL = ".rbar2, .bt, .cmp, .strip, .rd-text, .examples, pre, code, input, select, textarea"
+SIDE_SCROLL = ".rbar2, .bt, .cmp, .strip, .rd-text, .examples, .pl-tw, pre, code, input, select, textarea"
 MIN_TEXT = 14
 
 # name: Playwright descriptor, browser, safe-area insets (top, right, bottom, left) in CSS px

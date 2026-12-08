@@ -2,6 +2,7 @@
 
     <logs>/chat-YYYY-MM-DD.jsonl     one line per chat turn (chat.py)
     <logs>/events-YYYY-MM-DD.jsonl   server errors, admin actions, updater events (event())
+    <logs>/access-YYYY-MM-DD.jsonl   who asked for what (email, method, path; access.py, P8.16)
 
 <logs> is BIBLICA_LOG_DIR, else BIBLICA_DATA/logs (the Windows PC), else build/chat (this Mac).
 A turn line: t, conv, turn, provider, model, s (latency), ttft_s, tools [{name, ms, error}],
@@ -25,7 +26,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RETAIN_DAYS = int(os.environ.get("BIBLICA_LOG_DAYS", "90"))
-KINDS = ("chat", "events")
+KINDS = ("chat", "events", "access")
+RETAIN_BY_KIND = {"access": 30}              # P8.16: the access log (email, path, time) is kept a month
+MAX_BYTES = {"access": 3_000_000}            # ... and one day's file stops growing at 3 MB
 KEY_RX = re.compile(r"sk-[A-Za-z0-9_\-]{8,}|AIza[0-9A-Za-z_\-]{20,}")
 _lock = threading.Lock()
 _pruned: dict[str, str] = {}
@@ -82,7 +85,7 @@ def prune(kind: str) -> None:
     if _pruned.get(kind) == today:
         return
     _pruned[kind] = today
-    cut = date.today() - timedelta(days=RETAIN_DAYS)
+    cut = date.today() - timedelta(days=RETAIN_BY_KIND.get(kind, RETAIN_DAYS))
     for p in log_dir().glob(f"{kind}-*.jsonl"):
         try:
             if date.fromisoformat(p.stem[len(kind) + 1:]) < cut:
@@ -96,6 +99,9 @@ def write(kind: str, rec: dict) -> None:
     rec.setdefault("t", datetime.now().astimezone().isoformat(timespec="seconds"))
     try:
         p = path(kind)
+        cap = MAX_BYTES.get(kind)
+        if cap and p.exists() and p.stat().st_size >= cap:
+            return
         with _lock, p.open("a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         prune(kind)

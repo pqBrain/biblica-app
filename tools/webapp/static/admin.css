@@ -64,7 +64,7 @@ a { color: var(--acc) } code { font-size: 14px; overflow-wrap: anywhere; word-br
   .bar { max-width: 100% }
 }
 @media (pointer: coarse) {
-  .btn, .btn.sm, .tabs button { min-height: 40px; height: auto; min-width: 40px }
+  .btn, .btn.sm, .tabs button, .subtabs button { min-height: 40px; height: auto; min-width: 40px }
   input, select, textarea { font-size: 16px; min-height: 40px }
   select { -webkit-appearance: none; appearance: none; height: 40px; padding: 0 32px 0 10px;
     background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%235F6877' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 10px center }
@@ -85,3 +85,18 @@ a { color: var(--acc) } code { font-size: 14px; overflow-wrap: anywhere; word-br
   table.cards td.num { text-align: left }
   td.barcell { width: 100% }
   .top { gap: 4px 8px } .top > .grow { display: none } .tabs button { padding: 4px 8px } .top #lang { margin-left: auto } }
+
+/* P8.16: the tabs of the main app (Library sources, Pipeline, Settings) are mounted in #view; app.css is loaded first */
+#toast:not(.on) { display: none }
+body::before { display: none }          /* touch.css paints the safe area itself: .top already keeps clear of it */
+.top h1 a.brand-link { color: inherit; text-decoration: none }
+main.spa { max-width: 1280px; padding: 16px; flex: none }
+main.spa .page-h { margin-top: 0 }
+.subtabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px }
+.subtabs button { border: 1px solid var(--line); background: var(--panel); padding: 5px 12px; border-radius: 999px; font: inherit; font-size: 14px; color: var(--ink2); cursor: pointer }
+.subtabs button[aria-selected="true"] { background: var(--acc-bg); color: var(--acc); border-color: var(--acc); font-weight: 600 }
+/* the views of the main app on a phone: the text and the tap targets of the admin audit (14 px, 40 px) */
+@media (max-width: 899px), (pointer: coarse) {
+  main.spa :is(th, td, td a, .pl-k, .pl-v, .pl-s, .pl-src, .pl-fresh, .src-crumbs span, .src-crumbs a, .src-f, .src-f .tab, .src-fn, .chip, .small, .mute, label, summary, li, dd, dt, .st-foot, .st-desc, p, a.pl-more) { font-size: 14px }
+  main.spa :is(a.src-f, a.pl-more, .src-crumbs a, td a) { display: inline-flex; align-items: center; min-height: 40px }
+}
