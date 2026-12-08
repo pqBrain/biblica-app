@@ -218,7 +218,12 @@ def test_every_view_loads_without_trusted_types_violations(pg):
     """Click through the main views; none logs a CSP or Trusted Types violation (a console error
     would also fail the test through the open_page fixture)."""
     page = pg.go()
-    for v in VIEWS:
+    import json
+    import urllib.request
+    with urllib.request.urlopen(pg.base + "/api/status", timeout=10) as r:
+        has_index = bool(json.load(r).get("index"))
+    # without a library (the public CI) a real search answers 400, a console error of its own
+    for v in [v for v in VIEWS if has_index or "?q=" not in v]:
         page.goto(pg.base + "/" + v)
         page.wait_for_selector("#side-status .dot", state="attached")
         page.wait_for_timeout(400)
