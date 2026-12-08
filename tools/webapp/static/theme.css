@@ -43,3 +43,5 @@
   .side-theme, .shell.side-mini .side-theme { flex: 0 0 auto; order: 1; margin: 0 6px 0 0; padding: 0 8px }
   .side-theme .nl { display: none }
 }
+:root[data-theme="dark"] .pl-st-err { background: #3A1C18 }
+:root[data-theme="dark"] .pl-src.late { border-color: #7A5A22 }

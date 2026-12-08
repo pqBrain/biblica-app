@@ -710,3 +710,22 @@ def test_data_release_name(monkeypatch, tmp_path):
     os.utime(idx, None)
     os.utime(work / "publish-2026.12.07.10.json", (2, 2))
     assert W.data_release("index-20261207T103541Z-708567") is None
+
+def test_pipeline_route(fakes, monkeypatch):
+    """P4.40: /api/pipeline proxies the progress feed (upstream faked) and never shows the topic."""
+    topic = "biblica-test-0123abcd"
+    monkeypatch.setenv("BIBLICA_PIPELINE_TOPIC", topic)
+    W.PIPE.reset()
+    msg = json.dumps({"v": 1, "event": "beat", "worker": "kaggle", "batch": "b003", "pages_done": 5, "at": 100})
+    monkeypatch.setattr(W.PIPE, "fetch", lambda t: json.dumps({"event": "message", "time": 100, "topic": t, "message": msg}).encode())
+    srv, base = serve(W.App(preload=False))
+    try:
+        code, hdr, body = get(base + "/api/pipeline")
+        assert code == 200 and body["ok"] and body["events"][0]["pages_done"] == 5
+        assert topic not in json.dumps(body) and hdr.get("Cache-Control") == "no-store"
+        monkeypatch.delenv("BIBLICA_PIPELINE_TOPIC")
+        monkeypatch.setattr(W.PIPE, "REL", Path("no-such-dir") / "pipeline_feed.json")
+        assert get(base + "/api/pipeline")[2]["reason"] == "no feed"
+    finally:
+        srv.shutdown()
+        W.PIPE.reset()

@@ -5,6 +5,7 @@
 import { api } from './api.js';
 import { esc, view } from './dom.js';
 import { tr } from './i18n.js';
+import { mountSummary } from './pipeline.js';
 import { STATE } from './state.js';
 
 export const STATUSES = ['done', 'in_progress', 'skipped', 'triage', 'candidate', 'not_started'];
@@ -42,7 +43,7 @@ export async function Sources(params = {}) {
   view.innerHTML = `<div class="card empty"><span class="spinner"></span>${tr('Loading…')}</div>`;
   let d;
   try { d = await api('/api/sources', { path, status }); } catch (e) { view.innerHTML = `<div class="card empty err">${esc(e.message)}</div>`; return; }
-  if (!d.available) { view.innerHTML = `<h1 class="page-h">${tr('Library sources')}</h1><div class="card empty">${tr('This data release has no library map yet.')}</div>`; return; }
+  if (!d.available) { view.innerHTML = `<h1 class="page-h">${tr('Library sources')}</h1><div id="pl-sum" class="pl-sum-w"></div><div class="card empty">${tr('This data release has no library map yet.')}</div>`; mountSummary(/** @type {HTMLElement} */ (view.querySelector('#pl-sum'))); return; }
   const parts = path ? path.split('/') : [];
   const crumbs = d.crumbs.map((c, i) => i === d.crumbs.length - 1 ? `<span>${esc(c)}</span>`
     : `<a href="${esc(href(parts.slice(0, i).join('/'), status))}">${esc(c)}</a>`).join(' <span class="mute">/</span> ');
@@ -59,6 +60,7 @@ export async function Sources(params = {}) {
   view.innerHTML = `
   <h1 class="page-h">${tr('Library sources')}</h1>
   <p class="mute small">${STATE.status && STATE.status.books ? `<b>${tr('{n} books in the library', { n: STATE.status.books })}</b> · ` : ''}${tr('The OneDrive library, surveyed {d} without downloading anything. Status: whether each file is in Biblica yet.', { d: esc(d.survey_date || '') })}</p>
+  <div id="pl-sum" class="pl-sum-w"></div>
   <section class="card src">
     <div class="src-crumbs">${crumbs}</div>
     <div class="src-head"><b>${size(n.size)}</b> · ${tr('{n} files', { n: n.count })} · ${tr('{n} folders', { n: n.dirs })}</div>
@@ -71,4 +73,5 @@ export async function Sources(params = {}) {
     ${!dirs && !files ? `<div class="empty mute">${tr('Nothing here with this status.')}</div>` : ''}
     ${d.files_truncated ? `<div class="small mute">${tr('Showing {a} of {b} files.', { a: d.files.length, b: d.files_total })}</div>` : ''}
   </section>`;
+  mountSummary(/** @type {HTMLElement} */ (view.querySelector('#pl-sum')));   // P4.40 live pipeline status, drawn when it arrives
 }
