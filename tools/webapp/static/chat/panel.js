@@ -15,6 +15,7 @@ import { isAskFull, toggleChat } from '../layout.js';
 import { STATE } from '../state.js';
 import { BiblicaApp } from '../workspace.js';
 
+import { appendHTML, setHTML } from '../html.js';
 export const full = () => isAskFull();
 
 /* the model sometimes gives neighbouring printed pages one pdf page (the search chunk's first
@@ -38,7 +39,7 @@ export function mountDock() {
   const old = document.getElementById('chat-root');
   const draft = old ? $('#chat-input').value : '';
   if (old) old.remove();
-  dock.insertAdjacentHTML('beforeend', `<div id="chat-root" class="chat-dock">
+  appendHTML(dock, `<div id="chat-root" class="chat-dock">
     <section class="chat-main">
       <header class="chat-head">
         <h2>${esc(t('title'))}</h2>
@@ -176,12 +177,12 @@ export function renderList() {
   const hb = $('#chat-hist'); if (hb) { hb.setAttribute('aria-pressed', String(S.hist)); hb.classList.toggle('on', S.hist); }
   if (S.hist) { renderHistory(list); return; }
   if (!S.messages.length) {
-    list.innerHTML = helloHtml();
+    setHTML(list, helloHtml());
     return;
   }
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
   const top = list.scrollTop;
-  list.innerHTML = S.messages.map(msgHtml).join('');
+  setHTML(list, S.messages.map(msgHtml).join(''));
   // P8.9: once an answer is writing, the reader reads it from its top: the list stays put
   const reading = S.messages.some(m => m.live && m.text);
   if (reading) list.scrollTop = top;
@@ -206,12 +207,12 @@ function histRows() {
   return `<ul class="hist-list">${items.map(c => `<li class="hist-item${c.conv === S.conv ? ' cur' : ''}"><button type="button" class="hist-open" data-hopen="${esc(c.conv)}"><span class="hist-title">${esc(c.title || '…')}</span><span class="small mute">${esc(new Date(c.t).toLocaleString(document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' }))} · ${esc(t('histQs')(c.n))}</span></button><button type="button" class="ibtn" data-hdel="${esc(c.conv)}" title="${esc(t('histDel'))}" aria-label="${esc(t('histDel'))}">×</button></li>`).join('')}</ul>`;
 }
 function renderHistory(/** @type {HTMLElement} */ list) {
-  list.innerHTML = `<div class="hist"><div class="hist-head"><button type="button" class="btn sm" data-hback>${esc(t('histBack'))}</button><span class="small mute">${esc(t('histNote'))}</span></div>
+  setHTML(list, `<div class="hist"><div class="hist-head"><button type="button" class="btn sm" data-hback>${esc(t('histBack'))}</button><span class="small mute">${esc(t('histNote'))}</span></div>
     <input type="search" id="hist-q" class="hist-q" placeholder="${esc(t('histSearch'))}" aria-label="${esc(t('histSearch'))}" value="${esc(S.histQ)}">
-    <div id="hist-rows">${histRows()}</div></div>`;
+    <div id="hist-rows">${histRows()}</div></div>`);
   list.scrollTop = 0;
   const q = /** @type {HTMLInputElement} */ (document.getElementById('hist-q'));
-  q.oninput = () => { S.histQ = q.value; const r = document.getElementById('hist-rows'); if (r) r.innerHTML = histRows(); };
+  q.oninput = () => { S.histQ = q.value; const r = document.getElementById('hist-rows'); if (r) setHTML(r, histRows()); };
 }
 export const dirty = new Set();
 export let raf = 0;
@@ -227,7 +228,7 @@ export function renderMsg(m) {
       const i = S.messages.indexOf(x), el = $(`.msg.asst[data-i="${i}"]`, list);
       if (i < 0) continue;
       if (!el) { dirty.clear(); return renderList(); }
-      const tmp = document.createElement('div'); tmp.innerHTML = msgHtml(x, i);
+      const tmp = document.createElement('div'); setHTML(tmp, msgHtml(x, i));
       const nu = /** @type {HTMLElement} */ (tmp.firstElementChild);
       el.replaceWith(nu);
       // P8.9: the answer is read from the top: when its text starts, show its top once, then

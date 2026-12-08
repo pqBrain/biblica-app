@@ -8,6 +8,7 @@ import { $, esc } from './dom.js';
 import { tr } from './i18n.js';
 import { openHref } from './workspace.js';
 
+import { setHTML } from './html.js';
 const LIMIT = 8;
 const TXT = 'font-size:14px;overflow-wrap:anywhere';
 const LINK = 'display:block;padding:10px 0;font-size:14px;overflow-wrap:anywhere';
@@ -58,7 +59,7 @@ export async function loadCitations() {
   const book = box && box.dataset.book;
   if (!box || !book || box.dataset.done) return;
   box.dataset.done = '1';
-  box.innerHTML = `<div class="label">${tr('Citations')}</div><div class="mute" style="${TXT}"><span class="spinner"></span>${tr('Loading…')}</div>`;
+  setHTML(box, `<div class="label">${tr('Citations')}</div><div class="mute" style="${TXT}"><span class="spinner"></span>${tr('Loading…')}</div>`);
   /** @type {any} */ let by;
   /** @type {any} */ let out;
   try {
@@ -68,12 +69,12 @@ export async function loadCitations() {
     by = { error: String(/** @type {Error} */ (e).message || e) }; out = by;
   }
   if (!box.isConnected) return;                       // the reader moved on meanwhile
-  if (by.not_available) { box.innerHTML = `<p class="mute" style="${TXT}">${tr('Citation graph not available.')}</p>`; return; }
-  box.innerHTML = `<div class="label">${tr('Cited by')}${by.n_books ? ` <span class="mute">(${esc(by.n_books)} ${tr('books')})</span>` : ''}</div>
+  if (by.not_available) { setHTML(box, `<p class="mute" style="${TXT}">${tr('Citation graph not available.')}</p>`); return; }
+  setHTML(box, `<div class="label">${tr('Cited by')}${by.n_books ? ` <span class="mute">(${esc(by.n_books)} ${tr('books')})</span>` : ''}</div>
     ${by.error ? `<p class="mute" style="${TXT}">${esc(by.error)}</p>` : citedBy(by)}
     <div class="label" style="margin-top:14px">${tr('This book cites')}</div>
     ${out.error ? `<p class="mute" style="${TXT}">${esc(out.error)}</p>` : cites(out)}
-    <p class="mute" style="${TXT};margin:10px 0 0">${tr('Found by rules in footnotes and bibliographies; check the page.')}</p>`;
+    <p class="mute" style="${TXT};margin:10px 0 0">${tr('Found by rules in footnotes and bibliographies; check the page.')}</p>`);
   box.querySelectorAll('[data-more]').forEach(b => {
     /** @type {HTMLElement} */ (b).onclick = () => {
       b.previousElementSibling?.querySelectorAll('li[hidden]').forEach(li => li.removeAttribute('hidden'));

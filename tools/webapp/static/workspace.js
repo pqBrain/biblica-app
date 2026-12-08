@@ -16,6 +16,7 @@ import { SearchPane } from './search.js';
 import { LAST, SS, saveScroll, setLast } from './state.js';
 import { Verse } from './verse.js';
 
+import { readOuterHTML, replaceHTML, setHTML } from './html.js';
 export const SEARCH_KEYS = ['q', 'mode', 'where', 'gospel', 'lang', 'genre', 'author', 'xauthor', 'xbook', 'year_from', 'year_to', 'k', 'group', 'sort', 'lemma'];
 export const READ_KEYS = ['book', 'pdf', 'hl', 'line', 'printed', 'at', 'file'];
 /** P8.3s: the Verse workspace's own params (its left pane), beside the Reader's */
@@ -71,14 +72,14 @@ export function Workspace(p, name) {
   if (!$('#ws')) {
     if (READER.cleanup) { READER.cleanup(); READER.cleanup = null; }
     document.onkeydown = null;
-    view.innerHTML = `<div class="wsp" id="ws">
+    setHTML(view, `<div class="wsp" id="ws">
       <div class="ws-tabs" role="tablist" aria-label="${tr('Panes')}">
     <button type="button" role="tab" data-wtab="res">${tr('Results')}</button><button type="button" role="tab" data-wtab="book">${tr('Read')}</button><button type="button" role="tab" data-wtab="ask" class="ws-tab-ask">${tr('Biblica AI')}</button>
       </div>
       <section class="ws-res" id="ws-res" aria-label="${tr('Search')}"><div class="res-sc" id="res-sc"></div></section>
       <div class="gutter" id="res-gutter" role="separator" aria-orientation="vertical" aria-label="${tr('Drag to resize the results')}" title="${tr('Drag to resize (double-click: default width)')}"></div>
       <section class="ws-rd" id="rd" aria-label="${tr('Read')}"></section>
-    </div>`;
+    </div>`);
     WS.sKey = WS.rKey = null;
     $('.ws-tabs', $('#ws')).addEventListener('click', e => { const b = closest(e, '[data-wtab]'); if (b) tabbarGo(b.dataset.wtab || 'res'); });
     dragWidth($('#res-gutter'), 'resW', x => x - $('#ws-res').getBoundingClientRect().left, 260, 720);
@@ -123,7 +124,7 @@ export function wsTabs() {
 /** P8.3s: a pane's icon, the same everywhere: the top bar's switches hold them */
 function paneIcon(/** @type {string} */ t) {
   const el = $(`#panes [data-pane="${t === 'book' ? 'rd' : t === 'ask' ? 'chat' : 'res'}"] svg`);
-  return el ? el.outerHTML : '';
+  return el ? readOuterHTML(el) : '';
 }
 /* P8.3m, P8.3s: the phone tab bar picks the pane on screen, with the names and icons of the top
    bar's switches (Results / Book / Biblica AI); the last search URL, so Results and Book
@@ -139,7 +140,7 @@ export function markTabbar() {
     if (t === on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     const l = $('.tl', b); if (l) l.textContent = tr(L[t]);
     const ic = paneIcon(t), old = $('svg', b);
-    if (ic && old && old.outerHTML !== ic) old.outerHTML = ic;
+    if (ic && old && readOuterHTML(old) !== ic) replaceHTML(old, ic);
   });
   bar.setAttribute('aria-label', tr('Panes'));
   const m = $('#side-more'); if (m) { m.setAttribute('aria-label', tr('Menu')); m.title = tr('Menu'); }

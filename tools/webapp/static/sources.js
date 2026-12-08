@@ -8,6 +8,7 @@ import { tr } from './i18n.js';
 import { mountSummary } from './pipeline.js';
 import { STATE } from './state.js';
 
+import { setHTML } from './html.js';
 export const STATUSES = ['done', 'in_progress', 'skipped', 'triage', 'candidate', 'not_started'];
 /** @type {Record<string, string>} */
 const LABEL = { done: 'In the library', in_progress: 'In progress', skipped: 'Skipped (other copy)',
@@ -40,10 +41,10 @@ export function bar(st, total) {
 export async function Sources(params = {}) {
   const path = params.path || '';
   const status = params.status || '';
-  view.innerHTML = `<div class="card empty"><span class="spinner"></span>${tr('Loading…')}</div>`;
+  setHTML(view, `<div class="card empty"><span class="spinner"></span>${tr('Loading…')}</div>`);
   let d;
-  try { d = await api('/api/sources', { path, status }); } catch (e) { view.innerHTML = `<div class="card empty err">${esc(e.message)}</div>`; return; }
-  if (!d.available) { view.innerHTML = `<h1 class="page-h">${tr('Library sources')}</h1><div id="pl-sum" class="pl-sum-w"></div><div class="card empty">${tr('This data release has no library map yet.')}</div>`; mountSummary(/** @type {HTMLElement} */ (view.querySelector('#pl-sum'))); return; }
+  try { d = await api('/api/sources', { path, status }); } catch (e) { setHTML(view, `<div class="card empty err">${esc(e.message)}</div>`); return; }
+  if (!d.available) { setHTML(view, `<h1 class="page-h">${tr('Library sources')}</h1><div id="pl-sum" class="pl-sum-w"></div><div class="card empty">${tr('This data release has no library map yet.')}</div>`); mountSummary(/** @type {HTMLElement} */ (view.querySelector('#pl-sum'))); return; }
   const parts = path ? path.split('/') : [];
   const crumbs = d.crumbs.map((c, i) => i === d.crumbs.length - 1 ? `<span>${esc(c)}</span>`
     : `<a href="${esc(href(parts.slice(0, i).join('/'), status))}">${esc(c)}</a>`).join(' <span class="mute">/</span> ');
@@ -56,8 +57,8 @@ export async function Sources(params = {}) {
   const dirs = d.dirs.map(c => `<tr class="src-dir"><td><a href="${esc(href(parts.concat(c.name).join('/'), status))}">📁 ${esc(c.name)}</a></td>
     <td class="tab num">${size(c.size)}</td><td class="tab num">${c.count}</td><td class="src-barc">${bar(c.status, c.count)}</td></tr>`).join('');
   const files = d.files.map(f => `<tr class="src-file"><td><span class="src-fn">${esc(f.name)}</span>${f.cloud ? ` <span class="chip" title="${esc(tr('Not downloaded on the Mac (cloud only)'))}">☁</span>` : ''}</td>
-    <td class="tab num">${size(f.size)}</td><td class="tab num mute">${esc(f.mtime)}</td><td><span class="chip src-st sb-t-${f.status}">${esc(tr(LABEL[f.status] || f.status))}</span></td></tr>`).join('');
-  view.innerHTML = `
+    <td class="tab num">${size(f.size)}</td><td class="tab num mute">${esc(f.mtime)}</td><td><span class="chip src-st sb-t-${esc(f.status)}">${esc(tr(LABEL[f.status] || f.status))}</span></td></tr>`).join('');
+  setHTML(view, `
   <h1 class="page-h">${tr('Library sources')}</h1>
   <p class="mute small">${STATE.status && STATE.status.books ? `<b>${tr('{n} books in the library', { n: STATE.status.books })}</b> · ` : ''}${tr('The OneDrive library, surveyed {d} without downloading anything. Status: whether each file is in Biblica yet.', { d: esc(d.survey_date || '') })}</p>
   <div id="pl-sum" class="pl-sum-w"></div>
@@ -72,6 +73,6 @@ export async function Sources(params = {}) {
     </table>
     ${!dirs && !files ? `<div class="empty mute">${tr('Nothing here with this status.')}</div>` : ''}
     ${d.files_truncated ? `<div class="small mute">${tr('Showing {a} of {b} files.', { a: d.files.length, b: d.files_total })}</div>` : ''}
-  </section>`;
+  </section>`);
   mountSummary(/** @type {HTMLElement} */ (view.querySelector('#pl-sum')));   // P4.40 live pipeline status, drawn when it arrives
 }

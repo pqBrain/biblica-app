@@ -8,6 +8,7 @@ import { route } from './router.js';
 import { STATE, saveScroll } from './state.js';
 import { WS, wsTabs } from './workspace.js';
 
+import { setHTML } from './html.js';
 export const NAV = { search: 'Library', verse: 'Verse', settings: 'Settings' };
 /** the pages' names on a narrow phone (below 420 px) */
 export const NAV_SHORT = { search: 'Library', verse: 'Verse' };
@@ -57,7 +58,7 @@ export const THEME_NAME = { light: 'Light', dark: 'Dark', system: 'Device' };
 export function drawThemeButton() {
   const b = $('#side-theme'), th = window.BiblicaTheme; if (!b || !th) return;
   const p = th.get(), n = th.next();
-  $('svg', b).innerHTML = THEME_ICON[p];
+  setHTML($('svg', b), THEME_ICON[p]);
   $('.nl', b).textContent = tr(THEME_NAME[p]);
   const tip = tr('Theme: {now} (click for {next})', { now: tr(THEME_NAME[p]).toLowerCase(), next: tr(THEME_NAME[n]).toLowerCase() });
   b.title = tip; b.setAttribute('aria-label', tip);
@@ -73,9 +74,9 @@ export function drawStatus(s) {
   const dv = String(s.data_version || ''), stamp = /^index-(\d{4})(\d{2})(\d{2})T/.exec(dv);
   const data = s.data_release || (stamp ? `${stamp[1]}.${stamp[2]}.${stamp[3]}` : '');
   const rows = [[tr('Version'), ver], [tr('Data'), data]].filter(r => r[1]);
-  $('#side-status').innerHTML = `<div class="st-line"><span class="dot ${s.models_ready ? 'ok' : 'wait'}"></span>${s.models_ready ? tr('Operational') : tr('Loading models…')}</div>`
+  setHTML($('#side-status'), `<div class="st-line"><span class="dot ${s.models_ready ? 'ok' : 'wait'}"></span>${s.models_ready ? tr('Operational') : tr('Loading models…')}</div>`
     + (rows.length ? `<dl class="st-ver">${rows.map(([k, x]) => `<dt>${k}</dt><dd>${esc(x)}</dd>`).join('')}</dl>` : '')
-    + (s.signed_in ? `<a class="st-out" href="/logout">${tr('Sign out')}</a>` : '');
+    + (s.signed_in ? `<a class="st-out" href="/logout">${tr('Sign out')}</a>` : ''));
 }
 const UPDATE_BUSY = ['checking', 'downloading', 'testing', 'waiting_chat', 'applying'];
 /** P8.5e: a banner while the updater works, and for an hour after it applied or rolled back. */
@@ -89,9 +90,9 @@ export function drawUpdateBanner(s) {
   if (s.public || !u || !(busy || recent)) { if (el) el.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'update-banner'; el.setAttribute('role', 'status'); /** @type {HTMLElement} */ (document.getElementById('view')).before(el); }
   el.className = 'update-banner ' + (busy ? 'busy' : last.result === 'applied' ? 'ok' : 'warn');
-  el.innerHTML = busy
+  setHTML(el, busy
     ? `<span class="spinner"></span>${tr('Updating Biblica ({what} {v})…', { what: tr(u.channel === 'data' ? 'data' : 'app'), v: esc(u.target || '') })}`
-    : `${esc(last.message_vi || '')} <a href="#/settings">${tr('Details')}</a>`;
+    : `${esc(last.message_vi || '')} <a href="#/settings">${tr('Details')}</a>`);
 }
 export async function loadStatus() {
   try {
@@ -105,6 +106,6 @@ export async function loadStatus() {
     if (!s.models_ready) setTimeout(loadStatus, 3000);
     return s;
   } catch (e) {
-    $('#side-status').innerHTML = `<span class="dot"></span><span class="err">${esc(e.message)}</span>`;
+    setHTML($('#side-status'), `<span class="dot"></span><span class="err">${esc(e.message)}</span>`);
   }
 }

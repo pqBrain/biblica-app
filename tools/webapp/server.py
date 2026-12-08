@@ -1285,9 +1285,12 @@ LOGIN_WINDOW = 15 * 60              # seconds a failure counts
 LOCKOUT_FIRST = 60                  # first lockout, seconds; it doubles at each new lockout ...
 LOCKOUT_MAX = 60 * 60               # ... up to an hour (backoff), reset by a right key
 LOGIN_FAILS_ALL = 50                # all clients together in LOGIN_WINDOW (a spread-out guess)
+TT_POLICY = "biblica"          # the one Trusted Types policy: POLICY_NAME in static/html.js (a test keeps them equal)
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
        "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
-       "base-uri 'none'; form-action 'self'; object-src 'none'")
+       "base-uri 'none'; form-action 'self'; object-src 'none'; "
+       # P8.15: only static/html.js writes markup, through its one Trusted Types policy
+       f"require-trusted-types-for 'script'; trusted-types {TT_POLICY}")
 LOCAL_ONLY_PATHS = ("/api/settings", "/api/settings/test", "/api/_reload")   # the OneDrive link: this Mac only
 
 

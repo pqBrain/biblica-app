@@ -2,6 +2,7 @@
 import { t } from './strings.js';
 import { $$, esc, toast } from '../dom.js';
 
+import { readHTML, setHTML } from '../html.js';
 /* ---------- markdown (safe: everything is escaped first) ---------- */
 export const CITE = /\[((?:[^\[\]\n]|\[[^\[\]\n]{0,40}\]){1,200})\]\(biblica:([^\s@()"]+)@(line=)?(\d+)(?:\s+&quot;(.*?)&quot;)?\)/g;
 export function inline(s) {
@@ -81,10 +82,10 @@ export const plain = s => String(s || '').replace(/\[((?:[^\[\]\n]|\[[^\[\]\n]{0
    not as markdown; citation chips become plain text; the plain-text copy has no markdown marks */
 export async function copyAnswer(src) {
   const box = document.createElement('div');
-  box.innerHTML = md(splitUps(src).body);
+  setHTML(box, md(splitUps(src).body));
   $$('.cite-chip', box).forEach(c => c.replaceWith(document.createTextNode(c.textContent)));
   $$('[class]', box).forEach(e => e.removeAttribute('class'));
-  const html = box.innerHTML;
+  const html = readHTML(box);
   box.style.cssText = 'position:fixed;left:-9999px;top:0;white-space:normal';
   document.body.appendChild(box);
   const text = box.innerText.replace(/\n{3,}/g, '\n\n').trim();

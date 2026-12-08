@@ -7,13 +7,14 @@ import { mb } from './text.js';
 import { drawAi } from './settings_ai.js';
 import { LS_NOSAVE, S as CHAT, save } from './chat/store.js';
 
+import { setHTML } from './html.js';
 export async function Settings(params = {}) {
-  view.innerHTML = `<div class="card empty"><span class="spinner"></span>${tr('Loading settings…')}</div>`;
-  if (STATE.status && STATE.status.public) { view.innerHTML = `<h1 class="page-h">${tr('Settings')}</h1>${historyCard()}<div class="card empty">${tr('The other settings are available only on the Mac that runs Biblica.')}</div>`; wireHistory(); return; }
+  setHTML(view, `<div class="card empty"><span class="spinner"></span>${tr('Loading settings…')}</div>`);
+  if (STATE.status && STATE.status.public) { setHTML(view, `<h1 class="page-h">${tr('Settings')}</h1>${historyCard()}<div class="card empty">${tr('The other settings are available only on the Mac that runs Biblica.')}</div>`); wireHistory(); return; }
   let s;
-  try { s = await api('/api/settings'); } catch (e) { view.innerHTML = `<div class="card empty err">${esc(e.message)}</div>`; return; }
+  try { s = await api('/api/settings'); } catch (e) { setHTML(view, `<div class="card empty err">${esc(e.message)}</div>`); return; }
   const c = s.cache;
-  view.innerHTML = `
+  setHTML(view, `
   <h1 class="page-h">${tr('Settings')}</h1>
   <section class="card settings" id="st-ai"><h2>${tr('AI')}</h2><div class="small mute"><span class="spinner"></span>${tr('Loading…')}</div></section>
   <section class="card settings">
@@ -39,23 +40,23 @@ export async function Settings(params = {}) {
     <div class="row"><input type="number" id="st-cap" min="0.5" max="500" step="0.5" value="${(c.cap_bytes / 1e9).toFixed(1)}"><button class="btn" id="st-capsave">${tr('Save cap')}</button></div>
   </section>
   ${historyCard()}
-  <section class="card settings" id="st-update"><h2>${tr('Updates')}</h2><div class="small mute"><span class="spinner"></span>${tr('Loading…')}</div></section>`;
+  <section class="card settings" id="st-update"><h2>${tr('Updates')}</h2><div class="small mute"><span class="spinner"></span>${tr('Loading…')}</div></section>`);
   wireHistory();
   drawUpdates();
   drawAi(params.s === 'ai');                 // P8.3p: #/settings?s=ai opens on this section
   const out = $('#st-out');
-  const busy = (b, msg) => { for (const id of ['st-test', 'st-save']) $('#' + id).disabled = b; if (msg) out.innerHTML = msg; };
+  const busy = (b, msg) => { for (const id of ['st-test', 'st-save']) $('#' + id).disabled = b; if (msg) setHTML(out, msg); };
   $('#st-test').onclick = async () => {
     busy(true, '<div class="small"><span class="spinner"></span>' + tr('Opening the link and listing the folder…') + '</div>');
-    try { const j = await apiPost('/api/settings/test', { link: $('#st-link').value.trim() }); out.innerHTML = folderSummary(j); }
-    catch (e) { out.innerHTML = `<div class="err small">${esc(e.message)}</div>`; }
+    try { const j = await apiPost('/api/settings/test', { link: $('#st-link').value.trim() }); setHTML(out, folderSummary(j)); }
+    catch (e) { setHTML(out, `<div class="err small">${esc(e.message)}</div>`); }
     busy(false);
   };
   $('#st-save').onclick = async () => {
     const body = { mode: $('#st-mode').value }; const v = $('#st-link').value.trim(); if (v) body.link = v;
     busy(true);
     try { await apiPost('/api/settings', body); toast(tr('Settings saved')); Settings(); }
-    catch (e) { out.innerHTML = `<div class="err small">${esc(e.message)}</div>`; busy(false); }
+    catch (e) { setHTML(out, `<div class="err small">${esc(e.message)}</div>`); busy(false); }
   };
   $('#st-mode').onchange = () => $('#st-save').click();
   if ($('#st-clear')) $('#st-clear').onclick = async () => { await apiPost('/api/settings', { link: '' }); toast(tr('Link removed')); Settings(); };
@@ -95,16 +96,16 @@ export function folderSummary(f) {
 async function drawUpdates() {
   const box = $('#st-update'); if (!box) return;
   let u;
-  try { u = await api('/api/update'); } catch (e) { box.innerHTML = `<h2>${tr('Updates')}</h2><div class="err small">${esc(e.message)}</div>`; return; }
+  try { u = await api('/api/update'); } catch (e) { setHTML(box, `<h2>${tr('Updates')}</h2><div class="err small">${esc(e.message)}</div>`); return; }
   const up = u.updater || {};
   const none = !up.state || up.state === 'none';
   const hist = (up.history || []).slice(-5).reverse();
-  box.innerHTML = `<h2>${tr('Updates')}</h2>
+  setHTML(box, `<h2>${tr('Updates')}</h2>
     <dl class="meta-list"><dt>${tr('App version')}</dt><dd>${esc(u.app_version)}</dd><dt>${tr('Data version')}</dt><dd>${esc(u.data_version || '—')}</dd>
     <dt>${tr('Updater')}</dt><dd>${none ? tr('not installed on this machine') : esc(tr(up.state))}${up.last_check ? ` · ${tr('last check {t}', { t: esc(new Date(up.last_check).toLocaleString()) })}` : ''}</dd></dl>
     ${hist.length ? `<ul class="small update-hist">${hist.map(h => `<li class="${h.result === 'applied' ? 'ok' : h.result === 'error' || h.result === 'refused' || h.result === 'rolled_back' ? 'err' : ''}">${esc(new Date(h.at).toLocaleString())}: ${esc(h.message_vi || h.result)}</li>`).join('')}</ul>` : ''}
     <div class="row"><button class="btn primary" id="st-upcheck" ${none ? 'disabled' : ''}>${tr('Check for updates')}</button></div>
-    <div class="small mute" id="st-upout">${u.check_requested_at ? tr('Last request: {t}', { t: esc(new Date(u.check_requested_at).toLocaleString()) }) : ''}</div>`;
+    <div class="small mute" id="st-upout">${u.check_requested_at ? tr('Last request: {t}', { t: esc(new Date(u.check_requested_at).toLocaleString()) }) : ''}</div>`);
   const b = $('#st-upcheck');
   if (b) b.onclick = async () => {
     b.disabled = true;

@@ -1,0 +1,7 @@
+{
+  "//": "P8.15: the modules that pass full `strict` (implicit any, null checks): html.js, the one door for markup. tsconfig.json checks every module with the milder flags (`strict` over all of them gives about 700 errors, mostly implicit any). A module moves here once `tsc -p tools/webapp/tsconfig.strict.json` is clean for it and for everything it imports.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "strict": true },
+  "include": ["static/html.js", "static/types.d.ts"],
+  "exclude": []
+}

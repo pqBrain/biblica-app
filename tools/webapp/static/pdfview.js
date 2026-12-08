@@ -11,6 +11,7 @@ import { LAST, LS, setLast } from './state.js';
 import { mb, osisLabel } from './text.js';
 import { READ_KEYS, WS, pick, wsSync } from './workspace.js';
 
+import { appendHTML, setHTML } from './html.js';
 /* P8.3e: the Reader shows the original PDF (owner, 2026-11-27: readers read the pages around
    the passage in the book itself). The whole book is one strip of page images, laid out from
    the page sizes in the book JSON and loaded as they come near the screen; the passage found
@@ -31,20 +32,20 @@ export async function Reader(p) {
   pane.classList.remove('mtext');
   if (!p.book) {
     const last = LAST.read && LAST.read !== '#/read' && /book=/.test(LAST.read) ? LAST.read : null;
-    pane.innerHTML = `${rdHead(null)}<div class="rd-empty">
+    setHTML(pane, `${rdHead(null)}<div class="rd-empty">
       <svg viewBox="0 0 64 48" aria-hidden="true"><path d="M4 8c9-4 18-3 28 3 10-6 19-7 28-3v34c-9-4-18-3-28 3-10-6-19-7-28-3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 11v34" stroke="currentColor" stroke-width="2"/></svg>
       <p>${tr('Click a result to read its page here, in the original PDF.')}</p>
-      ${last ? `<p><a href="${esc(last)}">${tr('Last page you read →')}</a></p>` : ''}</div>`;
+      ${last ? `<p><a href="${esc(last)}">${tr('Last page you read →')}</a></p>` : ''}</div>`);
     readerKeys(null);
     return;
   }
-  pane.innerHTML = `${rdHead(null)}<div class="card empty" style="margin:16px"><span class="spinner"></span>${tr('Opening the book…')}</div>`;
+  setHTML(pane, `${rdHead(null)}<div class="card empty" style="margin:16px"><span class="spinner"></span>${tr('Opening the book…')}</div>`);
   let r, pl;
   try {
     [r, pl] = await Promise.all([
       api('/api/read', { book: p.book, pdf: p.pdf, printed: p.printed, line: p.line, hl: p.hl }),
       p.line && !p.pdf ? Promise.resolve(null) : apiCached('/api/pages', { book: p.book }).catch(() => null)]);
-  } catch (e) { if ($('#rd') === pane && WS.rp.book === p.book) pane.innerHTML = `${rdHead(null)}<div class="card empty err" style="margin:16px">${esc(e.message)}</div>`; return; }
+  } catch (e) { if ($('#rd') === pane && WS.rp.book === p.book) setHTML(pane, `${rdHead(null)}<div class="card empty err" style="margin:16px">${esc(e.message)}</div>`); return; }
   if ($('#rd') !== pane || JSON.stringify({ ...WS.rp, at: undefined }) !== JSON.stringify({ ...p, at: undefined })) return;   // another book was opened meanwhile
   if (r.pageless) return ReaderPageless(r, p);
   const m = r.meta || r.book;
@@ -60,7 +61,7 @@ export async function Reader(p) {
   Object.assign(R, { book: p.book, r, pages, byPdf, tgt, cur: null, meta: m, hl: p.hl || '', ready: false, info: new Map([[tgt, r]]), ratio0: known.length ? known[Math.floor(known.length / 2)] : 1.5 });
   noteBook(m, p.book, at, (pages[byPdf.get(at)] || {}).printed);   // P8.8: the reading journey
   R.zoom = ZOOMS.includes(LS.get('reader.zoom')) ? LS.get('reader.zoom') : 100;
-  pane.innerHTML = `
+  setHTML(pane, `
   ${rdHead(m, qualityBadge(r.quality, (pg0.flags || []).includes('review')))}
   <div class="rbar2" id="rbar2" role="toolbar" aria-label="${tr('Pages')}">
     <button class="btn icon" id="prev" title="${tr('Previous page (←)')}" aria-label="${tr('Previous page')}">‹</button>
@@ -82,7 +83,7 @@ export async function Reader(p) {
     </section>
     <section class="rd-text rd-tv" aria-label="${tr('Text')}"><p class="small mute rd-tv-h">${tr('The text of this page as Biblica reads it; the reading can have errors. Select words to ask Biblica AI about them.')}</p><div class="card text" id="text"></div></section>
     ${rdDrawer(m, pg0, true, true)}
-  </div>`;
+  </div>`);
   const strip = sc();
   $('#openpdf').setAttribute('href', `/api/pdf?${new URLSearchParams({ book: p.book })}#page=${at}`);
   // where the PDF comes from (local, cache, shared folder): wait for a download once, then pages
@@ -161,12 +162,12 @@ export function drawRows() {
   const ar = x => x.w && x.h ? `${x.w} / ${x.h}` : `1 / ${R.ratio0}`;
   const pgHtml = x => `<div class="pg" id="pg-${x.pdf}" data-pdf="${x.pdf}" style="aspect-ratio:${ar(x)}"><span class="pg-n tab">${x.printed ? tr('p.') + ' ' + esc(x.printed) + ' · ' : ''}pdf ${x.pdf}</span></div>`;
   const ghost = x => `<div class="pg-ghost" aria-hidden="true" style="aspect-ratio:${ar(x)}"></div>`;
-  $('#rows').innerHTML = rows.map((rw, ri) => {
+  setHTML($('#rows'), rows.map((rw, ri) => {
     const xs = rw.map(i => R.pages[i]);
     let inner = xs.map(pgHtml).join('');
     if (spread && xs.length === 1) inner = ri === 0 ? ghost(xs[0]) + inner : inner + ghost(xs[0]);
     return `<div class="prow${spread ? ' sp' : ''}" data-row="${ri}">${inner}</div>`;
-  }).join('');
+  }).join(''));
   $('#strip').classList.toggle('spread', spread);
   if (R.io) R.io.disconnect();
   // images: load near the screen, drop far away (memory on long books)
@@ -175,7 +176,7 @@ export function drawRows() {
 }
 export function spreadLabel() {
   const b = $('#b-spread'); if (!b) return;
-  b.innerHTML = UI.spread ? ICON.two : ICON.one;
+  setHTML(b, UI.spread ? ICON.two : ICON.one);
   b.setAttribute('aria-pressed', String(!!UI.spread));
   const l = UI.spread ? tr('Two pages side by side (click: one page)') : tr('One page (click: two pages side by side)');
   b.title = l; b.setAttribute('aria-label', l);
@@ -259,8 +260,8 @@ export async function pageInfo(pdf) {
   }
   if (R.cur !== pdf || !$('#cite')) return;
   const pg = r.pages[0];
-  $('#qbadge').innerHTML = qualityBadge(r.quality, (pg.flags || []).includes('review'));
-  $('#metal').innerHTML = metaRows(R.meta, pg);
+  setHTML($('#qbadge'), qualityBadge(r.quality, (pg.flags || []).includes('review')));
+  setHTML($('#metal'), metaRows(R.meta, pg));
   loadCite(R.book, pg);
   REPORT.r = r;
   Object.assign(REPORT.ctx, { pdf_page: pg.pdf_page, printed_page: pg.printed_page, route: r.geometry && r.geometry.route });
@@ -271,8 +272,8 @@ export async function pageInfo(pdf) {
 }
 export function fillText(pdf) {
   const r = READER.info.get(pdf); if (!$('#text')) return;
-  if (!r) { $('#text').innerHTML = `<span class="spinner"></span>${tr('Loading…')}`; return; }   // pageInfo fills it
-  $('#text').innerHTML = renderPage(r.pages[0].markdown, pdf === READER.tgt ? READER.hl : '', r);
+  if (!r) { setHTML($('#text'), `<span class="spinner"></span>${tr('Loading…')}`); return; }   // pageInfo fills it
+  setHTML($('#text'), renderPage(r.pages[0].markdown, pdf === READER.tgt ? READER.hl : '', r));
   // owner, 2026-12-07: the Text view goes to the passage highlighted in yellow
   const hl = $('#text .blk.hl'); if (hl) requestAnimationFrame(() => hl.scrollIntoView({ block: 'center' }));
 }
@@ -286,18 +287,18 @@ export async function pdfReady(book) {
     if (st.state === 'downloading') {
       const pc = st.total ? Math.round(100 * st.done / st.total) : 0;
       note.hidden = false;
-      note.innerHTML = `<div>${tr('Downloading the PDF from the shared folder: {a} of {b}', { a: mb(st.done), b: mb(st.total) })}</div><div class="bar"><i style="width:${pc}%"></i></div><div class="small mute">${tr('Once only: the book is kept in the PDF cache.')}</div>`;
+      setHTML(note, `<div>${tr('Downloading the PDF from the shared folder: {a} of {b}', { a: mb(st.done), b: mb(st.total) })}</div><div class="bar"><i style="width:${pc}%"></i></div><div class="small mute">${tr('Once only: the book is kept in the PDF cache.')}</div>`);
       await new Promise(res => setTimeout(res, 400));
       continue;
     }
     if (st.state === 'none') {
       note.hidden = false;
-      note.innerHTML = `<div class="err">${tr('The PDF of this book cannot be shown here ({why}). Its text is shown instead.', { why: esc(st.error || st.reason || tr('not found')) })}</div>`;
+      setHTML(note, `<div class="err">${tr('The PDF of this book cannot be shown here ({why}). Its text is shown instead.', { why: esc(st.error || st.reason || tr('not found')) })}</div>`);
       setMode('text');
       return false;
     }
     note.hidden = true;
-    if (st.state === 'range') { note.hidden = false; note.innerHTML = `<span class="small mute">${tr('Large book ({mb}): pages are read from the shared folder as you turn them.', { mb: mb(st.total) })}</span>`; }
+    if (st.state === 'range') { note.hidden = false; setHTML(note, `<span class="small mute">${tr('Large book ({mb}): pages are read from the shared folder as you turn them.', { mb: mb(st.total) })}</span>`); }
     return true;
   }
   return false;
@@ -326,7 +327,7 @@ export async function loadPg(el) {
     // the shared folder sometimes answers 503 for a moment: try twice more before asking
     const n = +(el.dataset.tries || 0);
     if (n < 2) { el.dataset.tries = n + 1; el.dataset.state = ''; setTimeout(() => loadPg(el), 1500 * (n + 1)); return; }
-    el.dataset.state = 'err'; el.dataset.tries = 0; el.insertAdjacentHTML('beforeend', `<div class="pg-err">${tr('This page could not be shown.')} <button type="button" class="btn">${tr('Try again')}</button></div>`); $('.pg-err button', el).onclick = () => { $('.pg-err', el).remove(); el.dataset.state = ''; loadPg(el); }; };
+    el.dataset.state = 'err'; el.dataset.tries = 0; appendHTML(el, `<div class="pg-err">${tr('This page could not be shown.')} <button type="button" class="btn">${tr('Try again')}</button></div>`); $('.pg-err button', el).onclick = () => { $('.pg-err', el).remove(); el.dataset.state = ''; loadPg(el); }; };
   img.src = '/api/page.png?' + toQuery({ book: R.book, pdf, w });
 }
 export function unloadFar() {

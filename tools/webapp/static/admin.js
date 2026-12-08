@@ -1,6 +1,7 @@
 /* Biblica admin page (P8.3l): AI providers and keys, limits, usage, logs, chat history and
    feedback. Vietnamese and English. Talks only to /api/admin/* (403 without Cloudflare Access
    or outside this machine). A key is sent once on Save and never shown again: only its mask. */
+import { escapeHtml as esc, setHTML } from './html.js';
 
 const L = {
   vi: {
@@ -49,7 +50,6 @@ const L = {
 let LANG = (() => { try { return localStorage.getItem('biblica.admin.lang') || 'vi'; } catch { return 'vi'; } })();
 const t = k => (L[LANG] || L.vi)[k] ?? k;
 const fmt = (s, o) => String(s).replace(/\{(\w+)\}/g, (_, k) => o[k] ?? '');
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (s, r = document) => /** @type {HTMLElement} */ (r.querySelector(s));
 const main = $('#main');
 let TAB = (location.hash || '#ai').slice(1);
@@ -71,7 +71,7 @@ const usd = v => (v == null ? '–' : Number(v).toFixed(v < 1 ? 4 : 2));
 const when = s => { const d = typeof s === 'number' ? new Date(s * 1000) : new Date(s); return isNaN(+d) ? String(s || '') : d.toLocaleString(LANG === 'vi' ? 'vi-VN' : 'en-GB'); };
 
 function tabs() {
-  $('#tabs').innerHTML = Object.entries(t('tabs')).map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === TAB}">${esc(v)}</button>`).join('');
+  setHTML($('#tabs'), Object.entries(t('tabs')).map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === TAB}">${esc(v)}</button>`).join(''));
   $('#lang').textContent = LANG === 'vi' ? 'EN' : 'VI';
   document.documentElement.lang = LANG;
 }
@@ -87,7 +87,7 @@ async function render() {
     if (TAB === 'logs') return renderLogs();
     if (TAB === 'hist') return renderHist();
     TAB = 'ai'; tabs(); return renderAi();
-  } catch (e) { main.innerHTML = `<section class="card"><p class="pill err">${esc(e.message)}</p></section>`; }
+  } catch (e) { setHTML(main, `<section class="card"><p class="pill err">${esc(e.message)}</p></section>`); }
 }
 
 /* ---------- AI and keys ---------- */
@@ -112,7 +112,7 @@ function renderAi() {
   const a = ST.anthropic || {};
   const prices = ST.prices || { models: {} };
   const acc = ST.access || {};
-  main.innerHTML = `
+  setHTML(main, `
   <section class="card"><h2>${esc(t('providers'))}</h2><p class="small mute">${esc(t('orderHelp'))}</p>
     <ol class="order" id="order">${order.map(p => li(p, true)).join('')}${others.map(p => li(p, false)).join('')}</ol>
     <div class="row"><button type="button" class="btn primary" id="save-order">${esc(t('saveOrder'))}</button></div></section>
@@ -133,7 +133,7 @@ function renderAi() {
   <section class="card"><h2>${esc(fmt(t('prices'), { d: prices.date }))}</h2><div class="scroll"><table class="cards">
     <tr class="h"><th>model</th><th class="num">input</th><th class="num">output</th><th class="num">${esc(t('cacheR'))}</th><th class="num">${esc(t('cacheW'))}</th></tr>
     ${Object.entries(prices.models).map(([m, p]) => `<tr><td><b>${esc(m)}</b></td><td class="num" data-l="input">${p.input}</td><td class="num" data-l="output">${p.output}</td><td class="num" data-l="${esc(t('cacheR'))}">${p.cache_read}</td><td class="num" data-l="${esc(t('cacheW'))}">${p.cache_write}</td></tr>`).join('')}
-  </table></div></section>`;
+  </table></div></section>`);
   const ol = $('#order');
   ol.addEventListener('click', e => {
     const b = /** @type {HTMLElement} */ (e.target).closest('button'); if (!b) return;
@@ -166,8 +166,8 @@ async function onKey(e, row) {
     } else if (b.hasAttribute('data-ktest')) {
       res.hidden = false; res.textContent = t('testing');
       const r = await api('/api/admin/test', { provider: p });
-      res.innerHTML = r.ok ? `<span class="pill ok">OK</span> ${esc(fmt(t('testOk'), { s: r.latency_s, f: r.first_token_s ?? '–', c: usd(r.cost_usd), m: r.model }))}<br><span class="mute">${esc(r.reply || '')}</span>`
-        : `<span class="pill err">${esc(fmt(t('testFail'), { e: r.error }))}</span>`;
+      setHTML(res, r.ok ? `<span class="pill ok">OK</span> ${esc(fmt(t('testOk'), { s: r.latency_s, f: r.first_token_s ?? '–', c: usd(r.cost_usd), m: r.model }))}<br><span class="mute">${esc(r.reply || '')}</span>`
+        : `<span class="pill err">${esc(fmt(t('testFail'), { e: r.error }))}</span>`);
     }
   } catch (er) { toast(er.message); }
 }
@@ -180,7 +180,7 @@ async function renderUsage() {
   const rows = days.flatMap(([d, ps]) => Object.entries(ps).map(([p, x], k) => `<tr><td><b>${esc(d)}</b></td><td data-l="${esc(t('provider'))}">${esc(p)}</td>
     <td class="num" data-l="${esc(t('turns'))}">${x.turns}</td><td class="num" data-l="${esc(t('errors'))}">${x.errors}</td><td class="num" data-l="${esc(t('tokIn'))}">${x.input}</td><td class="num" data-l="${esc(t('tokOut'))}">${x.output}</td><td class="num" data-l="${esc(t('cacheR'))}">${x.cache_read}</td><td class="num" data-l="${esc(t('cacheW'))}">${x.cache_write}</td>
     <td class="num" data-l="USD">${usd(x.cost_usd)}</td><td class="barcell"><div class="bar" style="width:${Math.round(100 * x.cost_usd / max)}%"></div></td></tr>`)).join('');
-  main.innerHTML = `<section class="card"><div class="stats">
+  setHTML(main, `<section class="card"><div class="stats">
     <div class="stat"><span class="small mute">${esc(t('today'))}</span><b>${u.today.turns}</b><span class="small">${esc(t('turns'))}</span></div>
     <div class="stat"><span class="small mute">${esc(t('today'))}</span><b>${usd(u.today.cost_usd)}</b><span class="small">USD / ${esc(ST.cap_usd_day)}</span></div>
     <div class="stat"><span class="small mute">${esc(t('days30'))}</span><b>${u.total.turns}</b><span class="small">${esc(t('turns'))}</span></div>
@@ -188,32 +188,32 @@ async function renderUsage() {
   <section class="card scroll"><table class="cards"><tr class="h"><th>${esc(t('day'))}</th><th>${esc(t('provider'))}</th><th class="num">${esc(t('turns'))}</th><th class="num">${esc(t('errors'))}</th>
     <th class="num">${esc(t('tokIn'))}</th><th class="num">${esc(t('tokOut'))}</th><th class="num">${esc(t('cacheR'))}</th><th class="num">${esc(t('cacheW'))}</th><th class="num">USD</th><th></th></tr>
     ${rows || `<tr><td colspan="10" class="mute">${esc(t('noRows'))}</td></tr>`}</table>
-    <p class="small mute">claude_cli: subscription (not billed); its tokens are shown for comparison.</p></section>`;
+    <p class="small mute">claude_cli: subscription (not billed); its tokens are shown for comparison.</p></section>`);
 }
 
 /* ---------- logs ---------- */
 const LF = { kind: 'chat', days: 1, provider: '', error: '', q: '' };
 async function renderLogs() {
-  main.innerHTML = `<section class="card"><div class="row">
+  setHTML(main, `<section class="card"><div class="row">
     <label class="f">${esc(t('kind'))}<select id="lk"><option value="chat">${esc(t('chat'))}</option><option value="events">${esc(t('events'))}</option></select></label>
     <label class="f">${esc(t('daysN'))}<input id="ld" type="number" min="1" max="90" value="${LF.days}"></label>
     <label class="f">${esc(t('provider'))}<select id="lp"><option value="">*</option>${ST.all_providers.map(p => `<option>${esc(p)}</option>`).join('')}</select></label>
     <label class="row small"><input type="checkbox" id="le"${LF.error ? ' checked' : ''}> ${esc(t('onlyErr'))}</label>
     <label class="f">${esc(t('search'))}<input id="lq" value="${esc(LF.q)}"></label>
-    <button type="button" class="btn end" id="lgo">${esc(t('refresh'))}</button></div><div class="scroll" id="lrows"></div></section>`;
+    <button type="button" class="btn end" id="lgo">${esc(t('refresh'))}</button></div><div class="scroll" id="lrows"></div></section>`);
   /** @type {HTMLSelectElement} */ ($('#lk')).value = LF.kind; /** @type {HTMLSelectElement} */ ($('#lp')).value = LF.provider;
   const go = async () => {
     Object.assign(LF, { kind: /** @type {HTMLSelectElement} */ ($('#lk')).value, days: +/** @type {HTMLInputElement} */ ($('#ld')).value || 1,
       provider: /** @type {HTMLSelectElement} */ ($('#lp')).value, error: /** @type {HTMLInputElement} */ ($('#le')).checked ? 'only' : '', q: /** @type {HTMLInputElement} */ ($('#lq')).value });
     const r = await api('/api/admin/logs?' + new URLSearchParams({ ...LF, days: String(LF.days), limit: '500' }));
     const rows = r.rows;
-    $('#lrows').innerHTML = !rows.length ? `<p class="mute">${esc(t('noRows'))}</p>` : LF.kind === 'chat'
+    setHTML($('#lrows'), !rows.length ? `<p class="mute">${esc(t('noRows'))}</p>` : LF.kind === 'chat'
       ? `<table class="cards"><tr class="h"><th>${esc(t('time'))}</th><th>${esc(t('provider'))}</th><th>model</th><th class="num">${esc(t('lat'))}</th><th class="num">${esc(t('ttft'))}</th><th>${esc(t('tools'))}</th><th class="num">tok</th><th class="num">USD</th><th>${esc(t('err'))}</th><th>${esc(t('lang'))}</th><th>ip</th></tr>
         ${rows.map(x => `<tr><td><b>${esc(when(x.t))}</b></td><td data-l="${esc(t('provider'))}">${esc(x.provider || '')}${x.test ? ' (test)' : ''}</td><td data-l="model">${esc(x.model_id || x.model || '')}</td><td class="num" data-l="${esc(t('lat'))}">${x.s ?? ''}</td><td class="num" data-l="${esc(t('ttft'))}">${x.ttft_s ?? ''}</td>
           <td data-l="${esc(t('tools'))}">${esc((x.tool_log || []).map(z => `${z.name} ${z.ms ?? '?'}ms`).join(', ') || (x.tools || []).join(', '))}</td>
           <td class="num" data-l="tok">${x.tokens ? `${x.tokens.input || 0}/${x.tokens.output || 0}` : ''}</td><td class="num" data-l="USD">${x.billed ? usd(x.cost_usd) : ''}</td>
           <td data-l="${esc(t('err'))}">${x.error ? `<span class="pill err">${esc(x.error)}</span>` : ''}</td><td data-l="${esc(t('lang'))}">${esc(x.lang || '')}</td><td data-l="ip"><code>${esc((x.ip_hash || '').slice(0, 8))}</code></td></tr>`).join('')}</table>`
-      : `<table class="cards"><tr class="h"><th>${esc(t('time'))}</th><th>${esc(t('kind'))}</th><th>detail</th></tr>${rows.map(x => { const { t: tt, kind, ...rest } = x; return `<tr><td><b>${esc(when(tt))}</b></td><td data-l="${esc(t('kind'))}">${esc(kind)}</td><td><code>${esc(JSON.stringify(rest))}</code></td></tr>`; }).join('')}</table>`;
+      : `<table class="cards"><tr class="h"><th>${esc(t('time'))}</th><th>${esc(t('kind'))}</th><th>detail</th></tr>${rows.map(x => { const { t: tt, kind, ...rest } = x; return `<tr><td><b>${esc(when(tt))}</b></td><td data-l="${esc(t('kind'))}">${esc(kind)}</td><td><code>${esc(JSON.stringify(rest))}</code></td></tr>`; }).join('')}</table>`);
   };
   $('#lgo').onclick = () => go().catch(e => toast(e.message));
   await go();
@@ -222,32 +222,32 @@ async function renderLogs() {
 /* ---------- history and feedback ---------- */
 const HF = { q: '', rating: '', days: 30 };
 async function renderHist(conv) {
-  if (!ST.history) { main.innerHTML = `<section class="card"><p class="mute">${esc(t('histOff'))}</p></section>`; return; }
+  if (!ST.history) { setHTML(main, `<section class="card"><p class="mute">${esc(t('histOff'))}</p></section>`); return; }
   if (conv) {
     const r = await api('/api/admin/conversation?id=' + encodeURIComponent(conv));
-    main.innerHTML = `<section class="card"><div class="row"><button type="button" class="btn" id="hback">${esc(t('back'))}</button><code>${esc(conv)}</code></div>
+    setHTML(main, `<section class="card"><div class="row"><button type="button" class="btn" id="hback">${esc(t('back'))}</button><code>${esc(conv)}</code></div>
       ${r.turns.map(x => `<div class="conv q"><b>${esc(t('q'))}</b> <span class="small mute">${esc(when(x.t))} · ${esc(x.provider || '')} ${esc(x.model || '')} · ${x.latency_s ?? ''} s${x.cost_usd ? ' · ' + usd(x.cost_usd) + ' USD' : ''}</span>\n${esc(x.question)}</div>
         <div class="conv"><b>${esc(t('a'))}</b>${x.error ? ` <span class="pill err">${esc(x.error)}</span>` : ''}\n${esc(x.answer)}</div>
-        <p class="small">${x.rating ? (x.rating > 0 ? '👍' : '👎') : ''} ${x.comment ? `<b>${esc(t('comment'))}:</b> ${esc(x.comment)}` : ''} ${x.cited && x.cited.length ? `<span class="mute">${esc(t('cited'))}: ${esc(x.cited.join(', '))}</span>` : ''}</p>`).join('')}</section>`;
+        <p class="small">${x.rating ? (x.rating > 0 ? '👍' : '👎') : ''} ${x.comment ? `<b>${esc(t('comment'))}:</b> ${esc(x.comment)}` : ''} ${x.cited && x.cited.length ? `<span class="mute">${esc(t('cited'))}: ${esc(x.cited.join(', '))}</span>` : ''}</p>`).join('')}</section>`);
     $('#hback').onclick = () => renderHist();
     return;
   }
-  main.innerHTML = `<section class="card"><div class="row">
+  setHTML(main, `<section class="card"><div class="row">
     <label class="f">${esc(t('search'))}<input id="hq" value="${esc(HF.q)}"></label>
     <label class="f">&nbsp;<select id="hr"><option value="">${esc(t('allRatings'))}</option><option value="any">${esc(t('anyRating'))}</option><option value="up">${esc(t('upOnly'))}</option><option value="down">${esc(t('downOnly'))}</option></select></label>
     <label class="f">${esc(t('daysN'))}<input id="hd" type="number" min="1" max="3650" value="${HF.days}"></label>
     <button type="button" class="btn end" id="hgo">${esc(t('refresh'))}</button>
     <span class="grow"></span><a class="btn" href="/api/admin/export">${esc(t('exportBtn'))}</a><a class="btn" href="/api/admin/export?all=1">${esc(t('exportAll'))}</a></div>
-    <p class="small mute" id="hstats"></p><div class="scroll" id="hrows"></div></section>`;
+    <p class="small mute" id="hstats"></p><div class="scroll" id="hrows"></div></section>`);
   /** @type {HTMLSelectElement} */ ($('#hr')).value = HF.rating;
   const go = async () => {
     Object.assign(HF, { q: /** @type {HTMLInputElement} */ ($('#hq')).value, rating: /** @type {HTMLSelectElement} */ ($('#hr')).value, days: +/** @type {HTMLInputElement} */ ($('#hd')).value || 30 });
     const r = await api('/api/admin/history?' + new URLSearchParams({ q: HF.q, rating: HF.rating, days: String(HF.days) }));
     const s = r.stats || {};
     $('#hstats').textContent = `${s.conversations ?? 0} ${t('convs')} · ${s.turns ?? 0} ${t('turns')} · 👍 ${s.up ?? 0} · 👎 ${s.down ?? 0}`;
-    $('#hrows').innerHTML = !r.rows.length ? `<p class="mute">${esc(t('noRows'))}</p>` : `<table class="cards"><tr class="h"><th>${esc(t('last'))}</th><th>${esc(t('first'))}</th><th class="num">${esc(t('turns'))}</th><th>👍/👎</th><th>${esc(t('provider'))}</th><th></th></tr>
+    setHTML($('#hrows'), !r.rows.length ? `<p class="mute">${esc(t('noRows'))}</p>` : `<table class="cards"><tr class="h"><th>${esc(t('last'))}</th><th>${esc(t('first'))}</th><th class="num">${esc(t('turns'))}</th><th>👍/👎</th><th>${esc(t('provider'))}</th><th></th></tr>
       ${r.rows.map(x => `<tr><td><b>${esc(when(x.last))}</b></td><td>${esc(String(x.question || '').slice(0, 160))}</td><td class="num" data-l="${esc(t('turns'))}">${x.turns}</td><td data-l="👍/👎">${x.up || 0}/${x.down || 0}</td><td data-l="${esc(t('provider'))}">${esc(x.providers || '')}</td>
-        <td><button type="button" class="btn sm" data-conv="${esc(x.conv)}">${esc(t('view'))}</button></td></tr>`).join('')}</table>`;
+        <td><button type="button" class="btn sm" data-conv="${esc(x.conv)}">${esc(t('view'))}</button></td></tr>`).join('')}</table>`);
   };
   $('#hgo').onclick = () => go().catch(e => toast(e.message));
   $('#hrows').addEventListener('click', e => { const b = /** @type {HTMLElement} */ (e.target).closest('[data-conv]'); if (b) renderHist(/** @type {HTMLElement} */ (b).dataset.conv).catch(er => toast(er.message)); });

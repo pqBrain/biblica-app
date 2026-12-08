@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Front-end checks of the web UI (P8.3j), dev only (nothing here runs in production):
 #   1. tsc --checkJs --noEmit over tools/webapp/static (JSDoc types, tools/webapp/tsconfig.json;
-#      needs Node: npx fetches TypeScript once),
+#      needs Node: npx fetches TypeScript once), and html.js again under `strict` (tsconfig.strict.json),
 #   2. the Playwright end-to-end journeys (tools/webapp/e2e, Python through uv).
 #
 #   tools/webapp/check.sh              # both
@@ -17,6 +17,7 @@ TS="typescript@5.7.3"
 if [ "$what" = all ] || [ "$what" = types ]; then
   echo "== tsc ($TS)"
   npx -y -p "$TS" tsc -p tools/webapp
+  npx -y -p "$TS" tsc -p tools/webapp/tsconfig.strict.json     # P8.15: html.js under full strict
   echo "tsc: no errors"
 fi
 if [ "$what" = all ] || [ "$what" = e2e ]; then

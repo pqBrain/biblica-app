@@ -8,6 +8,7 @@ import { api } from './api.js';
 import { esc, view } from './dom.js';
 import { UILANG, tr } from './i18n.js';
 
+import { setHTML } from './html.js';
 const HOUR = 3600;
 const RATE_WINDOW = 2 * HOUR;          // pages/hour over the last 2 h of beats
 const KAGGLE_LIMIT = 12 * HOUR;        // Kaggle stops a kernel after 12 h
@@ -240,16 +241,16 @@ function schedule() {
 export async function mountSummary(el) {
   schedule();
   if (S.data && Date.now() - S.at < REFRESH_MS) { drawSummary(el); return; }
-  el.innerHTML = `<section class="card pl-card pl-sum"><span class="spinner"></span>${tr('Loading the pipeline status…')}</section>`;
-  try { await fetchFeed(); } catch (e) { el.innerHTML = `<section class="card pl-card pl-sum small err">${tr('The pipeline status could not be read: {e}', { e: esc(e.message) })}</section>`; return; }
+  setHTML(el, `<section class="card pl-card pl-sum"><span class="spinner"></span>${tr('Loading the pipeline status…')}</section>`);
+  try { await fetchFeed(); } catch (e) { setHTML(el, `<section class="card pl-card pl-sum small err">${tr('The pipeline status could not be read: {e}', { e: esc(e.message) })}</section>`); return; }
   if (el.isConnected) drawSummary(el);
 }
 
 /** @param {HTMLElement} el */
 function drawSummary(el) {
   const d = S.data;
-  if (!d || (!d.ok && d.reason === 'no feed')) { el.innerHTML = ''; return; }
-  if (!d.ok) { el.innerHTML = `<section class="card pl-card pl-sum small mute">${tr('The pipeline status could not be read: {e}', { e: esc(d.reason) })}</section>`; return; }
+  if (!d || (!d.ok && d.reason === 'no feed')) { setHTML(el, ''); return; }
+  if (!d.ok) { setHTML(el, `<section class="card pl-card pl-sum small mute">${tr('The pipeline status could not be read: {e}', { e: esc(d.reason) })}</section>`); return; }
   const now = Date.now() / 1000;
   const m = model(d.events, now);
   const c = m.cur, b = m.backlog;
@@ -258,23 +259,23 @@ function drawSummary(el) {
   const rate = c && c.running && c.rate ? tr('{n} pages/h', { n: num(c.rate) }) : '–';
   const eta = b && b.eta ? dhm(b.eta) : c && c.eta ? dhm(c.eta) : '–';
   const etaLab = b && b.eta ? tr('Backlog ETA (estimate)') : tr('Batch ETA (estimate)');
-  el.innerHTML = `<section class="card pl-card pl-sum">
+  setHTML(el, `<section class="card pl-card pl-sum">
     <div class="pl-sum-top"><h2 class="pl-h2">${tr('OCR pipeline')}</h2><a class="pl-more" href="#/pipeline">${tr('Details')} →</a></div>
     <div class="pl-status">${statusLine(m)}</div>
     ${main ? `<div class="pl-sum-bar"><div class="pl-sum-lab small"><span>${main.lab}</span><span class="tab">${main.txt} · <b>${pctTxt(main.pct)}</b></span></div>${pbar(main.pct, '', main.lab)}</div>` : ''}
     <div class="pl-grid pl-grid-sum">${kv(tr('Speed'), rate)}${kv(etaLab, esc(eta))}${c && c.running ? kv(tr('Batch {b}', { b: esc(c.batch) }), `${num(c.done)} / ${num(c.total)}`) : ''}</div>
     ${m.warn.length ? `<div class="pl-warn small">⚠ ${esc(m.warn[0])}</div>` : ''}
     ${d.stale ? `<div class="small mute">${tr('Feed unreachable: showing the data read at {t}.', { t: hm(d.fetched_at) })}</div>` : ''}
-  </section>`;
+  </section>`);
 }
 
 /* ---------- the detail page #/pipeline ---------- */
 export async function Pipeline() {
   schedule();
-  view.innerHTML = `<div class="pl-page"><div class="pl-head"><div><a class="small" href="#/sources">← ${tr('Library sources')}</a>
+  setHTML(view, `<div class="pl-page"><div class="pl-head"><div><a class="small" href="#/sources">← ${tr('Library sources')}</a>
       <h1 class="page-h">${tr('OCR pipeline')}</h1></div>
       <div class="pl-head-r"><span class="small mute" id="pl-upd"></span><button class="btn" id="pl-refresh" type="button">↻ ${tr('Refresh')}</button></div></div>
-    <div id="pl-body"><div class="card empty"><span class="spinner"></span>${tr('Loading…')}</div></div></div>`;
+    <div id="pl-body"><div class="card empty"><span class="spinner"></span>${tr('Loading…')}</div></div></div>`);
   document.getElementById('pl-refresh').addEventListener('click', async e => {
     const btn = /** @type {HTMLButtonElement} */ (e.currentTarget);
     btn.disabled = true;
@@ -295,7 +296,7 @@ function drawPage() {
   const upd = document.getElementById('pl-upd');
   if (upd) upd.textContent = d && d.fetched_at ? tr('Updated {t} · refreshes every hour', { t: hm(d.fetched_at) }) : '';
   if (!d || !d.ok) {
-    body.innerHTML = `<div class="card empty">${d && d.reason === 'no feed' ? tr('This installation has no pipeline feed.') : tr('The pipeline status could not be read: {e}', { e: esc(d ? d.reason : '?') })}</div>`;
+    setHTML(body, `<div class="card empty">${d && d.reason === 'no feed' ? tr('This installation has no pipeline feed.') : tr('The pipeline status could not be read: {e}', { e: esc(d ? d.reason : '?') })}</div>`);
     return;
   }
   const now = Date.now() / 1000;
@@ -309,7 +310,7 @@ function drawPage() {
   for (const l of m.lanes) parts.push(batchCard({ ...m, ...l, lane: l.lane, multi: m.lanes.length > 1 }), queueCard({ ...m, ...l, lane: l.lane, multi: m.lanes.length > 1 }));
   parts.push(`<div class="pl-cols">${macCard(m)}${enginesCard(m)}</div>`);
   parts.push(eventsCard(m));
-  body.innerHTML = parts.join('');
+  setHTML(body, parts.join(''));
 }
 
 /** @param {any} m */

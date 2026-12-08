@@ -1,4 +1,5 @@
-/* DOM helpers shared by every module: element lookup, the one HTML escape, the toast. */
+/* DOM helpers shared by every module: element lookup, the HTML escape (html.js), the toast. */
+import { escapeHtml } from './html.js';
 
 /**
  * The first element matching a selector. Typed as an input element so that `.value`, `.checked`
@@ -29,7 +30,7 @@ export const view = $('#view');
  * the server, the URL or the user goes through this before it is put in a template string.
  * @param {unknown} s
  */
-export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const esc = escapeHtml;
 /**
  * URL query parameters from an object of strings or numbers (URLSearchParams with numbers).
  * @param {Record<string, string | number | boolean>} o

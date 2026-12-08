@@ -34,6 +34,14 @@ Settings: <root>/install.json, written by install.ps1 (port, test_port, data_sou
 tests release_dir, trusted_key, trusted_data_key). Root: BIBLICA_INSTALL_ROOT, else
 %LOCALAPPDATA%\\Biblica. The update folder is the server's: BIBLICA_UPDATE_DIR, else
 <cache>/biblica/update (on Windows the same place as <root>/update).
+
+P8.14 (the Mac runs from an installed release, tools/release/mac_site.py):
+  install-latest   first install: newest release (or --version) into app/<v>, app/current -> <v>;
+                   --key is the public key to trust (the checkout's signing.pub.pem)
+  install.json `data_dir`   "live data": the server reads that folder (the checkout) and the data
+                   channel does nothing (`live_data`); the test server runs on it too
+  install.json `exit_after_apply`   `watch` exits 0 after an applied app update, so launchd
+                   (KeepAlive) starts it again on the new code
 """
 from __future__ import annotations
 
@@ -113,7 +121,20 @@ class Install:
     def data_root(self) -> Path:
         return self.root / "data"
 
+    @property
+    def live_data(self) -> Path | None:
+        """P8.14: install.json `data_dir`: the data is a folder that is not ours (the Mac's
+        checkout); nothing is synced and nothing is copied."""
+        d = self.cfg.get("data_dir")
+        return Path(d) if d else None
+
+    @property
+    def exit_after_apply(self) -> bool:
+        return bool(self.cfg.get("exit_after_apply"))
+
     def current_data(self) -> tuple[str | None, Path | None]:
+        if self.live_data is not None:
+            return None, self.live_data
         c = self._load(self.data_root / "current.json")
         if not c:
             return None, None
@@ -257,10 +278,13 @@ def run_test_server(app_dir: Path, data_dir: Path | None, port: int, want_app: s
     env = {**os.environ, "PYTHONUTF8": "1", "BIBLICA_UPDATE_DIR": str(tmp / "upd"),
            "BIBLICA_CHAT_STATE": str(tmp / "chat"), "BIBLICA_CHAT_CWD": str(tmp / "cwd"),
            "BIBLICA_CHAT_LOG": str(tmp / "chat.jsonl"), "BIBLICA_REPORTS": str(tmp / "reports.jsonl"),
-           "BIBLICA_PDF_CACHE": str(tmp / "pdf")}
+           "BIBLICA_PDF_CACHE": str(tmp / "pdf"),
+           # P8.14: without it the log of a test server on live data lands in <data>/logs
+           "BIBLICA_LOG_DIR": str(tmp / "logs")}
     if data_dir is not None:
         env["BIBLICA_DATA"] = str(data_dir)
-        env["HF_HUB_CACHE"] = str(data_dir / "models" / "hub")
+        if (data_dir / "models" / "hub").is_dir():      # the PC's data folder holds the models; the Mac's checkout does not
+            env["HF_HUB_CACHE"] = str(data_dir / "models" / "hub")
     try:
         r = subprocess.run([uv_exe(), "run", "--quiet", "--script", str(server), "--self-check"],
                            env=env, capture_output=True, text=True, timeout=1800)
@@ -375,8 +399,15 @@ def app_channel(ins: Install, st: Status) -> str:
     return "; ".join(results)
 
 
-def try_app(ins: Install, st: Status, cur: str, v: str, assets: dict) -> str:
-    st.set(state="downloading", channel="app", target=v)
+class StageRefused(ValueError):
+    """The release failed its signature or a sha256 (refused before anything is unpacked)."""
+
+
+def stage_app(ins: Install, v: str, assets: dict, key: Path | None = None) -> Path:
+    """P8.14 (moved out of try_app): download release `v`, check SHA256SUMS.sig (Ed25519) and every
+    sha256, unpack to app/<v> and return that folder. `key`: the public key to trust (default
+    install.json's trusted_key, else the installed app's signing.pub.pem). Raises StageRefused on
+    a bad signature or hash; the staging folder is always removed."""
     stage = ins.upd / "staging" / f"app-{v}"
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
@@ -388,13 +419,11 @@ def try_app(ins: Install, st: Status, cur: str, v: str, assets: dict) -> str:
             if len(parts) == 2 and parts[1].lstrip("*") in assets:
                 fetch(assets[parts[1].lstrip("*")], stage / parts[1].lstrip("*"))
         import verify as V                        # the INSTALLED app's verify.py and key
-        key = Path(ins.cfg.get("trusted_key") or (ins.app_root / "current" / "tools" / "release" / "signing.pub.pem"))
+        key = Path(key or ins.cfg.get("trusted_key") or (ins.app_root / "current" / "tools" / "release" / "signing.pub.pem"))
         try:
             V.verify_release(stage, V.load_public(key))
         except (OSError, ValueError) as e:
-            ins.refuse("app", v, f"signature: {e}")
-            st.event("app", "refused", v, f"Bản {v} bị từ chối: chữ ký hoặc mã sha256 không đúng ({e}).")
-            return "refused"
+            raise StageRefused(str(e)) from e
         dest = ins.app_root / v
         tmp = ins.app_root / f"{v}.tmp"
         shutil.rmtree(tmp, ignore_errors=True)
@@ -406,8 +435,38 @@ def try_app(ins: Install, st: Status, cur: str, v: str, assets: dict) -> str:
         shutil.rmtree(dest, ignore_errors=True)
         (tmp / f"biblica-app-{v}").rename(dest)
         shutil.rmtree(tmp, ignore_errors=True)
+        return dest
     finally:
         shutil.rmtree(stage, ignore_errors=True)
+
+
+def install_latest(ins: Install, key: Path | None = None, version: str | None = None) -> str:
+    """P8.14: the first install on the Mac: the newest release (or `version`) into app/<v> and
+    app/current -> <v>. Does nothing when an app is already current (the updater moves it on)."""
+    if ins.current_app and (ins.app_root / "current").exists():
+        return ins.current_app
+    rels = releases(ins)
+    pick = next(((v, a) for v, a in rels if version in (None, v)), None)
+    if not pick:
+        raise RuntimeError(f"no release {version or ''} found".replace("  ", " "))
+    v, assets = pick
+    ins.app_root.mkdir(parents=True, exist_ok=True)
+    try:
+        stage_app(ins, v, assets, key)
+    except StageRefused as e:
+        raise RuntimeError(f"release {v} refused: {e}") from e
+    set_current_link(ins.app_root, v)
+    return v
+
+
+def try_app(ins: Install, st: Status, cur: str, v: str, assets: dict) -> str:
+    st.set(state="downloading", channel="app", target=v)
+    try:
+        dest = stage_app(ins, v, assets)
+    except StageRefused as e:
+        ins.refuse("app", v, f"signature: {e}")
+        st.event("app", "refused", v, f"Bản {v} bị từ chối: chữ ký hoặc mã sha256 không đúng ({e}).")
+        return "refused"
     st.set(state="testing", channel="app", target=v)
     _, ddir = ins.current_data()
     live = status_of(ins.port) or {}
@@ -455,6 +514,8 @@ def prune_versions(app_root: Path, keep: set) -> None:
 # ---------------------------------------------------------------- data channel
 
 def data_channel(ins: Install, st: Status) -> str:
+    if ins.live_data is not None:             # P8.14: the Mac's server reads the checkout; no copy, no sync
+        return "live_data"
     src = ins.cfg.get("data_source")
     if not src:
         return "no_source"
@@ -593,6 +654,12 @@ def cycle(ins: Install, reason: str) -> dict:
     return out
 
 
+def applied_app(out: dict) -> bool:
+    """True when the app channel of a cycle applied a release (its result: "<v> applied", several
+    results joined by "; ")."""
+    return any(p.strip().endswith(" applied") for p in str(out.get("app") or "").split(";"))
+
+
 def watch(ins: Install, interval: float = HOURLY_S) -> None:
     req = ins.upd / "check-requested"
     seen = req.stat().st_mtime if req.exists() else 0.0
@@ -606,9 +673,13 @@ def watch(ins: Install, interval: float = HOURLY_S) -> None:
             reason = "logon" if nxt == 0 else "hourly"
         if reason:
             try:
-                cycle(ins, reason)
+                out = cycle(ins, reason)
             except RuntimeError as e:             # another updater holds the lock
                 log(str(e))
+                out = {}
+            if ins.exit_after_apply and applied_app(out):
+                log("app update applied: exiting so that the supervisor starts the new code")
+                return
             nxt = time.time() + interval
         time.sleep(POLL_S)
 
@@ -621,18 +692,27 @@ def main() -> int:
         except (AttributeError, ValueError):
             pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["watch", "check", "status"])
+    ap.add_argument("cmd", choices=["watch", "check", "status", "install-latest"])
     ap.add_argument("--root", type=Path)
     ap.add_argument("--interval", type=float, default=HOURLY_S)
+    ap.add_argument("--key", type=Path, help="install-latest: the public key to trust (signing.pub.pem)")
+    ap.add_argument("--version", help="install-latest: this release instead of the newest")
     a = ap.parse_args()
     ins = Install(a.root)
     if a.cmd == "status":
         print(json.dumps(Install._load(ins.upd / "status.json"), ensure_ascii=False, indent=1))
         return 0
+    if a.cmd == "install-latest":
+        try:
+            print(install_latest(ins, a.key, a.version))
+        except (RuntimeError, OSError, urllib.error.URLError) as e:
+            print(f"install-latest: {e}", file=sys.stderr)
+            return 1
+        return 0
     if a.cmd == "check":
         r = cycle(ins, "manual")
         print(json.dumps(r))
-        return 0 if all(v in ("up_to_date", "applied", "no_source", "refused_before") or v.endswith(" applied")
+        return 0 if all(v in ("up_to_date", "applied", "no_source", "refused_before", "live_data") or v.endswith(" applied")
                         for v in r.values()) else 2
     watch(ins, a.interval)
     return 0

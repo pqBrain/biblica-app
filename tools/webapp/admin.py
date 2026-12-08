@@ -422,7 +422,8 @@ def page(h) -> None:
                    ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"),
                    ("Referrer-Policy", "no-referrer"),
                    ("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-                    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+                    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; "
+                    "require-trusted-types-for 'script'; trusted-types biblica"),
                    ("Content-Length", str(len(body)))):
         h.send_header(k, val)
     h.end_headers()

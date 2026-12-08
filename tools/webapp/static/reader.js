@@ -13,6 +13,7 @@ import { citeStyle, setCiteStyle } from './state.js';
 import { LANG, copyRich, mdInline } from './text.js';
 import { READ_KEYS, WS, hashParams, wsHref } from './workspace.js';
 
+import { setHTML } from './html.js';
 export const ICON = {
   list: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13M3.5 10h13M3.5 15h13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
   chat: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-3.5 3v-3h0a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
@@ -112,7 +113,7 @@ export function ReaderText(r, p, why) {
   const flags = pg.flags || [];
   noteBook(m, p.book, pg.pdf_page, pg.printed_page);
   const go = pdf => { location.hash = wsHref({ book: p.book, pdf }); };
-  $('#rd').innerHTML = `
+  setHTML($('#rd'), `
   ${rdHead(m, qualityBadge(r.quality, flags.includes('review')))}
   <div class="rbar2"><button class="btn icon" id="prev" ${r.prev ? '' : 'disabled'} title="${tr('Previous page (←)')}" aria-label="${tr('Previous page')}">‹</button>
     <span class="tab">${pg.printed_page ? tr('p.') + ' ' + esc(pg.printed_page) + ' · ' : ''}pdf</span>
@@ -124,7 +125,7 @@ export function ReaderText(r, p, why) {
   <div class="rd-body">
     <section class="rd-text" aria-label="${tr('Text')}"><div class="card text" id="text">${renderPage(pg.markdown, p.hl, r)}</div></section>
     ${rdDrawer(m, pg, false, false)}
-  </div>`;
+  </div>`);
   $('#prev').onclick = () => r.prev && go(r.prev);
   $('#next').onclick = () => r.next && go(r.next);
   $('#jump').onchange = e => { const v = parseInt(/** @type {HTMLInputElement} */ (e.target).value, 10); if (v) go(v); };
@@ -142,7 +143,7 @@ export function ReaderPageless(r, p) {
   const [a, z] = r.lines || [1, 1];
   noteBook(m, p.book, null, null, a);
   const go = line => { location.hash = wsHref({ book: p.book, line }); };
-  $('#rd').innerHTML = `
+  setHTML($('#rd'), `
   ${rdHead(m, `<span class="chip pill warn" title="${tr('This source is a {k} file without page numbers', { k: esc(m.kind || 'DOCX / TXT') })}">${tr('No page numbers')} · ${esc(tr(LANG[m.lang] || m.lang || ''))}</span>`)}
   <div class="rbar2">
     <button class="btn" id="prev" ${r.prev_line ? '' : 'disabled'} title="${tr('Previous lines (←)')}">${tr('‹ Prev')}</button>
@@ -154,7 +155,7 @@ export function ReaderPageless(r, p) {
     <section class="rd-text" aria-label="${tr('Text')}"><div class="card text" id="text">${renderPage(r.markdown, p.hl, r)}</div>
       <p class="small mute" style="margin:8px 4px">${tr('No PDF page to show: this source is a {k} file.', { k: esc(m.kind || 'DOCX / TXT') })}</p></section>
     ${rdDrawer(m, { flags: [] }, false, false)}
-  </div>`;
+  </div>`);
   $('#prev').onclick = () => r.prev_line && go(r.prev_line);
   $('#next').onclick = () => r.next_line && go(r.next_line);
   bindDrawer();
@@ -197,7 +198,7 @@ export async function loadCite(book, pg) {
     if (!el.isConnected) return;
     const ct = c.citation;
     const full = ct ? ct.full_note : c.short, short = ct ? ct.short_note : c.short;
-    el.innerHTML = `<div class="label row" style="justify-content:space-between;align-items:center">${tr('Citation')}
+    setHTML(el, `<div class="label row" style="justify-content:space-between;align-items:center">${tr('Citation')}
         <select id="c-style" aria-label="${tr('Citation style')}" title="${tr('Citation style')}" style="width:auto">
           <option value="chicago" ${style === 'chicago' ? 'selected' : ''}>Chicago</option>
           <option value="biblicum" ${style === 'biblicum' ? 'selected' : ''}>${tr('Biblicum (PBI)')}</option></select></div>
@@ -207,12 +208,12 @@ export async function loadCite(book, pg) {
       ${ct && ct.bibliography ? `<details><summary class="small mute">${tr('Bibliography entry')}</summary><p style="margin-top:6px">${mdInline(ct.bibliography)}</p><button class="btn" id="cp-bib" style="width:100%;margin-top:6px">${tr('Copy bibliography')}</button></details>` : ''}
       ${c.warning ? `<p class="small" style="color:var(--warn);font-family:var(--sans)">${esc(c.warning)}</p>` : ''}
       ${c.note ? `<p class="small mute" style="font-family:var(--sans)">${esc(c.note)}</p>` : ''}
-      ${ct && (ct.missing || []).length ? `<p class="small mute" style="font-family:var(--sans)">${tr('Missing in the catalog:')} ${esc(ct.missing.join(', '))}</p>` : ''}`;
+      ${ct && (ct.missing || []).length ? `<p class="small mute" style="font-family:var(--sans)">${tr('Missing in the catalog:')} ${esc(ct.missing.join(', '))}</p>` : ''}`);
     $('#cp-full').onclick = () => copyRich(full);
     $('#cp-short').onclick = () => copyRich(short);
     if ($('#cp-bib') && ct) $('#cp-bib').onclick = () => copyRich(ct.bibliography);
     $('#c-style').onchange = e => { setCiteStyle(/** @type {HTMLSelectElement} */ (e.target).value); loadCite(book, pg); };
-  } catch (e) { el.innerHTML = `<div class="label">${tr('Citation')}</div><p class="err small">${esc(e.message)}</p>`; }
+  } catch (e) { setHTML(el, `<div class="label">${tr('Citation')}</div><p class="err small">${esc(e.message)}</p>`); }
 }
 
 export const SRC_LABEL = { local: 'PDF: local book folder', cached: 'PDF: cached from the shared folder', downloading: 'PDF: shared folder', remote: 'PDF: shared folder', range: 'PDF: shared folder, read in parts (large book)' };

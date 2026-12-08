@@ -83,6 +83,16 @@ def make_data_root(root: Path) -> None:
     c = sqlite3.connect(root / "build" / "catalog.sqlite")
     c.execute("create table books(id text primary key, title text)")
     c.execute("insert into books values ('ci-fixture-0001', 'CI fixture')")
+    # P8.14: the tables the server's search reads (empty): without them the model preload of a real
+    # server fails ("no such table: edition_people") and the server is not healthy
+    c.executescript("""
+      create table works (work_id text primary key, kind text);
+      create table series (series_id text primary key, name text);
+      create table people (person_id text primary key, family text, given text, display text);
+      create table edition_people (edition_id text, person_id text, role text, ord int);
+      create table editions (edition_id text primary key, work_id text, title text, subtitle text,
+        year int, original_year int, edition int, volume text, covers_range text, lang text,
+        publisher text, place text, series_id text, series_number text, host text, isbn text);""")
     c.commit()
     c.close()
     lib = root / "library" / "Commentari - Marco"

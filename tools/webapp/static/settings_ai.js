@@ -6,6 +6,7 @@
 import { $, esc, toast } from './dom.js';
 import { UILANG } from './i18n.js';
 
+import { setHTML } from './html.js';
 const L = {
   en: {
     h: 'AI for Biblica AI', intro: 'The first ready provider of this list answers; if it fails before writing, the next one does. Tick the ones to use and move them to change the order.',
@@ -115,7 +116,7 @@ export async function drawAi(scroll = false) {
   css();
   let s;
   try { s = await call('/api/admin/state'); } catch (e) {
-    box.innerHTML = `<h2>${esc(t('h'))}</h2><p class="st-desc">${esc(e.status === 403 ? t('local') : e.message)}</p>`;
+    setHTML(box, `<h2>${esc(t('h'))}</h2><p class="st-desc">${esc(e.status === 403 ? t('local') : e.message)}</p>`);
     return;
   }
   const st = Object.fromEntries((s.providers || []).map(p => [p.name, p]));
@@ -156,11 +157,11 @@ export async function drawAi(scroll = false) {
       <button class="btn sm" data-open="${n}" aria-expanded="${open}" aria-controls="ai-body-${n}">${esc(open ? t('close') : (st[n] && st[n].ok) || (s.keys || {})[n] ? t('edit') : t('setup'))}</button></div>
     <div class="ai-body" id="ai-body-${n}" ${open ? '' : 'hidden'}>${body(n)}</div></li>`;
   };
-  box.innerHTML = `<div class="st-ai-head"><h2>${esc(t('h'))}</h2>
+  setHTML(box, `<div class="st-ai-head"><h2>${esc(t('h'))}</h2>
       <span class="ai-now ${first ? 'ok' : 'warn'}" id="ai-active">${first ? '● ' + esc(t('active', { p: NAMES[first.name] || first.name })) : esc(t('none'))}</span></div>
     <p class="st-desc">${esc(t('intro'))}</p>
     <ol class="ai-list" id="ai-order" aria-label="${esc(t('order'))}">${all.map(row).join('')}</ol>
-    <p class="st-foot">${esc(t('storage', { ks: s.keystore || '' }))}</p>`;
+    <p class="st-foot">${esc(t('storage', { ks: s.keystore || '' }))}</p>`);
   wire(box);
   if (scroll) box.scrollIntoView({ block: 'start' });
 }
@@ -203,7 +204,7 @@ function wire(box) {
         const u = /** @type {HTMLInputElement} */ ($('#ai-url-' + n)); if (u) pc.base_url = u.value.trim();
         await call('/api/admin/config', { provider_cfg: pc }); toast(t('cfgSaved')); drawAi();
       } else if (d.test) runTest(d.test);
-    } catch (e) { const n = d.savekey || d.delkey || d.savecfg || d.test; if (n && out(n)) out(n).innerHTML = `<span class="err">${esc(e.message)}</span>`; else toast(e.message); }
+    } catch (e) { const n = d.savekey || d.delkey || d.savecfg || d.test; if (n && out(n)) setHTML(out(n), `<span class="err">${esc(e.message)}</span>`); else toast(e.message); }
   };
   box.onchange = ev => { const el = /** @type {HTMLInputElement} */ (ev.target); if (el.dataset.use) saveOrder(box).catch(e => toast(e.message)); };
   box.onkeydown = ev => {
@@ -214,9 +215,9 @@ function wire(box) {
 
 async function runTest(n) {
   const o = $('#ai-out-' + n); if (!o) return;
-  o.innerHTML = `<span class="spinner"></span>${esc(t('testing'))}`;
-  try { o.innerHTML = testLine(await call('/api/admin/test', { provider: n })); }
-  catch (e) { o.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  setHTML(o, `<span class="spinner"></span>${esc(t('testing'))}`);
+  try { setHTML(o, testLine(await call('/api/admin/test', { provider: n }))); }
+  catch (e) { setHTML(o, `<span class="err">${esc(e.message)}</span>`); }
 }
 
 export { KEYED };

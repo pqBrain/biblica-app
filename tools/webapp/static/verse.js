@@ -8,6 +8,7 @@ import { SCROLL, restoreScroll } from './state.js';
 import { cleanSnippet, cleanWord, genreClass, highlight, lemmaNote, osisLabel, pageLabel, readHref } from './text.js';
 import { narrow } from './workspace.js';
 
+import { setHTML } from './html.js';
 export const VERSION_ORDER = ['sblgnt', 'lxx_brenton', 'wlc', 'vulgate_clementine', 'kjv', 'asv', 'douay_rheims'];
 /** P8.3s: the versions by their names, never by their codes */
 export const VERSION_NAME = /** @type {Record<string, string>} */ ({
@@ -32,36 +33,36 @@ export async function Verse(p) {
   }
   CMP.ref = ref;
   const box = $('#res-sc') || view;              // P8.3s: the left pane of the workspace
-  box.innerHTML = `
+  setHTML(box, `
   <form class="vhead" id="vf"><label for="vref" class="label" style="position:absolute;left:-9999px">${tr('Passage')}</label>
     <input id="vref" type="text" value="${esc(ref ? osisLabel(ref.includes('.') ? ref : '') || ref : '')}" placeholder="Mc 4,26-29">
     <button class="btn primary">${tr('Open')}</button>
     <h1 id="vtitle">${ref ? esc(osisLabel(ref) || ref) : tr('Verse workspace')}</h1><span class="mute" id="vsub"></span>
     <button type="button" class="btn icon sm2 pane-hide" data-tg="res" data-hide="res" title="${tr('Hide the Results pane')}" aria-label="${tr('Hide the Results pane')}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </form>
-  <div id="vbody">${ref ? `<div class="card empty"><span class="spinner"></span>${tr('Loading…')}</div>` : `<div class="card empty">${tr('Type a verse or a pericope (any style: {ex}) to see the Greek, Latin and English texts side by side and every book that discusses it.', { ex: '<code>Mc 4,26-29</code>, <code>Mt 5:3-12</code>' })}</div>`}</div>`;
+  <div id="vbody">${ref ? `<div class="card empty"><span class="spinner"></span>${tr('Loading…')}</div>` : `<div class="card empty">${tr('Type a verse or a pericope (any style: {ex}) to see the Greek, Latin and English texts side by side and every book that discusses it.', { ex: '<code>Mc 4,26-29</code>, <code>Mt 5:3-12</code>' })}</div>`}</div>`);
   $('#vf').onsubmit = e => { e.preventDefault(); const v = $('#vref').value.trim(); if (v) location.hash = '#/verse?ref=' + encodeURIComponent(v); };
   if (!ref) { restoreScroll(); if (!narrow()) $('#vref').focus(); return; }
   const versions = p.versions || '';
   let bt, pm;
   try {
     [bt, pm] = await Promise.all([apiCached('/api/bible_text', { ref, versions }).catch(e => ({ error: e.message })), apiCached('/api/passage_map', { ref })]);
-  } catch (e) { SCROLL.locked = false; $('#vbody').innerHTML = `<div class="card empty err">${esc(e.message)}</div>`; return; }
+  } catch (e) { SCROLL.locked = false; setHTML($('#vbody'), `<div class="card empty err">${esc(e.message)}</div>`); return; }
   if (!$('#vbody')) return;
   $('#vtitle').textContent = osisLabel(pm.osis) || ref;
   if (!$('#vref').value || $('#vref').value === ref) $('#vref').value = osisLabel(pm.osis);
   const withRefs = (pm.books || []).filter(b => b.ref_hits > 0);
   const lab = osisLabel(pm.osis);
-  $('#vbody').innerHTML = `${bibleGrid(bt, pm, p)}
+  setHTML($('#vbody'), `${bibleGrid(bt, pm, p)}
     <div class="vview"><h2 class="vview-h">${tr('{n} books cite or comment it', { n: withRefs.length })}${pm.truncated ? ' ' + tr('(first 200)') : ''}</h2>
       <div class="vseg" role="tablist" aria-label="${tr('View by')}"><span class="vseg-l">${tr('View by')}</span><button type="button" role="tab" data-t="genre" aria-selected="${!['year', 'compare'].includes(p.tab)}">${tr('Genre')}</button><button type="button" role="tab" data-t="year" aria-selected="${p.tab === 'year'}">${tr('Year')}</button><button type="button" role="tab" data-t="compare" aria-selected="${p.tab === 'compare'}" id="cmp-tab">${cmpLabel()}</button></div>
       <span class="grow"></span>
       <a class="small vlink" data-pos-link href="#/search?${new URLSearchParams({ q: lab, group: 'author' })}">${tr('Authors’ positions →')}</a>
       <a class="small vlink" href="#/search?q=${encodeURIComponent(lab)}">${tr('Search all passages →')}</a></div>
-    <div id="vlist"></div>`;
+    <div id="vlist"></div>`);
   const draw = tab => {
     if (tab === 'compare') return drawCompare(ref, withRefs, pm);
-    $('#vlist').innerHTML = tab === 'year' ? byYear(withRefs, pm) : byGenre(withRefs, pm);
+    setHTML($('#vlist'), tab === 'year' ? byYear(withRefs, pm) : byGenre(withRefs, pm));
     restoreScroll();
   };
   const setTab = tab => {
@@ -128,10 +129,10 @@ export function bibleGrid(bt, pm, p) {
 export async function showWord(w) {
   const el = $('#wstudy'); if (!el || !w) return;
   verseState({ w });
-  el.innerHTML = `<div class="ws"><span class="spinner"></span>${tr('Word study of {w}…', { w: `<span class="serif">${esc(w)}</span>` })}</div>`;
+  setHTML(el, `<div class="ws"><span class="spinner"></span>${tr('Word study of {w}…', { w: `<span class="serif">${esc(w)}</span>` })}</div>`);
   let r;
-  try { r = await apiCached('/api/word', { w, k: 8 }); } catch (e) { el.innerHTML = `<div class="ws err">${esc(e.message)}</div>`; return; }
-  if (r.error) { el.innerHTML = `<div class="ws err">${esc(r.error)}</div>`; return; }
+  try { r = await apiCached('/api/word', { w, k: 8 }); } catch (e) { setHTML(el, `<div class="ws err">${esc(e.message)}</div>`); return; }
+  if (r.error) { setHTML(el, `<div class="ws err">${esc(r.error)}</div>`); return; }
   const lem = r.lemmas || [];
   const head = lem.length ? lem.map(l => `<span class="ws-lemma serif" lang="${esc(l.lang)}">${esc(l.lemma)}</span>${l.strong ? ` <span class="chip">${esc(l.strong)}</span>` : ''}${l.gloss ? ` <span class="ws-gloss">${esc(l.gloss)}</span>` : ''} <span class="mute small">${tr('{c} occurrences in {p} passages · {f} forms', { c: (l.count || 0).toLocaleString(), p: (l.chunks || 0).toLocaleString(), f: l.forms_in_corpus })}</span>`).join('<br>') : `<span class="mute">${tr('No lemma known for {w}: passages match this form, accents ignored.', { w: `<span class="serif">${esc(w)}</span>` })}</span>`;
   const forms = (r.forms || []).map(f => `<a class="chip ws-form serif" href="#/search?${new URLSearchParams({ q: f.form, lemma: '0' })}" title="${tr('{c} occurrences in {p} passages: search this form only', { c: f.count, p: f.chunks })}">${esc(f.form)} <span class="mute">${esc(f.count)}</span></a>`).join('');
@@ -141,12 +142,12 @@ export async function showWord(w) {
       <p class="hit-s">${highlight(cleanSnippet(h.snippet || ''), [w, ...(h.lemma_match || []).map(x => x.form)].join(' '))}</p>${lemmaNote(h)}</div>`;
   }).join('');
   const lq = lem[0] ? lem[0].lemma : w;
-  el.innerHTML = `<div class="ws" aria-label="${tr('Word study')}"><div class="ws-h"><span class="serif ws-word">${esc(w)}</span> → ${head}<span class="grow"></span><button type="button" class="btn" id="ws-close" style="height:26px;font-size:12px;padding:0 9px">${tr('Close')}</button></div>
+  setHTML(el, `<div class="ws" aria-label="${tr('Word study')}"><div class="ws-h"><span class="serif ws-word">${esc(w)}</span> → ${head}<span class="grow"></span><button type="button" class="btn" id="ws-close" style="height:26px;font-size:12px;padding:0 9px">${tr('Close')}</button></div>
     ${forms ? `<div class="ws-forms"><span class="label">${tr('Forms in the library')}${r.forms_total > (r.forms || []).length ? ' ' + tr('(top {n} of {t})', { n: (r.forms || []).length, t: r.forms_total }) : ''}</span> ${forms}</div>` : ''}
     ${r.note && UILANG === 'en' ? `<div class="mute small">${esc(r.note)}</div>` : ''}
     <div class="ws-hits">${hits || `<div class="mute">${tr('No passages.')}</div>`}</div>
-    <div class="small"><a href="#/search?${new URLSearchParams({ q: lq })}">${tr('Search all passages for {w} →', { w: esc(lq) })}</a> <span class="mute">${esc(r.elapsed_s)} s</span></div></div>`;
-  $('#ws-close').onclick = () => { el.innerHTML = ''; verseState({ w: '' }); };
+    <div class="small"><a href="#/search?${new URLSearchParams({ q: lq })}">${tr('Search all passages for {w} →', { w: esc(lq) })}</a> <span class="mute">${esc(r.elapsed_s)} s</span></div></div>`);
+  $('#ws-close').onclick = () => { setHTML(el, ''); verseState({ w: '' }); };
 }
 
 export function vbook(b, pm) {

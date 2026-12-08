@@ -1,5 +1,5 @@
 {
-  "//": "Dev only (P8.3j): type-check the front end's JSDoc with `npx -p typescript tsc -p tools/webapp`. Nothing is built; the browser loads static/*.js as they are.",
+  "//": "Dev only (P8.3j): type-check the front end's JSDoc with `npx -p typescript tsc -p tools/webapp`. Nothing is built; the browser loads static/*.js as they are. P8.15: the four strict flags that cost nothing are on; full `strict` is on in tsconfig.strict.json for the modules that pass it (html.js; the rest has about 700 implicit-any and null errors, a follow-up).",
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
@@ -9,6 +9,10 @@
     "moduleResolution": "bundler",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "strict": false,
+    "strictFunctionTypes": true,
+    "strictBindCallApply": true,
+    "alwaysStrict": true,
+    "noImplicitOverride": true,
     "noImplicitThis": true,
     "noUnusedLocals": true,
     "noFallthroughCasesInSwitch": true,
