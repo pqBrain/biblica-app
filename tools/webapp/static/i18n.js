@@ -21,7 +21,7 @@ export const VI = {
   'Showing {a} of {b} files.': 'Đang hiện {a} trên {b} tệp.',
   // P4.40 OCR pipeline status (Library sources card, #/pipeline)
   'OCR pipeline': 'Tiến trình OCR', 'Whole backlog': 'Toàn bộ sách tồn', 'Backlog ETA (estimate)': 'Dự kiến xong toàn bộ (ước tính)',
-  'Batch ETA (estimate)': 'Dự kiến xong lô (ước tính)', 'Batch plan': 'Kế hoạch lô', 'Batch queue': 'Hàng đợi các lô', 'Batch': 'Lô', 'Batch {b}': 'Lô {b}',
+  'account {n}': 'tài khoản {n}', 'Batch ETA (estimate)': 'Dự kiến xong lô (ước tính)', 'Batch plan': 'Kế hoạch lô', 'Batch queue': 'Hàng đợi các lô', 'Batch': 'Lô', 'Batch {b}': 'Lô {b}',
   'Batch {b} ended ({s}); no batch running': 'Lô {b} đã dừng ({s}); không có lô nào đang chạy',
   'Batch {b} is running but the Kaggle worker has been silent for {d} (it posts every 5 min).': 'Lô {b} đang chạy nhưng máy Kaggle im lặng đã {d} (bình thường cứ 5 phút báo một lần).',
   'At this rate the batch will not finish before Kaggle’s 12-hour cut-off; the rest runs in a later batch.': 'Với tốc độ này lô sẽ không xong trước giờ Kaggle cắt (12 giờ); phần còn lại chạy ở lô sau.',

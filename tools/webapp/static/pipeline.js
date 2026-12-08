@@ -64,18 +64,23 @@ export function model(events, now) {
   ev.sort((a, b) => a.at - b.at);
   const last = /** @param {(e: Ev) => boolean} f */ f => { for (let i = ev.length - 1; i >= 0; i--) if (f(ev[i])) return ev[i]; return null; };
   const mac = last(e => e.event === 'mac');
-  const runner = last(e => e.event === 'runner');
+  // P4.40 lanes (owner 2026-12-08): one per Kaggle account; lane 1 is the owner's, older runner
+  // messages carry no lane
+  /** @param {number} n */
+  const runnerOf = n => last(e => e.event === 'runner' && (Number(e.lane) || 1) === n);
+  const runner = runnerOf(1);
   const work = ev.filter(e => e.worker || ['kernel', 'kaggle_status'].includes(e.event));
   const lastWork = work[work.length - 1] || null;
   const isProg = /** @param {Ev} e */ e => PROGRESS.includes(e.event) && n0(e.pages_done) !== null;
   /** @param {string} b */
   const ofBatch = b => work.filter(e => String(e.batch || '') === b);
 
-  const batch = String((runner && runner.current) || (lastWork && lastWork.batch) || '');
-  const done = runner && runner.done && typeof runner.done === 'object' ? runner.done : {};
-  const queue = runner && Array.isArray(runner.queue) ? runner.queue.filter(q => q && typeof q === 'object') : [];
+  /** @param {any} rn @param {string} batch */
+  const laneOf = (rn, batch) => {
+  const done = rn && rn.done && typeof rn.done === 'object' ? rn.done : {};
+  const queue = rn && Array.isArray(rn.queue) ? rn.queue.filter(q => q && typeof q === 'object') : [];
   const qOf = /** @param {string} b */ b => queue.find(q => String(q.batch) === b) || null;
-
+  const runner = rn;
   /** @type {any} */
   let cur = null;
   if (batch) {
@@ -113,6 +118,14 @@ export function model(events, now) {
     };
   }
 
+  return { runner: rn, batch, done, queue, cur };
+  };
+  const L1 = laneOf(runner, String((runner && runner.current) || (lastWork && lastWork.batch) || ''));
+  const r2 = runnerOf(2);
+  const L2 = r2 ? laneOf(r2, String(r2.current || '')) : null;
+  const lanes = [{ lane: 1, ...L1 }].concat(L2 ? [{ lane: 2, ...L2 }] : []);
+  const { batch, done, queue, cur } = L1;
+
   // the backlog: the Mac's ledger, plus the pages Kaggle did in batches the Mac has not imported yet
   /** @type {any} */
   let backlog = null;
@@ -131,7 +144,7 @@ export function model(events, now) {
     extra = Math.min(extra, open);
     const fin = g('done') + g('needs_review') + g('skipped');
     const remaining = Math.max(0, open - extra);
-    const rate = cur && cur.running ? cur.rate : 0;
+    const rate = lanes.reduce((t, l) => t + (l.cur && l.cur.running ? l.cur.rate : 0), 0);
     backlog = {
       total, fin, extra, remaining, failed: g('failed'), pct: clamp(fin + extra, total), rate,
       eta: rate > 0 && remaining > 0 ? now + remaining / rate * HOUR : null,
@@ -149,7 +162,7 @@ export function model(events, now) {
   if (cur && cur.running && cur.lastAt && now - cur.lastAt > WORKER_SILENT && (cur.live || (runner && runner.current === batch)))
     warn.push(tr('Batch {b} is running but the Kaggle worker has been silent for {d} (it posts every 5 min).', { b: batch, d: dur(now - cur.lastAt) }));
   if (cur && cur.overCut) warn.push(tr('At this rate the batch will not finish before Kaggle’s 12-hour cut-off; the rest runs in a later batch.'));
-  return { ev, mac, runner, cur, backlog, ages, warn, queue, done, batch, now };
+  return { ev, mac, runner, cur, backlog, ages, warn, queue, done, batch, now, lanes };
 }
 
 /* ---------- pieces ---------- */
@@ -292,7 +305,8 @@ function drawPage() {
   if (d.stale) parts.push(`<div class="pl-warn">${tr('Feed unreachable: showing the data read at {t}.', { t: hm(d.fetched_at) })}</div>`);
   for (const w of m.warn) parts.push(`<div class="pl-warn">⚠ ${esc(w)}</div>`);
   parts.push(`<div class="pl-status pl-status-big">${statusLine(m)}</div>`);
-  parts.push(backlogCard(m), batchCard(m), queueCard(m));
+  parts.push(backlogCard(m));
+  for (const l of m.lanes) parts.push(batchCard({ ...m, ...l, lane: l.lane, multi: m.lanes.length > 1 }), queueCard({ ...m, ...l, lane: l.lane, multi: m.lanes.length > 1 }));
   parts.push(`<div class="pl-cols">${macCard(m)}${enginesCard(m)}</div>`);
   parts.push(eventsCard(m));
   body.innerHTML = parts.join('');
@@ -332,7 +346,7 @@ function batchCard(m) {
   const bookPct = clamp(c.bookDone, c.bookPages);
   const cutLeft = c.cutoff ? c.cutoff - m.now : null;
   return `<section class="card pl-card">
-    <div class="pl-card-h"><h2 class="pl-h2">${tr('Kaggle batch {b}', { b: esc(c.batch) })} ${chip(c.running ? (c.state || 'running') : c.state || 'ended')}</h2><span class="pl-big tab">${pctTxt(c.pct)}</span></div>
+    <div class="pl-card-h"><h2 class="pl-h2">${tr('Kaggle batch {b}', { b: esc(c.batch) })}${m.multi ? ' · ' + tr('account {n}', { n: m.lane }) : ''} ${chip(c.running ? (c.state || 'running') : c.state || 'ended')}</h2><span class="pl-big tab">${pctTxt(c.pct)}</span></div>
     ${c.total ? pbar(c.pct, c.running ? 'live' : '', tr('Batch {b}', { b: esc(c.batch) })) : ''}
     ${!c.live ? `<p class="small mute">${tr('No page progress from this batch yet (setup, or a run without progress messages).')}${c.note ? ' · ' + esc(c.note) : ''}</p>` : ''}
     ${c.book ? `<div class="pl-book"><div class="pl-sum-lab small"><span>${tr('Current book')}: <b class="pl-bk">${esc(c.book)}</b></span><span class="tab">${num(c.bookDone)} / ${num(c.bookPages)}</span></div>${pbar(bookPct, 'thin')}</div>` : ''}
@@ -365,7 +379,7 @@ function queueCard(m) {
   }).join('');
   const qp = rows.filter(r => /queued|wait|staged/i.test(String(r.state || ''))).reduce((s, r) => s + (n0(r.pages) || 0), 0);
   return `<section class="card pl-card">
-    <div class="pl-card-h"><h2 class="pl-h2">${tr('Batch queue')}</h2>${qp ? `<span class="small mute">${tr('{n} pages waiting', { n: num(qp) })}</span>` : ''}</div>
+    <div class="pl-card-h"><h2 class="pl-h2">${tr('Batch queue')}${m.multi ? ' · ' + tr('account {n}', { n: m.lane }) : ''}</h2>${qp ? `<span class="small mute">${tr('{n} pages waiting', { n: num(qp) })}</span>` : ''}</div>
     <div class="pl-tw"><table class="src-t pl-t"><thead><tr><th>${tr('Batch')}</th><th class="num">${tr('Books')}</th><th class="num">${tr('Pages')}</th><th>${tr('Status')}</th><th>${tr('Start')}</th><th>${tr('End')}</th></tr></thead>
     <tbody>${body}</tbody></table></div>
     ${m.runner ? `<div class="small mute">${tr('From the GitHub runner at {t}.', { t: esc(hm(m.runner.at)) })}</div>` : ''}
