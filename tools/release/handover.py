@@ -12,7 +12,10 @@ shared OneDrive (P8.5d-handover; it replaces the USB stick).
     uv run tools/release/handover.py unpack <file or share link> <folder> [--pubkey <pem>]
 
 The bundle `biblica-handover.json` holds web.json, chat_about.md, the tunnel config.yml and
-the tunnel credentials. Its format is:
+the tunnel credentials. P8.23 (decision 0117, server switch): when the owner made the PC its own
+tunnel (`~/.config/biblica/pc-tunnel/config.yml`), that tunnel is packed instead of the Mac's, and
+`pc-switch.json` (machine name, health host, heartbeat URL) and the Worker's heartbeat secret
+(`admin-worker-heartbeat.secret`) go along as `switch.json` and `heartbeat.secret`. Its format is:
 
     {"format": 1, "kind": "biblica-handover", "id": <random>, "created_at": ...,
      "kdf": {"name": "scrypt", "n": 131072, "r": 8, "p": 1, "salt": <b64>},
@@ -98,7 +101,8 @@ def header_of(b: dict) -> dict:
 # ---------------------------------------------------------------- pack (owner's Mac)
 
 def collect(home: Path | None = None) -> dict[str, bytes]:
-    """web.json, chat_about.md, tunnel/config.yml and tunnel/<id>.json from this Mac."""
+    """web.json, chat_about.md, tunnel/config.yml and tunnel/<id>.json from this Mac; P8.23: the PC's own
+    tunnel when `~/.config/biblica/pc-tunnel/config.yml` exists, plus switch.json and heartbeat.secret."""
     import re
     home = home or Path.home()
     cfg, cf = home / ".config" / "biblica", home / ".cloudflared"
@@ -109,7 +113,14 @@ def collect(home: Path | None = None) -> dict[str, bytes]:
     out["web.json"] = web.read_bytes()
     if (cfg / "chat_about.md").is_file():
         out["chat_about.md"] = (cfg / "chat_about.md").read_bytes()
-    yml = cf / "config.yml"
+    # P8.23: a PC with a tunnel of its own (so the Mac and the PC can be switched); without one, the Mac's tunnel
+    # as before (decision 0061: one connector, the Mac retired at the cutover)
+    yml = cfg / "pc-tunnel" / "config.yml"
+    if not yml.is_file():
+        yml = cf / "config.yml"
+    for src, name in (("pc-switch.json", "switch.json"), ("admin-worker-heartbeat.secret", "heartbeat.secret")):
+        if (cfg / src).is_file():
+            out[name] = (cfg / src).read_bytes()
     if yml.is_file():
         text = yml.read_text(encoding="utf-8")
         tid = (re.search(r"(?m)^tunnel:\s*(\S+)", text) or [None, None])[1]

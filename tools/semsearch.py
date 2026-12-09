@@ -561,14 +561,17 @@ def _log(msg: str) -> None:
     print(msg, flush=True)
 
 
-def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_log) -> dict:
-    """Chunk and embed `files`; returns counts and timings."""
+def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_log,
+                rel_of=None) -> dict:
+    """Chunk and embed `files`; returns counts and timings. `rel_of(path)` gives the path
+    stored in the index when the file is read from elsewhere (P8.21: a book package's library
+    file, written to a staging folder before it goes live); default `rel(path)`."""
     import numpy as np
     st = {"files": 0, "skipped": 0, "chunks": 0, "embedded": 0, "reused": 0, "dropped": 0,
           "embed_s": 0.0, "chunk_s": 0.0}
     known = dict(con.execute("select path, key from files"))
     for path in files:
-        r = rel(path)
+        r = rel_of(path) if rel_of else rel(path)
         if known.get(r) == file_key(path, LS.front(path)):
             st["skipped"] += 1
             continue

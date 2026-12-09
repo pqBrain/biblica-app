@@ -113,6 +113,7 @@ FILES = (("build/index/semsearch.sqlite", 2 * MiB),
          ("build/index/semsearch.lemmas.sqlite", 4 * MiB),
          ("build/index/semsearch.vecq.sqlite", 16 * MiB),      # P6.4c fast KNN (exact KNN without it)
          ("build/index/citations.sqlite", 16 * MiB),           # P7.1 citation graph (tool answers not_available without it)
+         ("build/index/packages.json", 16 * MiB),              # P8.21 book packages this data holds (bookpkg.py)
          ("build/catalog.sqlite", 16 * MiB),
          ("build/open/verses.sqlite", 16 * MiB),
          ("build/open/lemmas.sqlite", 16 * MiB),

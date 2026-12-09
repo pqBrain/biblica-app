@@ -34,6 +34,7 @@ import argparse
 import collections
 import json
 import multiprocessing as mp
+import os
 import re
 import sqlite3
 import sys
@@ -120,6 +121,10 @@ def file_refs(args) -> list[tuple]:
     if not rows:
         return []
     f = Path(path) if Path(path).is_absolute() else ROOT / path
+    if not Path(path).is_absolute() and os.environ.get("BIBLICA_DATA"):     # P8.21: a data root
+        d = Path(os.environ["BIBLICA_DATA"]).expanduser() / path              # outside the checkout
+        if d.exists():
+            f = d
     try:
         flines = f.read_text(encoding="utf-8").split("\n")
     except OSError:

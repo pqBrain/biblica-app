@@ -87,6 +87,17 @@
   Install the tunnel connector but leave it off (tests, or a PC installed ahead of the cutover).
 .PARAMETER StartTunnel
   Kept for older command lines: the tunnel starts by default now.
+.PARAMETER HealthHost
+  P8.23 server switch (decision 0117): the host name of this machine's own tunnel where only
+  /api/version is routed (for example pc-origin.<zone>), checked by /admin before it switches the
+  site to this machine. Default: `health_host` of switch.json in the owner's bundle.
+.PARAMETER MachineName
+  P8.23: this machine's name in /admin (heartbeat). Default: `machine` of switch.json, else pc-server.
+.PARAMETER PackagesSource
+  P8.21/P8.23: where the updater takes per-book data packages from, written to install.json
+  `packages_source`: the synced `Biblica/work/packages` folder or its share link. Default: the value
+  already in install.json, else none (the updater then looks for `work/packages` next to a local
+  data folder).
 .PARAMETER ClaudeVersion
   The Claude Code CLI for "Hỏi Biblica" (P8.5g): `stable` (default), `latest` or an exact
   version, passed to the official installer (https://claude.ai/install.ps1); winget
@@ -137,6 +148,9 @@ param(
     [string]$WorkHours = '07-19',
     [switch]$StartTunnel,
     [switch]$NoTunnel,
+    [string]$HealthHost,
+    [string]$MachineName,
+    [string]$PackagesSource,
     [switch]$SetPowerPlan,
     [switch]$SkipTools,
     [string]$ClaudeVersion = 'stable',
@@ -793,6 +807,25 @@ function Format-Link([string]$s) {
 $ConfigDir = Join-Path $env:USERPROFILE '.config\biblica'
 $CfDir = Join-Path $env:USERPROFILE '.cloudflared'
 
+# P8.23 (decision 0117): the Mac <-> PC server switch. switch.json (in the owner's bundle, then kept in $ConfigDir)
+# names this machine in /admin, its health host (the tunnel routes only /api/version there) and the heartbeat URL;
+# heartbeat.secret is the admin Worker's HEARTBEAT_SECRET. Both optional: without them nothing changes.
+function Get-SwitchConfig {
+    $s = @{}
+    foreach ($src in @((Join-Path $ConfigDir 'switch.json'), $(if ($ConfigFrom) { Join-Path $ConfigFrom 'switch.json' }))) {
+        if ($src -and (Test-Path -LiteralPath $src)) {
+            $j = [System.IO.File]::ReadAllText($src, $Utf8) | ConvertFrom-Json
+            foreach ($p in $j.PSObject.Properties) { if ($p.Value) { $s[$p.Name] = ([string]$p.Value).Trim() } }
+        }
+    }
+    if ($HealthHost) { $s['health_host'] = $HealthHost.Trim().ToLowerInvariant() }
+    if ($MachineName) { $s['machine'] = $MachineName.Trim().ToLowerInvariant() }
+    if ($s['health_host'] -and $s['health_host'] -cnotmatch '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$') { throw "switch.json: health_host is not a host name" }
+    if ($s['machine'] -and $s['machine'] -cnotmatch '^[a-z0-9][a-z0-9._-]{0,39}$') { throw 'switch.json: machine: 1-40 characters a-z 0-9 . _ -' }
+    if ($s['heartbeat_url'] -and $s['heartbeat_url'] -cnotmatch '^https://[a-z0-9.-]+/admin/api/heartbeat$') { throw 'switch.json: heartbeat_url must be https://<public_host>/admin/api/heartbeat' }
+    return $s
+}
+
 function Invoke-WithStdin([string]$Exe, [string[]]$Arguments, [string]$Stdin) {
     # Run a program with one line on stdin (a secret: never in argv or the environment).
     # Windows PowerShell 5.1 does not pass piped input reliably to a native program that
@@ -965,9 +998,10 @@ function Invoke-ConfigImport {
         Register-BiblicaTask 'Biblica Tunnel' $cf "tunnel --config `"$(Join-Path $CfDir 'config.yml')`" run" (-not $NoTunnel) @($logon)
         if (-not $NoTunnel) {
             Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tunnel'
-            Add-Warning 'Tunnel trên máy này ĐANG CHẠY. Nếu máy Mac vẫn còn phục vụ trang web, hãy báo người quản trị chạy mac_retire.sh ngay (tools/release/cutover.md).'
+            Add-TunnelNotice
         } else { Add-Summary 'Tunnel: đã đăng ký, đang tắt (-NoTunnel).' }
     }
+    Install-Heartbeat
     if (-not $NoStart) { Restart-BiblicaServer }
     Add-Summary 'Đã nhập cấu hình từ máy Mac; máy chủ khởi động lại để dùng cấu hình mới.'
 }
@@ -988,6 +1022,24 @@ function Install-Config {
     if ($PdfLink) { $cfg['pdf_source_link'] = $PdfLink; if (-not $cfg.ContainsKey('pdf_source_mode')) { $cfg['pdf_source_mode'] = 'auto' } }
     if ($PublicHost) { $cfg['public_hosts'] = [string[]]$PublicHost }
     if ($cfg.ContainsKey('public_hosts')) { $cfg['public_hosts'] = [string[]]@($cfg['public_hosts']) }
+    $sw = Get-SwitchConfig
+    if ($sw['health_host']) {
+        # P8.23: the server answers a request that came through the tunnel only for a host it knows (server.py
+        # classify); the health host goes last, so the first public host stays the site's
+        $cfg['public_hosts'] = [string[]]@(@(@($cfg['public_hosts']) + $sw['health_host']) | Where-Object { $_ } | Select-Object -Unique)
+    }
+    # P8.23: keep switch.json and the heartbeat secret from the bundle (the bundle's plain copies are deleted after this)
+    if ($sw.Count) {
+        $swPath = Join-Path $ConfigDir 'switch.json'
+        Write-TextFile $swPath (([pscustomobject]$sw) | ConvertTo-Json)
+        Set-PrivateAcl $swPath
+    }
+    $hbSrc = if ($ConfigFrom) { Join-Path $ConfigFrom 'heartbeat.secret' } else { $null }
+    if ($hbSrc -and (Test-Path -LiteralPath $hbSrc)) {
+        $hbDst = Join-Path $ConfigDir 'admin-worker-heartbeat.secret'
+        Copy-Item -LiteralPath $hbSrc -Destination $hbDst -Force
+        Set-PrivateAcl $hbDst
+    }
     if (-not ($cfg.ContainsKey('web_token') -and $cfg['web_token'])) {
         # P8.5l: a web.json made here when there is no bundle: a random key of its own (43
         # characters, the server's minimum is 32), used only if the key gate is turned on later
@@ -1006,6 +1058,15 @@ function Install-Config {
     $hasLink = [bool]($cfg.ContainsKey('pdf_source_link') -and $cfg['pdf_source_link'])
     Add-Summary ("Cấu hình: $webPath" + $(if ($hasLink) { ' (có đường dẫn thư mục PDF)' } else { ' (chưa có đường dẫn thư mục PDF: đặt trong trang Cài đặt nếu cần)' }))
     if (-not (@($cfg['public_hosts']) | Where-Object { $_ })) { Add-Summary (Get-LocalOnlyNotice) }
+}
+
+function Add-TunnelNotice {
+    # P8.23: a tunnel of its own (switch.json with a health host) only takes the site when /admin switches the DNS
+    if ((Get-SwitchConfig)['health_host']) {
+        Add-Summary 'Tunnel riêng của máy này đang chạy (dự phòng). Site chỉ chuyển sang máy này khi quản trị viên bấm "Chuyển máy chủ" trong /admin.'
+    } else {
+        Add-Warning 'Tunnel trên máy này ĐANG CHẠY. Nếu máy Mac vẫn còn phục vụ trang web, hãy báo người quản trị chạy mac_retire.sh ngay (tools/release/cutover.md).'
+    }
 }
 
 function Install-Tunnel {
@@ -1028,8 +1089,12 @@ function Install-Tunnel {
     $credDst = Join-Path $CfDir $cred.Name
     Copy-Item -LiteralPath $cred.FullName -Destination $credDst -Force
     Set-PrivateAcl $credDst
-    $lines = @('# Biblica tunnel connector (written by install.ps1, P8.5d)', "tunnel: $tunnel", "credentials-file: $credDst", 'no-autoupdate: true', 'ingress:')
-    foreach ($h in $hosts) { $lines += "  - hostname: $h"; $lines += "    service: http://127.0.0.1:$Port" }
+    # P8.23: metrics on a fixed local port (the heartbeat reads /ready there), and the health host routes only
+    # /api/version, so /admin can check this machine through its own tunnel before it switches the site here
+    $hh = (Get-SwitchConfig)['health_host']
+    $lines = @('# Biblica tunnel connector (written by install.ps1, P8.5d; P8.23 metrics and health host)', "tunnel: $tunnel", "credentials-file: $credDst", 'no-autoupdate: true', 'metrics: 127.0.0.1:20241', 'ingress:')
+    foreach ($h in $hosts) { if ($h -eq $hh) { continue }; $lines += "  - hostname: $h"; $lines += "    service: http://127.0.0.1:$Port" }
+    if ($hh) { $lines += "  - hostname: $hh"; $lines += '    path: "^/api/version$"'; $lines += "    service: http://127.0.0.1:$Port" }
     $lines += '  - service: http_status:404'
     $cfgPath = Join-Path $CfDir 'config.yml'
     Write-TextFile $cfgPath (($lines -join "`n") + "`n")
@@ -1141,11 +1206,69 @@ function Write-InstallConfig {
     $cfg = [ordered]@{ port = $Port; test_port = $tp; repo = $Repo; work_hours = $WorkHours; written_at = (Get-Date).ToUniversalTime().ToString('s') + 'Z' }
     $src = if ($DataSource) { $DataSource } elseif ($old.ContainsKey('data_source')) { $old['data_source'] } else { $null }
     if ($src) { $cfg['data_source'] = $src }
+    $pkg = if ($PackagesSource) { $PackagesSource.Trim() } elseif ($old.ContainsKey('packages_source')) { $old['packages_source'] } else { $null }
+    if ($pkg) { $cfg['packages_source'] = $pkg }
     if ($UpdateReleaseDir) { $cfg['release_dir'] = $UpdateReleaseDir }
     if ($TrustedKeyFile) { $cfg['trusted_key'] = $TrustedKeyFile }
     if ($TrustedDataKeyFile) { $cfg['trusted_data_key'] = $TrustedDataKeyFile }
     Write-TextFile $path ($cfg | ConvertTo-Json -Depth 4)
     Set-PrivateAcl $path                          # a share link in data_source is a capability
+}
+
+$HeartbeatLauncher = @'
+# Biblica heartbeat launcher (written by install.ps1, P8.23). Task Scheduler runs it at logon.
+# It runs app\current\tools\admin-worker\heartbeat.py --loop 60: this machine's heartbeat to the always-on
+# /admin, with its own tunnel for the Mac <-> PC switch (decision 0117), and starts it again if it stops.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$logDir = Join-Path $root 'logs'
+New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+$env:Path = (@((Join-Path $root 'bin'), (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'), (Join-Path $env:USERPROFILE '.local\bin'), [Environment]::GetEnvironmentVariable('Path', 'User'), [Environment]::GetEnvironmentVariable('Path', 'Machine')) | Where-Object { $_ }) -join ';'
+$env:UV_PYTHON = '__PYTHON__'; $env:UV_PYTHON_PREFERENCE = 'only-managed'; $env:UV_NO_BUILD = '1'
+$uv = (Get-Command uv.exe -ErrorAction Stop).Source
+$env:PYTHONUTF8 = '1'
+$cfg = Join-Path $env:USERPROFILE '.config\biblica'
+$tunnelCfg = Join-Path $env:USERPROFILE '.cloudflared\config.yml'
+while ($true) {
+    $stamp = Get-Date -Format 'yyyyMMdd'
+    $hb = Join-Path $root 'app\current\tools\admin-worker\heartbeat.py'
+    $a = @('run', '--quiet', '--script', "`"$hb`"", '--loop', '60', '--machine', '__MACHINE__', '--kind', 'server', '--url', '__URL__',
+        '--secret-file', "`"$(Join-Path $cfg 'admin-worker-heartbeat.secret')`"", '--version-from', 'http://127.0.0.1:__PORT__/api/version',
+        '--admins-config-dir', "`"$cfg`"", '--tunnel-config', "`"$tunnelCfg`"", '--tunnel-ready-url', 'http://127.0.0.1:20241/ready'__HEALTH__)
+    $p = Start-Process -FilePath $uv -ArgumentList $a -WindowStyle Hidden -PassThru `
+        -RedirectStandardOutput (Join-Path $logDir "heartbeat-$stamp.out.log") -RedirectStandardError (Join-Path $logDir "heartbeat-$stamp.err.log")
+    $p.WaitForExit()
+    Add-Content -LiteralPath (Join-Path $logDir 'launcher.log') -Value "$(Get-Date -Format s) heartbeat exited with $($p.ExitCode)"
+    Start-Sleep -Seconds 60
+}
+'@
+
+function Install-Heartbeat {
+    # P8.23 (decision 0117): the task "Biblica Heartbeat", when the owner's bundle brought the heartbeat secret.
+    # The URL: switch.json heartbeat_url, else https://<first public host>/admin/api/heartbeat.
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
+    $secret = Join-Path $ConfigDir 'admin-worker-heartbeat.secret'
+    if (-not (Test-Path -LiteralPath $secret)) { Write-Verbose 'no heartbeat secret: no heartbeat task'; return }
+    $sw = Get-SwitchConfig
+    $url = $sw['heartbeat_url']
+    if (-not $url) {
+        $webPath = Join-Path $ConfigDir 'web.json'
+        $first = if (Test-Path -LiteralPath $webPath) { @(([System.IO.File]::ReadAllText($webPath, $Utf8) | ConvertFrom-Json).public_hosts) | Select-Object -First 1 } else { $null }
+        if ($first -and ([string]$first).ToLowerInvariant() -cmatch '^[a-z0-9.-]+$') { $url = "https://$(([string]$first).ToLowerInvariant())/admin/api/heartbeat" }
+    }
+    if (-not $url) { Add-Warning 'Heartbeat: chưa bật (không biết địa chỉ trang, cần public_hosts trong web.json).'; return }
+    $machine = if ($sw['machine']) { $sw['machine'] } else { 'pc-server' }
+    $health = if ($sw['health_host']) { ", '--health-url', 'https://$($sw['health_host'])/api/version'" } else { '' }
+    $runner = Join-Path $InstallRoot 'run-heartbeat.ps1'
+    if (-not $PSCmdlet.ShouldProcess($runner, 'write the heartbeat launcher and register Biblica Heartbeat')) { return }
+    Write-TextFile $runner ($HeartbeatLauncher.Replace('__PYTHON__', $Python).Replace('__PORT__', "$Port").Replace('__MACHINE__', $machine).Replace('__URL__', $url).Replace('__HEALTH__', $health))
+    if ($NoTasks) { return }
+    $logon = New-ScheduledTaskTrigger -AtLogOn -User "$($env:USERDOMAIN)\$($env:USERNAME)"
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    Register-BiblicaTask 'Biblica Heartbeat' $ps "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$runner`"" $true @($logon)
+    if (-not $NoStart) { Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Heartbeat' }
+    Add-Summary "Heartbeat: máy $machine báo về trang /admin mỗi phút$(if ($sw['health_host']) { ', kèm tunnel riêng (chuyển máy chủ được từ /admin)' })."
 }
 
 function Install-TaskSet {
@@ -1510,6 +1633,7 @@ try {
         Write-Step 'Tác vụ tự chạy và nguồn điện'; Write-InstallProgress 'tasks' 'Tác vụ tự chạy và nguồn điện'
         Write-InstallConfig
         Install-TaskSet $haveTunnel $cloudflared
+        Install-Heartbeat
         if (-not $NoTasks) {
             try { Install-BiblicaShortcut }
             catch { Add-Warning "Chưa tạo được lối tắt trong Start và trên Desktop ($($_.Exception.Message)); mở Biblica bằng biểu tượng chữ B cạnh đồng hồ." }
@@ -1517,7 +1641,7 @@ try {
         Set-Power
         if (-not $NoTunnel -and $haveTunnel -and -not $NoTasks -and -not $NoStart -and $PSCmdlet.ShouldProcess('Biblica Tunnel', 'start')) {
             Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Biblica Tunnel'
-            Add-Warning 'Tunnel trên máy này ĐANG CHẠY. Nếu máy Mac vẫn còn phục vụ trang web, hãy báo người quản trị chạy mac_retire.sh ngay (tools/release/cutover.md).'
+            Add-TunnelNotice
         }
 
         Write-Step 'Kiểm tra'; Write-InstallProgress 'checks' 'Kiểm tra'

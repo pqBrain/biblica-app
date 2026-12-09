@@ -126,3 +126,21 @@ def test_collect_reads_the_owner_files(tmp_path):
     (home / ".cloudflared" / "config.yml").write_text(f"tunnel: abc\ncredentials-file: {home}/.cloudflared/abc.json\n")
     f = H.collect(home)
     assert sorted(f) == ["chat_about.md", "tunnel/abc.json", "tunnel/config.yml", "web.json"]
+
+
+def test_collect_prefers_the_pcs_own_tunnel_and_packs_the_switch_files(tmp_path):
+    # P8.23 (decision 0117): the PC gets a tunnel of its own, its switch settings and the heartbeat secret
+    home = tmp_path / "home"
+    cfg = home / ".config" / "biblica"
+    (cfg / "pc-tunnel").mkdir(parents=True)
+    (cfg / "web.json").write_text("{}")
+    (home / ".cloudflared").mkdir()
+    (home / ".cloudflared" / "mac.json").write_text("{}")
+    (home / ".cloudflared" / "config.yml").write_text(f"tunnel: mac\ncredentials-file: {home}/.cloudflared/mac.json\n")
+    (cfg / "pc-tunnel" / "pc.json").write_text('{"pc": 1}')
+    (cfg / "pc-tunnel" / "config.yml").write_text(f"tunnel: pc\ncredentials-file: {cfg}/pc-tunnel/pc.json\n")
+    (cfg / "pc-switch.json").write_text('{"machine": "pc-server"}')
+    (cfg / "admin-worker-heartbeat.secret").write_text("s")
+    f = H.collect(home)
+    assert sorted(f) == ["heartbeat.secret", "switch.json", "tunnel/config.yml", "tunnel/pc.json", "web.json"]
+    assert f["tunnel/pc.json"] == b'{"pc": 1}'

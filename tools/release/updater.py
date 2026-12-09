@@ -593,6 +593,85 @@ def data_channel(ins: Install, st: Status) -> str:
     return "rolled_back"
 
 
+def fetch_share_packages(ins: Install, link: str) -> Path:
+    """P8.21: a share link ("anyone with the link can view") to `Biblica/work/packages`, or to a
+    folder above it: the package files under a `packages` folder are downloaded into
+    `<install>/packages/` (a file already there with the same size is kept); files no longer
+    shared are removed. The link is never printed."""
+    import datasync as DS
+    cache = ins.root / "packages"
+    cache.mkdir(parents=True, exist_ok=True)
+    src = DS.ShareSource(link)
+    want = {}
+    for rel in src.files():
+        parts = rel.split("/")
+        name = parts[-1]
+        if name.startswith("book-") and name.endswith(".tar.zst") and (len(parts) == 1 or parts[-2] == "packages"):
+            want[name] = rel
+    for name, rel in sorted(want.items()):
+        dst = cache / name
+        size = getattr(src.files()[rel], "size", None)
+        if dst.exists() and size and dst.stat().st_size == size:
+            continue
+        src.fetch(rel, dst)
+    for f in cache.glob("book-*.tar.zst"):
+        if f.name not in want:
+            f.unlink()
+    return cache
+
+
+def packages_source(ins: Install) -> Path | None:
+    """P8.21: the folder of per-book packages (`Biblica/work/packages` on the owner's OneDrive):
+    install.json `packages_source` (a folder synced on this machine, or a share link, fetched
+    into `<install>/packages/`), else `../work/packages` next to a local `data_source` folder."""
+    v = ins.cfg.get("packages_source")
+    if v and str(v).lower().startswith(("http://", "https://")):
+        return fetch_share_packages(ins, str(v))
+    if v:
+        return Path(v).expanduser()
+    src = ins.cfg.get("data_source") or ""
+    if src and not src.lower().startswith(("http://", "https://")):
+        p = Path(src).expanduser().parent / "work" / "packages"
+        return p if p.is_dir() else None
+    return None
+
+
+def packages_channel(ins: Install, st: Status) -> str:
+    """P8.21: merge new per-book packages into the data the server reads, after the data
+    channel (a new data release first, then the packages it does not hold yet)."""
+    src = packages_source(ins)
+    if src is None or not src.is_dir():
+        return "no_source"
+    if not any(src.glob("book-*.tar.zst")):
+        return "none"
+    tools = Path(__file__).resolve().parent.parent
+    sys.path.insert(0, str(tools))
+    import bookpkg as BP
+    root = ins.live_data if ins.live_data is not None else ins.data_root
+    if ins.live_data is None and not (root / "current.json").exists():
+        return "no_data"
+    keys = [Path(k) for k in (ins.cfg.get("trusted_data_key"), ins.cfg.get("trusted_key")) if k]
+    pubs = BP.public_keys(keys)
+    p = BP.apply(root, [src], keys=pubs, app_version=ins.current_app, dry_run=True)
+    for r in p["refused"]:
+        if r["file"] not in ins.refused().get("packages", {}):
+            ins.refuse("packages", r["file"], r["error"])
+            st.event("packages", "refused", r["file"], f"Gói sách {r['file']} bị từ chối ({r['error']}).")
+    if not p["apply"]:
+        return "up_to_date"
+    st.set(state="applying", channel="packages", target=", ".join(p["apply"]))
+    live = status_of(ins.port)
+    reload = f"http://127.0.0.1:{ins.port}/api/_reload" if live else None
+    try:
+        r = BP.apply(root, [src], keys=pubs, app_version=ins.current_app, reload=reload)
+    except BP.PackageError as e:
+        st.event("packages", "rolled_back", None, f"Gói sách không gộp được, vẫn dùng dữ liệu cũ ({e}).")
+        return "rolled_back"
+    n = len(r["apply"])
+    st.event("packages", "applied", None, f"Đã thêm/cập nhật {n} cuốn sách vào thư viện ({r.get('seconds')} giây).")
+    return f"{n} applied"
+
+
 def write_bytes(p: Path, b: bytes) -> None:
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
     tmp.write_bytes(b)
@@ -642,7 +721,7 @@ def cycle(ins: Install, reason: str) -> dict:
     st.set(state="checking", reason=reason, last_check=now_iso(), target=None, channel=None)
     out = {}
     with Lock(ins.upd / "updater.lock"):
-        for name, fn in (("app", app_channel), ("data", data_channel)):
+        for name, fn in (("app", app_channel), ("data", data_channel), ("packages", packages_channel)):
             try:
                 out[name] = fn(ins, st)
             except Exception as e:                # noqa: BLE001 - one channel must not stop the other
