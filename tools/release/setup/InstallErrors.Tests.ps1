@@ -493,7 +493,7 @@ Describe 'install.ps1 end to end' {
         $summary | Should -Match 'Lý do \(kỹ thuật\): '
         Test-Path -LiteralPath (Join-Path $script:root 'logs') | Should -BeTrue
     }
-    It 'writes the pinned interpreter into both launchers' {
+    It 'writes the pinned interpreter into the three launchers (web, updater, heartbeat)' {
         $data = Join-Path $script:tmp 'data'
         New-Item -ItemType Directory -Path $data -Force | Out-Null
         $tokens = $null; $errs = $null
@@ -501,7 +501,7 @@ Describe 'install.ps1 end to end' {
         $param = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Python' }
         $param.DefaultValue.Value | Should -Be 'cpython-3.13-windows-x86_64-none'
         $text = [System.IO.File]::ReadAllText($script:Installer)
-        ([regex]::Matches($text, [regex]::Escape("`$env:UV_PYTHON = '__PYTHON__'; `$env:UV_PYTHON_PREFERENCE = 'only-managed'; `$env:UV_NO_BUILD = '1'"))).Count | Should -Be 2
+        ([regex]::Matches($text, [regex]::Escape("`$env:UV_PYTHON = '__PYTHON__'; `$env:UV_PYTHON_PREFERENCE = 'only-managed'; `$env:UV_NO_BUILD = '1'"))).Count | Should -Be 3
         $text | Should -Match ([regex]::Escape(".Replace('__PYTHON__', `$Python)"))
         $updater = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\updater.py'))
         $updater | Should -Match ([regex]::Escape('PC_PYTHON = "cpython-3.13-windows-x86_64-none"'))
