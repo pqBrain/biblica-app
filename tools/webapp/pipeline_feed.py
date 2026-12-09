@@ -1,4 +1,4 @@
-"""P4.40: the OCR pipeline's live status for the Library sources page (#/sources, #/pipeline).
+"""P4.40: the OCR pipeline's live status for the Library sources page (#/sources; P8.20 folded #/pipeline into it).
 
 The Kaggle workers, the GitHub runner and the Mac post small JSON progress messages to a
 private ntfy.sh topic (tools/worker/). `/api/pipeline` reads that topic on the server, keeps the

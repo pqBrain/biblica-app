@@ -106,7 +106,9 @@ export function drawRoles() {
   document.querySelectorAll('[data-nav="sources"], [data-nav="settings"]').forEach(a => { /** @type {HTMLElement} */ (a).hidden = true; });
   const pan = $('#side-pan');
   if (ME.role === 'admin' && pan && !$('#nav-admin')) {
-    appendHTML(pan, `<a href="/admin" id="nav-admin"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5l6 2.3v4.4c0 4-2.6 6.6-6 8.3-3.4-1.7-6-4.3-6-8.3V4.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="nl">${esc(tr('Admin'))}</span></a>`);
+    // P8.20: one plain menu item like its neighbours (data-nav gives it their size; without it the icon had no size
+    // and filled the menu), opening the admin's Library sources in a new tab
+    appendHTML(pan, `<a href="/admin#/sources" id="nav-admin" data-nav="admin" target="_blank" rel="noopener"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5l6 2.3v4.4c0 4-2.6 6.6-6 8.3-3.4-1.7-6-4.3-6-8.3V4.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="nl">${esc(tr('Admin'))}</span></a>`);
     const a = $('#nav-admin'); if (a) pan.insertBefore(a, pan.firstChild);
   }
   if (beta('whoami') && ME.email) {

@@ -1,11 +1,11 @@
 /* ---------- OCR pipeline status (P4.40) ----------
    The live state of the OCR pipeline, read from /api/pipeline (the server proxies the progress
    feed the Kaggle workers, the GitHub runner and the Mac post to; tools/webapp/pipeline_feed.py).
-   A summary card on the Library sources page and the #/pipeline detail page. The data refreshes
+   A summary card on the Library sources page and its detail, folded under it (P8.20: the old #/pipeline page opens it). The data refreshes
    every hour and with the Refresh button. Every value from the feed is untrusted: numbers go
    through num()/Number, text through esc(). */
 import { api } from './api.js';
-import { esc, view } from './dom.js';
+import { esc } from './dom.js';
 import { UILANG, tr } from './i18n.js';
 
 import { setHTML } from './html.js';
@@ -230,7 +230,7 @@ function schedule() {
     try { await fetchFeed(); } catch { return; }
     const sum = document.getElementById('pl-sum');
     if (h.startsWith('#/sources') && sum) drawSummary(sum);
-    if (h.startsWith('#/pipeline')) drawPage();
+    if (document.getElementById('pl-body')) drawPage();
   };
   S.timer = window.setInterval(tick, REFRESH_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - S.at > REFRESH_MS) tick(); });
@@ -260,7 +260,7 @@ function drawSummary(el) {
   const eta = b && b.eta ? dhm(b.eta) : c && c.eta ? dhm(c.eta) : '–';
   const etaLab = b && b.eta ? tr('Backlog ETA (estimate)') : tr('Batch ETA (estimate)');
   setHTML(el, `<section class="card pl-card pl-sum">
-    <div class="pl-sum-top"><h2 class="pl-h2">${tr('OCR pipeline')}</h2><a class="pl-more" href="#/pipeline">${tr('Details')} →</a></div>
+    <div class="pl-sum-top"><h2 class="pl-h2">${tr('OCR pipeline')}</h2><a class="pl-more" href="#/sources?pipeline=1" data-pl-open>${tr('Details')} →</a></div>
     <div class="pl-status">${statusLine(m)}</div>
     ${main ? `<div class="pl-sum-bar"><div class="pl-sum-lab small"><span>${main.lab}</span><span class="tab">${main.txt} · <b>${pctTxt(main.pct)}</b></span></div>${pbar(main.pct, '', main.lab)}</div>` : ''}
     <div class="pl-grid pl-grid-sum">${kv(tr('Speed'), rate)}${kv(etaLab, esc(eta))}${c && c.running ? kv(tr('Batch {b}', { b: esc(c.batch) }), `${num(c.done)} / ${num(c.total)}`) : ''}</div>
@@ -270,12 +270,12 @@ function drawSummary(el) {
 }
 
 /* ---------- the detail page #/pipeline ---------- */
-export async function Pipeline() {
+/* ---------- the detail, folded under Nguồn sách (P8.20: the old page #/pipeline opens it) ---------- */
+/** @param {HTMLElement} el */
+export async function mountDetail(el) {
   schedule();
-  setHTML(view, `<div class="pl-page"><div class="pl-head"><div><a class="small" href="#/sources">← ${tr('Library sources')}</a>
-      <h1 class="page-h">${tr('OCR pipeline')}</h1></div>
-      <div class="pl-head-r"><span class="small mute" id="pl-upd"></span><button class="btn" id="pl-refresh" type="button">↻ ${tr('Refresh')}</button></div></div>
-    <div id="pl-body"><div class="card empty"><span class="spinner"></span>${tr('Loading…')}</div></div></div>`);
+  setHTML(el, `<div class="pl-head pl-head-in"><span class="small mute" id="pl-upd"></span><button class="btn" id="pl-refresh" type="button">↻ ${tr('Refresh')}</button></div>
+    <div id="pl-body"><div class="card empty"><span class="spinner"></span>${tr('Loading…')}</div></div>`);
   document.getElementById('pl-refresh').addEventListener('click', async e => {
     const btn = /** @type {HTMLButtonElement} */ (e.currentTarget);
     btn.disabled = true;

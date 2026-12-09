@@ -10,16 +10,10 @@
 <link rel="stylesheet" href="/admin.css?v={{V}}">
 </head>
 <body>
-<header class="top">
-  <h1><a href="/" class="brand-link" title="Biblica">Biblica</a> <span>Admin</span></h1>
-  <nav class="tabs" id="tabs" role="tablist"></nav>
-  <span class="grow"></span>
-  <span class="who small" id="who"></span>
-  <button type="button" class="btn sm" id="lang">EN</button>
-</header>
+<header class="top"><h1><a href="/" class="brand-link" title="Biblica">Biblica</a> <span>Admin</span></h1><nav class="tabs" id="tabs" aria-label="Quản trị"><a role="tab" data-tab="servers" href="/admin#/servers" aria-selected="false">Máy chủ</a><a role="tab" data-tab="sources" href="#/sources" aria-selected="false">Nguồn sách</a><a role="tab" data-tab="ai" href="#ai" aria-selected="false">AI</a><a role="tab" data-tab="logs" href="#logs" aria-selected="false">Nhật ký</a><a role="tab" data-tab="settings" href="#/settings" aria-selected="false">Cài đặt</a><a role="tab" data-tab="users" href="#users" aria-selected="false">Người dùng</a></nav><span class="grow"></span><span class="top-r" id="top-r"><span class="who small" id="who"></span><button type="button" class="btn sm" id="lang">EN</button></span></header>
 <main id="main" aria-live="polite"><p class="mute" id="loading">…</p></main>
 <main id="view" class="spa" tabindex="-1" hidden></main>
 <div id="toast" role="status"></div>
-<script type="module" src="/admin.js?v={{V}}"></script>
+<script data-cfasync="false" type="module" src="/admin.js?v={{V}}"></script>
 </body>
 </html>

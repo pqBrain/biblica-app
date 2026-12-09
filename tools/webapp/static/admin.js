@@ -1,18 +1,22 @@
-/* Biblica admin page (P8.3l, P8.16): one page for everything an administrator does, in six tabs:
-   Library sources, Pipeline and Settings (the views of the main app, mounted here), AI (providers,
-   keys, limits), Logs (questions, events, the access log, usage, history and feedback) and Users
-   (who is an administrator, with the change history). Vietnamese and English. Talks to /api/admin/*
+/* Biblica admin page (P8.3l, P8.16, P8.20): one page for everything an administrator does. The menu
+   is the one admin menu shared with the always-on Worker's pages (tools/admin-worker/src/nav.ts; same
+   items, order, markup and CSS, test_admin_nav.py): Máy chủ (the Worker's page, so only when this page
+   is reached through it as /admin/server), Library sources (the main app's view: the OCR tree with
+   priorities, the pipeline, the OneDrive map; the old Pipeline tab and the Worker's queue and progress
+   tabs open it), AI (providers, keys, limits), Logs (questions, events, the access log, usage, history
+   and feedback), Settings (the main app's view) and Users (who is an administrator, with the change
+   history). Vietnamese and English. Talks to /api/admin/*
    and the views' own endpoints (403 without Cloudflare Access, or for a reader). A key is sent
    once on Save and never shown again: only its mask. */
 import { escapeHtml as esc, setHTML } from './html.js';
 import { UILANG, setLang } from './i18n.js';
-import { Pipeline } from './pipeline.js';
 import { Settings } from './settings.js';
 import { Sources } from './sources.js';
 
 const L = {
   vi: {
-    tabs: { sources: 'Nguồn sách', pipeline: 'Tiến trình', settings: 'Cài đặt', ai: 'AI', logs: 'Nhật ký', users: 'Người dùng' },
+    tabs: { servers: 'Máy chủ', sources: 'Nguồn sách', ai: 'AI', logs: 'Nhật ký', settings: 'Cài đặt', users: 'Người dùng' },
+    viaWorker: 'Chỉ có khi mở trang quản trị qua site (Cloudflare Worker luôn bật)',
     subs: { chat: 'Câu hỏi', events: 'Sự kiện', access: 'Truy cập', usage: 'Sử dụng', hist: 'Lịch sử và góp ý' },
     users: 'Người dùng và vai trò', usersHelp: 'Ai đăng nhập được do chính sách Cloudflare Access quyết định. Ở đây chỉ đặt ai là quản trị viên; mọi email hợp lệ khác là người đọc.',
     enforceOff: 'Công tắc phân quyền đang TẮT (access.enforce trong web.json): trang vẫn mở như trước, vai trò chưa có hiệu lực.', enforceOn: 'Phân quyền đang BẬT.',
@@ -40,7 +44,8 @@ const L = {
     convs: 'cuộc trò chuyện', comment: 'Góp ý', q: 'Hỏi', a: 'Đáp', cited: 'Trích dẫn', noRows: 'Không có dòng nào.', more: 'Thêm',
   },
   en: {
-    tabs: { sources: 'Library sources', pipeline: 'Pipeline', settings: 'Settings', ai: 'AI', logs: 'Logs', users: 'Users' },
+    tabs: { servers: 'Servers', sources: 'Library sources', ai: 'AI', logs: 'Logs', settings: 'Settings', users: 'Users' },
+    viaWorker: 'Only when the admin is opened through the site (the always-on Cloudflare Worker)',
     subs: { chat: 'Questions', events: 'Events', access: 'Access', usage: 'Usage', hist: 'History and feedback' },
     users: 'Users and roles', usersHelp: 'Who can sign in is decided by the Cloudflare Access policy. Here you only choose who is an administrator; any other valid email is a reader.',
     enforceOff: 'The roles switch is OFF (access.enforce in web.json): the site is open as before and roles have no effect yet.', enforceOn: 'Roles are ON.',
@@ -73,7 +78,7 @@ const t = k => (L[LANG] || L.vi)[k] ?? k;
 const fmt = (s, o) => String(s).replace(/\{(\w+)\}/g, (_, k) => o[k] ?? '');
 const $ = (s, r = document) => /** @type {HTMLElement} */ (r.querySelector(s));
 const main = $('#main');
-const APP_TABS = ['sources', 'pipeline', 'settings'];     // views of the main app, mounted in #view
+const APP_TABS = ['sources', 'settings'];                 // views of the main app, mounted in #view
 const NATIVE_TABS = ['ai', 'logs', 'users'];
 const SUBS = ['chat', 'events', 'access', 'usage', 'hist'];
 /** the hash `#/sources?path=a`, `#ai`, `#logs/usage` (and the old `#usage`, `#hist`) -> {tab, sub, params} */
@@ -82,7 +87,7 @@ function parseHash() {
   const [a, b] = p.replace(/^\//, '').split('/');
   const params = Object.fromEntries(new URLSearchParams(q || ''));
   if (a === 'usage' || a === 'hist') return { tab: 'logs', sub: a, params };
-  const tab = [...APP_TABS, ...NATIVE_TABS].includes(a) ? a : 'ai';
+  const tab = [...APP_TABS, ...NATIVE_TABS].includes(a) ? a : 'sources';   // P8.20: Library sources is the first page
   return { tab, sub: tab === 'logs' && SUBS.includes(b) ? b : 'chat', params };
 }
 let { tab: TAB, sub: SUB, params: PARAMS } = parseHash();
@@ -105,12 +110,29 @@ function toast(msg) {
 const usd = v => (v == null ? '–' : Number(v).toFixed(v < 1 ? 4 : 2));
 const when = s => { const d = typeof s === 'number' ? new Date(s * 1000) : new Date(s); return isNaN(+d) ? String(s || '') : d.toLocaleString(LANG === 'vi' ? 'vi-VN' : 'en-GB'); };
 
+/** reached through the always-on Worker (the site's /admin/server), which owns Máy chủ */
+const VIA_WORKER = location.pathname.startsWith('/admin/server');
+document.querySelector('.wk-bar')?.remove();   // an older Worker still injects its own strip: the menu below has it all
+/** the menu is in admin.html (the same markup as the Worker's pages); this marks the current item and sets the labels */
 function tabs() {
-  setHTML($('#tabs'), Object.entries(t('tabs')).map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === TAB}">${esc(v)}</button>`).join(''));
+  const labels = t('tabs');
+  document.querySelectorAll('#tabs a[data-tab]').forEach(el => {
+    const a = /** @type {HTMLAnchorElement} */ (el), k = a.dataset.tab;
+    a.textContent = labels[k] || k;
+    a.setAttribute('aria-selected', String(k === TAB));
+    if (k !== 'servers') { a.setAttribute('href', APP_TABS.includes(k) ? '#/' + k : '#' + k); return; }
+    if (VIA_WORKER) { a.setAttribute('href', '/admin#/servers'); a.removeAttribute('aria-disabled'); a.removeAttribute('title'); return; }
+    a.removeAttribute('href'); a.setAttribute('aria-disabled', 'true'); a.title = t('viaWorker');   // the same place, nothing to open here
+  });
   $('#lang').textContent = LANG === 'vi' ? 'EN' : 'VI';
   document.documentElement.lang = LANG;
 }
-$('#tabs').addEventListener('click', e => { const b = /** @type {HTMLElement} */ (e.target).closest('[data-tab]'); if (b) { const k = /** @type {HTMLElement} */ (b).dataset.tab; location.hash = APP_TABS.includes(k) ? '#/' + k : '#' + k; } });
+/** the old hashes of the pages folded into Library sources: the Pipeline tab, the Worker's queue and progress tabs */
+function legacy() {
+  const m = /^#\/?(pipeline|queue|progress)(?:[/?]|$)/.exec(location.hash);
+  if (m) location.replace(m[1] === 'pipeline' ? '#/sources?pipeline=1' : '#/sources');
+  return !!m;
+}
 $('#lang').onclick = () => { LANG = LANG === 'vi' ? 'en' : 'vi'; setLang(LANG); render(); };
 const spa = $('#view');
 
@@ -122,7 +144,7 @@ async function render() {
     ST = await api('/api/admin/state');
     $('#who').textContent = ST.user;
     OUT = main;
-    if (app) return await (TAB === 'sources' ? Sources(PARAMS) : TAB === 'pipeline' ? Pipeline() : Settings(PARAMS));
+    if (app) return await (TAB === 'sources' ? Sources(PARAMS) : Settings(PARAMS));
     if (TAB === 'logs') return await renderLogsTab();
     if (TAB === 'users') return await renderUsers();
     return renderAi();
@@ -346,5 +368,5 @@ if (window.visualViewport) {
   });
 }
 
-window.addEventListener('hashchange', () => { ({ tab: TAB, sub: SUB, params: PARAMS } = parseHash()); render(); });
-render();
+window.addEventListener('hashchange', () => { if (legacy()) return; ({ tab: TAB, sub: SUB, params: PARAMS } = parseHash()); render(); });
+if (!legacy()) render();

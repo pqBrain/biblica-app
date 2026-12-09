@@ -75,6 +75,8 @@ def server(tmp_path_factory):
            "BIBLICA_OPENAI_BASE_URL": vendor_url, "BIBLICA_GEMINI_BASE_URL": vendor_url,
            # P8.5o: the server stops itself if this pytest process dies without its teardown
            "BIBLICA_WEB_PARENT_PID": str(os.getpid()),
+           # P8.14: the Mac updater writes the real update dir; the test server must not show its banner
+           "BIBLICA_UPDATE_DIR": str(tmp / "update"),
            # P8.5r: the PDFs the journeys open, kept by fetch_books.py (the book folders may be
            # absent: decision 0078)
            "BIBLICA_PDF_ROOTS": os.pathsep.join(p for p in (os.environ.get("BIBLICA_PDF_ROOTS"),

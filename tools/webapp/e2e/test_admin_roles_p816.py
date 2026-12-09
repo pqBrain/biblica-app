@@ -1,4 +1,4 @@
-"""P8.16: /admin gathers its six tabs, the old #/sources and #/pipeline links go there, the Users
+"""P8.16, P8.20: /admin gathers its six tabs (the one admin menu), the old #/sources and #/pipeline links go there, the Users
 tab, the access log, and what a reader does not see, on the local test server.
 
 The roles switch lives in the test server's web.json (conftest.py: BIBLICA_WEB_CONFIG, read again
@@ -15,7 +15,7 @@ import urllib.request
 import pytest
 from playwright.sync_api import expect
 
-TABS = ["sources", "pipeline", "settings", "ai", "logs", "users"]
+TABS = ["servers", "sources", "ai", "logs", "settings", "users"]          # P8.20: the one admin menu
 ADMIN_MAIL = "owner@example.org"
 
 
@@ -54,12 +54,15 @@ def test_admin_has_six_tabs_and_each_one_draws(open_page, roles):
     p = open_page()
     page = p.page
     page.goto(p.base + "/admin#ai")
-    expect(page.locator("#tabs button")).to_have_count(6)
+    expect(page.locator("#tabs a[data-tab]")).to_have_count(6)
     assert page.evaluate("[...document.querySelectorAll('#tabs [data-tab]')].map(b => b.dataset.tab)") == TABS
-    for tab in TABS:
+    # Máy chủ is the Worker's page: here (no Worker in front) it keeps its place but opens nothing
+    expect(page.locator('#tabs [data-tab="servers"]')).to_have_attribute("aria-disabled", "true")
+    assert page.locator('#tabs [data-tab="servers"]').get_attribute("href") is None
+    for tab in TABS[1:]:
         page.click(f'#tabs [data-tab="{tab}"]')
         expect(page.locator(f'#tabs [data-tab="{tab}"]')).to_have_attribute("aria-selected", "true")
-        if tab in ("sources", "pipeline", "settings"):       # the main app's views, mounted in #view
+        if tab in ("sources", "settings"):                   # the main app's views, mounted in #view
             expect(page.locator("#view")).to_be_visible()
             expect(page.locator("#main")).to_be_hidden()
             expect(page.locator("#view h1, #view .card").first).to_be_visible(timeout=15000)
@@ -84,9 +87,13 @@ def test_old_links_go_to_admin(open_page, roles):
     page.goto(p.base + "/#/sources?path=00.%20MATTEO")
     page.wait_for_url(re.compile(r"/admin#/sources\?path="), timeout=15000)
     expect(page.locator('#tabs [data-tab="sources"]')).to_have_attribute("aria-selected", "true")
-    page.goto(p.base + "/#/pipeline")
-    page.wait_for_url(re.compile(r"/admin#/pipeline$"), timeout=15000)
-    expect(page.locator('#tabs [data-tab="pipeline"]')).to_have_attribute("aria-selected", "true")
+    page.goto(p.base + "/#/pipeline")                    # P8.20: folded into Library sources, its detail open
+    page.wait_for_url(re.compile(r"/admin#/sources\?pipeline=1$"), timeout=15000)
+    expect(page.locator('#tabs [data-tab="sources"]')).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#pl-det")).to_have_attribute("open", "")
+    for old in ("#/queue", "#/progress"):                  # the Worker's old tabs, typed on this page
+        page.goto(p.base + "/admin" + old)
+        page.wait_for_url(re.compile(r"/admin#/sources$"), timeout=15000)
     page.goto(p.base + "/#/settings")
     page.wait_for_url(re.compile(r"/admin#/settings$"), timeout=15000)
     expect(page.locator("#view .settings").first).to_be_visible(timeout=15000)
@@ -110,9 +117,16 @@ def test_admin_sees_the_admin_entry_and_the_beta_flag(open_page, roles):
     expect(page.locator('[data-nav="sources"]')).to_be_hidden()
     expect(page.locator('[data-nav="settings"]')).to_be_hidden()
     expect(page.locator("#whoami")).to_have_text("local · admin")
-    page.click("#nav-admin")
-    page.wait_for_url(re.compile(r"/admin"))
-    expect(page.locator("#who")).to_have_text("local")
+    # P8.20: one plain item (its icon the size of its neighbours'), opening the admin's Library sources in a new tab
+    box = page.locator("#nav-admin svg").bounding_box()
+    assert box and box["width"] <= 24 and box["height"] <= 24, box
+    with page.context.expect_page() as new:
+        page.click("#nav-admin")
+    admin = new.value
+    admin.wait_for_url(re.compile(r"/admin#/sources$"))
+    expect(admin.locator("#who")).to_have_text("local")
+    expect(admin.locator('#tabs [data-tab="sources"]')).to_have_attribute("aria-selected", "true")
+    assert "/admin" not in page.url                         # the reader page stays where it was
 
 
 def test_reader_sees_no_admin_entry_and_is_refused(open_page, roles, server):

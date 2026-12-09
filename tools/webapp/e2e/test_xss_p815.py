@@ -229,8 +229,8 @@ def test_every_view_loads_without_trusted_types_violations(pg):
         page.wait_for_timeout(400)
         assert violations(page) == [], (v, violations(page))
     page.goto(pg.base + "/admin")
-    page.wait_for_selector("#tabs button")
-    for tab in ("sources", "pipeline", "settings", "logs", "users", "ai"):
+    page.wait_for_selector("#tabs a[data-tab]")
+    for tab in ("sources", "settings", "logs", "users", "ai"):
         page.click(f'#tabs [data-tab="{tab}"]')
         page.wait_for_timeout(300)
     for sub in ("usage", "hist"):

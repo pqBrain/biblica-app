@@ -4,7 +4,6 @@
 import { enterAsk } from './chat/panel.js';
 import { $, $$ } from './dom.js';
 import { DOCK, MQ, applyLayout, bump, saveUi } from './layout.js';
-import { Pipeline } from './pipeline.js';
 import { Settings } from './settings.js';
 import { Sources } from './sources.js';
 import { ME, SCROLL, SS, STATE, saveScroll, setLast } from './state.js';
@@ -15,6 +14,8 @@ export function route() {
   const [path, qs] = h.slice(1).split('?');
   const params = Object.fromEntries(new URLSearchParams(qs || ''));
   const name = (path.replace(/^\//, '') || 'search');
+  // P8.20: the pipeline page is folded into Library sources; its old link opens it there
+  if (name === 'pipeline') { location.replace('#/sources?pipeline=1'); return; }
   // P8.16: with the roles on, Library sources, the pipeline and Settings are tabs of /admin; a reader goes to Library
   if (ME.enforce && ['settings', 'sources', 'pipeline'].includes(name)) {
     if (ME.role === 'admin') location.replace('/admin#/' + name + (qs ? '?' + qs : '')); else location.replace('#/search');
@@ -45,7 +46,7 @@ export function route() {
   window.scrollTo(0, 0);
   document.onkeydown = null;
   applyLayout();
-  if (name === 'sources') Sources(params); else if (name === 'pipeline') Pipeline(); else Settings(params);
+  if (name === 'sources') Sources(params); else Settings(params);
   SCROLL.locked = false;
 }
 window.addEventListener('hashchange', e => {

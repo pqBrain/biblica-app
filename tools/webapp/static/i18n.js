@@ -12,13 +12,32 @@ export const VI = {
   '{n} books in the library': '{n} sách trong thư viện', 'Ask Biblica AI': 'Hỏi Biblica AI',
   'The text of this page as Biblica reads it; the reading can have errors. Select words to ask Biblica AI about them.': 'Bản văn của trang này theo Biblica đọc được, có thể xảy ra lỗi nhận diện chữ. Bôi chọn chữ để hỏi Biblica AI.', 'Page {n}': 'Trang {n}', 'Hide the Read pane': 'Ẩn khung Đọc',
   // P5.11 Library sources
-  'Library sources': 'Kho OneDrive', 'In the library': 'Đã có trong thư viện', 'In progress': 'Đang xử lý',
+  'Library sources': 'Nguồn sách', 'OneDrive library': 'Kho OneDrive', 'In the library': 'Đã có trong thư viện', 'In progress': 'Đang xử lý',
   'Skipped (other copy)': 'Bỏ qua (giữ bản khác)', 'Triaged': 'Đã phân loại', 'Candidate': 'Chờ thêm', 'Not started': 'Chưa xử lý',
   'Not downloaded on the Mac (cloud only)': 'Chưa tải về máy Mac (chỉ trên đám mây)', 'This data release has no library map yet.': 'Bản dữ liệu này chưa có bản đồ kho sách.',
   'The OneDrive library, surveyed {d} without downloading anything. Status: whether each file is in Biblica yet.': 'Kho sách OneDrive, khảo sát ngày {d} mà không tải tệp nào. Trạng thái: tệp đã vào Biblica hay chưa.',
   '{n} files': '{n} tệp', '{n} folders': '{n} thư mục', 'Filter by status': 'Lọc theo trạng thái', 'Name': 'Tên', 'Size': 'Dung lượng',
   'Files · date': 'Số tệp · ngày', 'Status': 'Trạng thái', 'Nothing here with this status.': 'Không có mục nào với trạng thái này.',
   'Showing {a} of {b} files.': 'Đang hiện {a} trên {b} tệp.',
+  // P8.20 Nguồn sách: the OCR tree (ocrtree.js; the legend words are the Worker's, tools/admin-worker/src/ui/format.ts)
+  'On the site': 'Có trên site', 'OCR running': 'Đang OCR', 'Being assembled': 'Đang ghép', 'In the queue': 'Trong hàng đợi', 'Held': 'Giữ lại',
+  'OCR running {a}/{b}': 'Đang OCR {a}/{b}', 'High': 'Cao', 'Normal': 'Thường', 'Skip': 'Bỏ qua', 'Normal (default)': 'Thường (mặc định)',
+  'As the folder ({p})': 'Theo thư mục ({p})', 'Priority of the folder {f}': 'Ưu tiên của thư mục {f}', 'Priority of {b}': 'Ưu tiên của {b}',
+  'running': 'đang chạy', '(no folder)': '(không thư mục)', '{n} pages': '{n} trang', '{n} pages · {m} left': '{n} trang · còn {m} trang',
+  'on the site': 'lên site', 'all on the site': 'lên site hết', 'OCR queue': 'Hàng đợi OCR', 'from the always-on admin, {t}': 'từ trang quản trị luôn bật, {t}',
+  'Pages per hour': 'Trang mỗi giờ', 'All OCR done': 'OCR xong hết', 'All on the site': 'Lên site hết',
+  'not known yet': 'chưa tính được', 'under 1 hour': 'dưới 1 giờ', 'about {n} hours': 'khoảng {n} giờ', 'about {d} days': 'khoảng {d} ngày', 'about {d} days {n} hours': 'khoảng {d} ngày {n} giờ',
+  'Estimate: the pages of the books ahead ÷ ({p} pages an hour × {a} accounts) + the wait for the cron (on average {w} h); on the site adds {s} h of assembly. An estimate, not a promise.':
+    'Ước tính: trang của các sách đứng trước ÷ ({p} trang/giờ × {a} tài khoản) + chờ cron (trung bình {w} giờ); lên site cộng thêm {s} giờ ghép. Đây là ước tính, không phải cam kết.',
+  'Books by folder': 'Sách theo thư mục', 'Open the folder {f}': 'Mở thư mục {f}', 'Close the folder {f}': 'Đóng thư mục {f}',
+  'Open a folder with ▸. Choose the priority of a whole folder or of one book: High goes first, Skip is not OCR’d.': 'Bấm ▸ để mở một thư mục. Chọn ưu tiên cho cả thư mục hoặc từng cuốn: Cao đi trước, Bỏ qua thì không OCR.',
+  'Find a book or a folder': 'Tìm sách hoặc thư mục', 'No book.': 'Không có sách nào.', 'Saved.': 'Đã lưu.', 'Not saved: {e}': 'Không lưu được: {e}',
+  'OCR done {o}, on the site {s}.': 'OCR xong {o}, có trên site {s}.', 'Loading the OCR status…': 'Đang tải trạng thái OCR…',
+  'The OCR status could not be read: {e}': 'Không đọc được trạng thái OCR: {e}', 'The Cloudflare sign-in has expired: reload the page.': 'Phiên đăng nhập Cloudflare đã hết hạn: tải lại trang.',
+  'The OCR status of each book is not available here: it comes from the always-on admin (Cloudflare), which this page reaches when it is opened as /admin on the site.':
+    'Trạng thái OCR từng cuốn không có ở đây: dữ liệu đến từ trang quản trị luôn bật (Cloudflare), chỉ có khi mở trang này qua /admin trên site.',
+  'Every book: its OCR status and priority by folder, the OCR pipeline, and the OneDrive library.': 'Mọi cuốn sách: trạng thái OCR và ưu tiên theo thư mục, tiến trình OCR, và kho OneDrive.',
+  'OCR pipeline details': 'Chi tiết tiến trình OCR', 'Kaggle batches, the GitHub runner, the Mac, engines, recent events': 'lô Kaggle, bộ điều phối GitHub, máy Mac, bộ máy OCR, sự kiện gần đây',
   // P4.40 OCR pipeline status (Library sources card, #/pipeline)
   'OCR pipeline': 'Tiến trình OCR', 'Whole backlog': 'Toàn bộ sách tồn', 'Backlog ETA (estimate)': 'Dự kiến xong toàn bộ (ước tính)',
   'account {n}': 'tài khoản {n}', 'Batch ETA (estimate)': 'Dự kiến xong lô (ước tính)', 'Batch plan': 'Kế hoạch lô', 'Batch queue': 'Hàng đợi các lô', 'Batch': 'Lô', 'Batch {b}': 'Lô {b}',
