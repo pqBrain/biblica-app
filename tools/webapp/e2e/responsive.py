@@ -29,6 +29,8 @@ shrinks it, the way iOS Safari does when the keyboard opens; layout.js follows v
 """
 from __future__ import annotations
 
+import os
+
 TAP = 40
 # boxes meant to scroll sideways: the page toolbar, the Bible text table, the compare columns,
 # the zoomed page strip, the search examples, code blocks and form fields
@@ -78,6 +80,9 @@ def open_device(pw, name, color_scheme="light", keyboard=False, browsers=None):
     """A new context and page emulating device `name` (see DEVICES), with its safe-area insets
     applied through the CSS variables. `browsers` caches launched browsers by type."""
     desc, kind, ins = {**DEVICES, **DESKTOPS}[name]
+    # P8.24: WebKit opens visible windows on macOS even headless (the owner saw them pop up while
+    # working); BIBLICA_E2E_ENGINE=chromium runs every device in Chromium (the CI mac lane sets it)
+    kind = os.environ.get("BIBLICA_E2E_ENGINE") or kind
     browsers = browsers if browsers is not None else {}
     if kind not in browsers:
         browsers[kind] = getattr(pw, kind).launch()

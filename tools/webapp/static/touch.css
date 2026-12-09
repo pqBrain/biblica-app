@@ -48,6 +48,7 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   :root.kb { --tab-h: 0px }
   .side.top { top: var(--sa-t); gap: 2px; padding: 0 6px 0 12px }
   .side.top .brand { padding: 0 6px 0 0; font-size: 19px }
+  .side.top .brand-ico { width: 24px; height: 24px }
   .side.top .brand-v, .panes { display: none }
   .side.top .pages { margin-left: 2px }
   .side.top .pages a[data-nav] { padding: 0 12px; gap: 6px }
@@ -216,6 +217,10 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
 @media (max-width: 419px) {
   .side.top .pages .nl { display: none }
   .side.top .pages .ns { display: inline }
+  /* P8.24: a narrow phone shows the app icon alone (the link's aria-label names it) */
+  .side.top .brand { min-width: 44px; min-height: 44px; align-items: center; justify-content: center }
+  .side.top .brand-ico { width: 30px; height: 30px }
+  .side.top .brand-name { display: none }
 }
 /* P8.3s Settings on a touch screen: no text under 14 px */
 @media (pointer: coarse), (max-width: 767px) {

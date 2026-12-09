@@ -22,6 +22,7 @@ import { mountDock } from './chat/panel.js';
 import { resume } from './chat/stream.js';
 import { applyChrome, loadStatus } from './chrome.js';
 import { $ } from './dom.js';
+import { swScriptUrl } from './html.js';
 import { tr } from './i18n.js';
 import { DOCK, MQ, applyLayout, dragWidth, followViewport, phoneNav, toggleChat } from './layout.js';
 import { route } from './router.js';
@@ -58,3 +59,14 @@ loadStatus().then(route);
 // the chat panel (built once, kept across pages), and an answer that was coming when the page closed
 mountDock();
 resume();
+
+/* P8.24: the service worker makes the site installable (home screen, desktop app) and shows an
+   offline page. Its URL carries the front-end version this module was loaded with (?v=, added by
+   the server), so a release is a new worker. Only on https or localhost, where browsers allow it. */
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  const v = new URL(import.meta.url).searchParams.get('v');
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register(swScriptUrl('/sw.js' + (v && /^\d+$/.test(v) ? '?v=' + v : '')), { scope: '/' })
+      .catch(e => console.warn('service worker not registered:', e));
+  });
+}

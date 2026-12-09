@@ -18,12 +18,29 @@
 /** the Trusted Types policy name; the server's CSP lists exactly this one */
 export const POLICY_NAME = 'biblica';
 
-/** @type {{ createHTML(s: string): unknown } | null} */
+/** the one script URL the page loads by hand: the service worker (P8.24), with its ?v= */
+const SW_URL = /^\/sw\.js(\?v=\d+)?$/;
+
+/** @type {{ createHTML(s: string): unknown, createScriptURL(s: string): unknown } | null} */
 let policy = null;
 try {
   const tt = /** @type {any} */ (window).trustedTypes;
-  if (tt && tt.createPolicy) policy = tt.createPolicy(POLICY_NAME, { createHTML: (/** @type {string} */ s) => s });
+  if (tt && tt.createPolicy) policy = tt.createPolicy(POLICY_NAME, {
+    createHTML: (/** @type {string} */ s) => s,
+    // P8.24: navigator.serviceWorker.register() is a Trusted Types sink; only /sw.js passes
+    createScriptURL: (/** @type {string} */ s) => { if (!SW_URL.test(s)) throw new TypeError('script URL not allowed: ' + s); return s; },
+  });
 } catch (e) { policy = null; }   // a duplicate policy name or a page without the directive: plain strings
+
+/**
+ * The service worker's URL as a TrustedScriptURL when Trusted Types are on (P8.24).
+ * @param {string} u `/sw.js` or `/sw.js?v=<digits>`; anything else throws
+ * @returns {any}
+ */
+export function swScriptUrl(u) {
+  if (!SW_URL.test(u)) throw new TypeError('script URL not allowed: ' + u);
+  return policy ? policy.createScriptURL(u) : u;
+}
 
 /** Markup the caller vouches for: built by `html` or marked with `trusted`. */
 export class SafeHtml {

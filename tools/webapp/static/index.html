@@ -7,7 +7,16 @@
 <meta name="theme-color" content="#FAFAF8">
 <script data-cfasync="false" src="theme.js"></script>
 <title>Biblica</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232C4A8C'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='white' font-family='Georgia'%3EB%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32">
+<!-- P8.24 PWA: credentials so the manifest loads through Cloudflare Access -->
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Biblica">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="application-name" content="Biblica">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gentium+Book+Plus:ital,wght@0,400;0,700;1,400;1,700&family=Noto+Sans:wght@400;500;600;700&display=swap">
@@ -23,7 +32,7 @@
 <body>
 <div class="shell" id="shell">
   <nav class="side top" aria-label="Main">
-    <a class="brand" href="#/search"><span class="brand-name">Biblica</span><span class="brand-v">v0</span></a>
+    <a class="brand" href="#/search" aria-label="Biblica"><img class="brand-ico" src="icons/favicon.svg" alt="" width="28" height="28"><span class="brand-name">Biblica</span><span class="brand-v">v0</span></a>
     <div class="pages" id="pages">
       <a href="#/search" data-nav="search"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 3.5v13M8.5 3.5v13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m12 4.4 3.9 11.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M3 16.5h14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="nl">Library</span><span class="ns">Library</span></a>
       <a href="#/verse" data-nav="verse"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.5h10M5 7.5h10M5 11.5h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.5 12.5v4M11.5 14.5h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="nl">Verse</span><span class="ns">Verse</span></a>

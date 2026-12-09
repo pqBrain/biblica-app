@@ -118,6 +118,35 @@ def test_page_assets_are_versioned_and_skip_rocket_loader(open_srv):
     assert code == 200 and f"from '../dom.js{version}'".encode() in js
 
 
+def test_pwa_manifest_worker_and_icons(open_srv):
+    # P8.24: the site is an installable app. The page links the manifest with credentials (it
+    # loads through Cloudflare Access), the manifest's icons are served, and the service worker
+    # is served from the root so its scope is the whole reader app.
+    code, _, body = req(open_srv, "GET", "/")
+    page = body.decode()
+    assert '<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">' in page
+    assert 'rel="apple-touch-icon" href="icons/apple-touch-icon.png"' in page
+    code, h, body = req(open_srv, "GET", "/manifest.webmanifest")
+    assert code == 200 and h["content-type"].startswith("application/manifest+json")
+    man = json.loads(body)
+    assert man["display"] == "standalone" and man["scope"] == "/" and man["start_url"].startswith("/")
+    purposes = {i.get("purpose", "any") for i in man["icons"]}
+    assert {"any", "maskable"} <= purposes
+    sizes = {i["sizes"] for i in man["icons"] if i["type"] == "image/png"}
+    assert {"192x192", "512x512"} <= sizes
+    for path in [i["src"] for i in man["icons"]] + ["/icons/apple-touch-icon.png", "/icons/favicon.svg",
+                                                    "/icons/favicon-32.png"]:
+        code, h, body = req(open_srv, "GET", path)
+        assert code == 200 and h["content-type"].startswith("image/"), path
+        if path.endswith(".png"):
+            assert body[:8] == b"\x89PNG\r\n\x1a\n", path
+    code, h, js = req(open_srv, "GET", "/sw.js?v=1")
+    assert code == 200 and "javascript" in h["content-type"]
+    # the worker leaves admin, API and sign-in alone (Access redirects, /admin scripts)
+    assert b"/^\\/(admin|api|login|logout)(\\/|$)/" in js
+    assert b"r.mode !== 'navigate'" in js
+
+
 def test_old_login_bookmarks_go_home(open_srv):
     for path in ("/login", "/logout", "/login?next=%2F"):
         code, h, _ = req(open_srv, "GET", path)

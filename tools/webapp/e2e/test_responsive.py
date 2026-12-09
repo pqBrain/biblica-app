@@ -151,7 +151,7 @@ def test_one_navigation_on_phone(pw, browsers, server, dev):
         expect(page.locator("#chat-input")).to_be_visible()
         assert _visible_navs(page) == ["tabbar"], _visible_navs(page)
         expect(page.locator("#tabbar [data-bt=ask]")).to_have_attribute("aria-current", "page")
-        expect(page.locator("nav.side .brand-name")).to_be_in_viewport()
+        expect(page.locator("nav.side .brand")).to_be_in_viewport()   # P8.24: icon alone below 420 px
         expect(page.locator("#chat-hide")).to_be_hidden()
         page.click("#tabbar [data-bt=book]")            # P8.3q: Ask keeps the book in its Reader
         expect(page.locator("#ws")).to_have_attribute("data-tab", "book")

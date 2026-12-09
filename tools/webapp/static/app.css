@@ -32,6 +32,7 @@ mark { background: var(--mark); color: inherit; padding: 0 1px; border-radius: 2
 .side a.on { background: var(--acc-bg); color: var(--acc-ink); font-weight: 600 }
 .side .brand { display: flex; align-items: baseline; gap: 8px; padding: 0 10px 18px }
 .side .brand:hover { background: none }
+.brand-ico { width: 28px; height: 28px; align-self: center; flex: none }   /* P8.24 app icon */
 .brand-name { font-family: var(--serif); font-size: 24px; font-weight: 700 }
 .brand-v { font-size: 11px; color: var(--mute); letter-spacing: .06em; text-transform: uppercase }
 .side-lang { align-self: flex-start; margin: 4px 12px; font-size: 12px }

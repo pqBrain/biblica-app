@@ -20,5 +20,5 @@
     "types": []
   },
   "include": ["static/**/*.js", "static/types.d.ts"],
-  "exclude": ["static/theme.js"]
+  "exclude": ["static/theme.js", "static/sw.js"]
 }
