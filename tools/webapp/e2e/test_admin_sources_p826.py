@@ -150,6 +150,9 @@ def test_one_tree_with_ocr_state_and_priority(open_page):
     page.click('.src-legend [data-st="done"]')
     expect(card.locator(".sr-file")).to_have_count(1)
     page.goto(p.base + "/admin#/sources")
+    # wait for the root redraw (a hash change only): typing into the old view's box would be lost
+    expect(card.locator(".sr-dir")).to_have_count(2)
+    expect(card.locator(".src-f.on")).to_have_count(0)
     page.fill("#src-q", "mark ii")
     expect(card.locator(".sr-hits .sr-file")).to_have_count(2)
     p.shot("admin-sources-one-tree")

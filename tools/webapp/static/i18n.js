@@ -42,7 +42,10 @@ export const VI = {
   '{n} books waiting for OCR · {m} pages left': '{n} sách chờ OCR · còn {m} trang', 'Nothing waiting for OCR here.': 'Không có sách nào chờ OCR ở đây.',
   'OCR status from the always-on admin, {t} · library surveyed {d}': 'Trạng thái OCR lúc {t} · kho khảo sát ngày {d}',
   'Open a folder to see its books. Priority: High goes first, Skip is not OCR’d; on a folder it sets every waiting book in it.': 'Bấm vào thư mục để xem sách bên trong. Ưu tiên: Cao được OCR trước, Bỏ qua thì không OCR; chọn ở thư mục là áp cho mọi sách đang chờ trong đó.',
-  'Books found in the folders below': 'Sách tìm thấy trong các thư mục con',
+  'Books found in the folders below': 'Sách tìm thấy trong các thư mục con', 'first book on the site': 'cuốn đầu lên site',
+  'Speed: {p} pages an hour × {a} accounts = {t} pages an hour (about {d} pages a day).': 'Tốc độ: {p} trang/giờ × {a} tài khoản = {t} trang/giờ (khoảng {d} trang/ngày).',
+  'Books set to High: {n} books, {m} pages, about {h} of OCR between them.': 'Sách đang để Cao: {n} sách, {m} trang, tổng cộng mất {h} OCR.',
+  'High puts a book at the front of the queue, but every High book shares the same speed: the fewer books are High, the sooner they are done.': 'Cao đưa sách lên đầu hàng đợi, nhưng mọi sách Cao dùng chung một tốc độ: càng ít sách để Cao thì chúng càng xong sớm.',
   'Every book: its OCR status and priority by folder, the OCR pipeline, and the OneDrive library.': 'Mọi cuốn sách: trạng thái OCR và ưu tiên theo thư mục, tiến trình OCR, và kho OneDrive.',
   'OCR pipeline details': 'Chi tiết tiến trình OCR', 'Kaggle batches, the GitHub runner, the Mac, engines, recent events': 'lô Kaggle, bộ điều phối GitHub, máy Mac, bộ máy OCR, sự kiện gần đây',
   // P4.40 OCR pipeline status (Library sources card, #/pipeline)

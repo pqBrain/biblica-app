@@ -74,15 +74,34 @@ function counts(st, books) {
   return c;
 }
 
-/** the OCR line of a folder: books queued, pages left, when all are on the site @param {any[]} books */
+/** the OCR line of a folder: books queued, pages left, when its first and its last book are on the site
+ * (the queue is shared: a folder's last book waits for every page ahead of it, other folders' included) @param {any[]} books */
 function ocrLine(books) {
   const q = books.filter(b => b.state === 'ocr' || (b.state === 'waiting' && b.priority !== 'skip'));
   if (!q.length) return '';
   const left = q.reduce((s, b) => s + Math.max(0, b.pages - (b.pages_done || 0)), 0);
-  let last = null;
-  for (const b of q) if (b.eta && (!last || (b.eta.site_at || 0) > (last.site_at || 0))) last = b.eta;
-  return `<div class="small sr-ocr">${esc(tr('{n} books waiting for OCR · {m} pages left', { n: num(q.length), m: num(left) }))}${
-    last ? ` · ${esc(tr('all on the site'))} <b>${esc(hours(last.site_hours))}</b> <span class="mute">(${esc(when(last.site_at))})</span>` : ''}</div>`;
+  let first = null, last = null;
+  for (const b of q) {
+    if (!b.eta) continue;
+    if (!first || (b.eta.site_at || 0) < (first.site_at || 0)) first = b.eta;
+    if (!last || (b.eta.site_at || 0) > (last.site_at || 0)) last = b.eta;
+  }
+  const one = (/** @type {any} */ e) => `<b>${esc(hours(e.site_hours))}</b> <span class="mute">(${esc(when(e.site_at))})</span>`;
+  const etaTxt = !last ? '' : q.length === 1 || first.site_at === last.site_at ? ` · ${esc(tr('on the site'))} ${one(last)}`
+    : `<br>${esc(tr('first book on the site'))} ${one(first)} · ${esc(tr('all on the site'))} ${one(last)}`;
+  return `<div class="small sr-ocr">${esc(tr('{n} books waiting for OCR · {m} pages left', { n: num(q.length), m: num(left) }))}${etaTxt}</div>`;
+}
+
+/** how fast the queue goes and what High means, under the root's OCR line @param {any} ocr */
+function speedLine(ocr) {
+  const st = ocr.settings || {};
+  const live = ocr.books.filter((/** @type {any} */ b) => b.state === 'ocr' || (b.state === 'waiting' && b.priority !== 'skip'));
+  const hi = live.filter((/** @type {any} */ b) => b.state === 'waiting' && b.priority === 'high');
+  const hiPages = hi.reduce((/** @type {number} */ s, /** @type {any} */ b) => s + Math.max(0, b.pages - (b.pages_done || 0)), 0);
+  const rate = st.throughput || 0;
+  return `<div class="small">${esc(tr('Speed: {p} pages an hour × {a} accounts = {t} pages an hour (about {d} pages a day).', { p: num(st.pages_per_hour), a: num(st.accounts), t: num(rate), d: num(rate * 24) }))}${
+    hi.length ? ' ' + esc(tr('Books set to High: {n} books, {m} pages, about {h} of OCR between them.', { n: num(hi.length), m: num(hiPages), h: hours(rate ? hiPages / rate : null) })) : ''}</div>
+    <div class="small mute">${esc(tr('High puts a book at the front of the queue, but every High book shares the same speed: the fewer books are High, the sooner they are done.'))}</div>`;
 }
 
 /** a priority picker for some waiting books: their common priority, or "mixed" @param {any[]} books @param {string} key @param {string} aria */
@@ -207,7 +226,7 @@ async function drawTree(el, path, status) {
 
   const ocrNote = !workerApi() ? `<p class="small mute ot-note">${esc(tr('The OCR status of each book is not available here: it comes from the always-on admin (Cloudflare), which this page reaches when it is opened as /admin on the site.'))}</p>`
     : ocrErr ? `<p class="small err ot-note">${esc(tr('The OCR status could not be read: {e}', { e: ocrErr }))}</p>`
-    : ocr ? `<div class="sr-sum small">${ocrLine(here) || `<span class="mute">${esc(tr('Nothing waiting for OCR here.'))}</span>`}<div class="mute">${esc(tr('OCR status from the always-on admin, {t} · library surveyed {d}', { t: when(ocr.now), d: d.survey_date || '' }))}</div></div>` : '';
+    : ocr ? `<div class="sr-sum small">${ocrLine(here) || `<span class="mute">${esc(tr('Nothing waiting for OCR here.'))}</span>`}${speedLine(ocr)}<div class="mute">${esc(tr('OCR status from the always-on admin, {t} · library surveyed {d}', { t: when(ocr.now), d: d.survey_date || '' }))}</div></div>` : '';
 
   setHTML(el, `
   <section class="card src">
