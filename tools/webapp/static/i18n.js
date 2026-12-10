@@ -36,6 +36,13 @@ export const VI = {
   'The OCR status could not be read: {e}': 'Không đọc được trạng thái OCR: {e}', 'The Cloudflare sign-in has expired: reload the page.': 'Phiên đăng nhập Cloudflare đã hết hạn: tải lại trang.',
   'The OCR status of each book is not available here: it comes from the always-on admin (Cloudflare), which this page reaches when it is opened as /admin on the site.':
     'Trạng thái OCR từng cuốn không có ở đây: dữ liệu đến từ trang quản trị luôn bật (Cloudflare), chỉ có khi mở trang này qua /admin trên site.',
+  // P8.26: the one folder tree of Nguồn sách
+  'Every folder and book of the OneDrive library: its status, OCR progress and priority, in one tree.': 'Mọi thư mục và sách trong kho OneDrive: trạng thái, tiến độ OCR và ưu tiên, trong một cây thư mục.',
+  'Waiting for OCR': 'Chờ OCR', 'Priority': 'Ưu tiên', 'Mixed': 'Khác nhau', 'updated {t}': 'cập nhật {t}',
+  '{n} books waiting for OCR · {m} pages left': '{n} sách chờ OCR · còn {m} trang', 'Nothing waiting for OCR here.': 'Không có sách nào chờ OCR ở đây.',
+  'OCR status from the always-on admin, {t} · library surveyed {d}': 'Trạng thái OCR lúc {t} · kho khảo sát ngày {d}',
+  'Open a folder to see its books. Priority: High goes first, Skip is not OCR’d; on a folder it sets every waiting book in it.': 'Bấm vào thư mục để xem sách bên trong. Ưu tiên: Cao được OCR trước, Bỏ qua thì không OCR; chọn ở thư mục là áp cho mọi sách đang chờ trong đó.',
+  'Books found in the folders below': 'Sách tìm thấy trong các thư mục con',
   'Every book: its OCR status and priority by folder, the OCR pipeline, and the OneDrive library.': 'Mọi cuốn sách: trạng thái OCR và ưu tiên theo thư mục, tiến trình OCR, và kho OneDrive.',
   'OCR pipeline details': 'Chi tiết tiến trình OCR', 'Kaggle batches, the GitHub runner, the Mac, engines, recent events': 'lô Kaggle, bộ điều phối GitHub, máy Mac, bộ máy OCR, sự kiện gần đây',
   // P4.40 OCR pipeline status (Library sources card, #/pipeline)

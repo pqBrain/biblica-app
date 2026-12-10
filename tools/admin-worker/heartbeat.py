@@ -150,6 +150,14 @@ def read_admins(config_dir: str | Path) -> list[str]:
     return sorted(e for e in emails if EMAIL_RX.fullmatch(e))[:MAX_ADMINS]
 
 
+def _json_obj(body: str) -> dict:
+    try:
+        v = json.loads(body)
+    except ValueError:
+        return {}
+    return v if isinstance(v, dict) else {}
+
+
 def post(url: str, secret: str, payload: dict, timeout: float = TIMEOUT_S) -> tuple[int, str]:
     """One POST; (HTTP status, short body) or (0, reason) when the Worker cannot be reached."""
     if not secret:
@@ -158,11 +166,147 @@ def post(url: str, secret: str, payload: dict, timeout: float = TIMEOUT_S) -> tu
         "Content-Type": "application/json", "X-Heartbeat-Secret": secret, "User-Agent": "biblica-heartbeat/1"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.status, r.read(300).decode("utf-8", "replace")
+            return r.status, r.read(2000).decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         return e.code, e.read(300).decode("utf-8", "replace")
     except (OSError, ValueError) as e:
         return 0, f"{type(e).__name__}: {e}"[:200]
+
+
+# ---------------------------------------------------------------- P8.25: restart from /admin, and self-heal
+#
+# The Worker hands a queued "Khởi động lại" to the next heartbeat of the machine (`command` in its answer). The heartbeat
+# is an outbound HTTPS call to the Worker, so the command arrives while the machine's own tunnel is down, which is the
+# case it is for (after a sleep the site answered 530 although the server ran). The machine then restarts its tunnel
+# connector, and its web server first when that does not answer, and sends the result with the next beat.
+# Self-heal: the same restart, by itself, when the tunnel or the server stays down for a few beats in a row.
+
+LAUNCHD = {"tunnel": "com.biblica.tunnel", "web": "com.biblica.web"}                      # tools/tunnel.sh, mac_site.py
+WIN_TASKS = {"tunnel": "Biblica Tunnel", "web": "Biblica Server"}                          # install.ps1, TaskPath \Biblica\
+DOWN_STATUSES = {502, 503, 504} | set(range(520, 531))                                      # = src/route.ts originDown
+
+
+def restart_command(service: str, platform: str | None = None, uid: int | None = None) -> list[str] | None:
+    """The command that restarts one service ("tunnel" or "web") on this platform; None where there is none."""
+    platform = platform or sys.platform
+    if platform == "darwin":
+        return ["launchctl", "kickstart", "-k", f"gui/{os.getuid() if uid is None else uid}/{LAUNCHD[service]}"]
+    if platform == "win32":
+        t = WIN_TASKS[service]
+        ps = (f"Stop-ScheduledTask -TaskPath '\\Biblica\\' -TaskName '{t}' -ErrorAction SilentlyContinue; Start-Sleep 2; "
+              f"Start-ScheduledTask -TaskPath '\\Biblica\\' -TaskName '{t}'")
+        return ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps]
+    return None
+
+
+def run_command(cmd: list[str], timeout: float = 60.0) -> tuple[bool, str]:
+    import subprocess
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, f"{type(e).__name__}"
+    return r.returncode == 0, (r.stderr or r.stdout or "").strip()[:120]
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def site_reachable(url: str, timeout: float = 8.0) -> bool | None:
+    """GET the public /api/version through Cloudflare: 2xx = the tunnel carries the site, a Cloudflare "origin down"
+    status (502-504, 520-530) = it does not, anything else (no Internet, an Access redirect) = unknown."""
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        with opener.open(urllib.request.Request(url, headers={"User-Agent": "biblica-heartbeat/1"}), timeout=timeout) as r:
+            return 200 <= r.status < 300
+    except urllib.error.HTTPError as e:
+        return False if e.code in DOWN_STATUSES else None
+    except (OSError, ValueError):
+        return None
+
+
+def site_url_of(heartbeat_url: str) -> str | None:
+    m = re.match(r"(https://[a-z0-9.-]+)/admin/api/heartbeat$", heartbeat_url or "")
+    return f"{m.group(1)}/api/version" if m else None
+
+
+class Probe:
+    """How this machine looks now: is its web server answering, does its tunnel carry the site."""
+
+    def __init__(self, version_url: str | None, ready_url: str | None, site_url: str | None):
+        self.version_url, self.ready_url, self.site_url = version_url, ready_url, site_url
+        self.role: str | None = None            # the Worker's answer: a standby's public host is the other machine's
+
+    def server_ok(self) -> bool | None:
+        return None if not self.version_url else local_version(self.version_url) is not None
+
+    def tunnel_ok(self) -> bool | None:
+        ready = tunnel_ready(self.ready_url) if self.ready_url else None
+        if ready is False:
+            return False
+        site = site_reachable(self.site_url) if self.site_url and self.role != "standby" else None
+        if site is not None:
+            return site
+        return ready
+
+
+def wait_for(check, timeout: float, step: float = 3.0, sleep=time.sleep, clock=time.monotonic) -> bool | None:
+    """Poll check() until True or timeout; the last answer (None when it never knew)."""
+    end, last = clock() + timeout, None
+    while True:
+        last = check()
+        if last or clock() >= end:
+            return last
+        sleep(step)
+
+
+def do_restart(probe: Probe, run=run_command, platform: str | None = None, sleep=time.sleep, clock=time.monotonic,
+               force_web: bool = False) -> tuple[bool, str]:
+    """Restart the tunnel, and the web server first when it does not answer. (ok, a short report in plain Vietnamese)."""
+    tcmd, wcmd = restart_command("tunnel", platform), restart_command("web", platform)
+    if not tcmd or not wcmd:
+        return False, "Máy này không tự khởi động lại được (chỉ hỗ trợ Mac và Windows)."
+    notes = []
+    web_was = probe.server_ok()
+    if force_web or web_was is False:
+        ok, why = run(wcmd)
+        if not ok:
+            return False, f"Không khởi động lại được chương trình web ({why or 'lỗi'})."
+        if not wait_for(probe.server_ok, 120, sleep=sleep, clock=clock):
+            return False, "Đã khởi động lại chương trình web nhưng nó chưa chạy lại được."
+        notes.append("Chương trình web đã được khởi động lại.")
+    ok, why = run(tcmd)
+    if not ok:
+        return False, f"Không khởi động lại được kết nối (tunnel) ({why or 'lỗi'})."
+    sleep(5)
+    t = wait_for(probe.tunnel_ok, 90, step=5, sleep=sleep, clock=clock)
+    if t is False:
+        return False, " ".join(notes + ["Đã khởi động lại kết nối nhưng trang web vẫn chưa vào được; kiểm tra Internet của máy."])
+    if t is None:
+        return True, " ".join(notes + ["Đã khởi động lại kết nối (chưa kiểm tra được trang web từ bên ngoài)."])
+    return True, " ".join(notes + ["Đã nối lại kết nối; trang web vào lại được."])
+
+
+class Healer:
+    """Self-heal: restart after `beats` beats in a row with the tunnel down (`server_beats` with the server down),
+    then wait `cooldown` seconds before the next try, doubled after each failure (at most 2 hours)."""
+
+    def __init__(self, beats: int = 3, server_beats: int = 5, cooldown: float = 900.0, clock=time.monotonic):
+        self.beats, self.server_beats, self.base, self.clock = beats, server_beats, cooldown, clock
+        self.cooldown, self.tunnel_bad, self.server_bad, self.next_at = cooldown, 0, 0, 0.0
+
+    def observe(self, server_ok: bool | None, tunnel_ok: bool | None) -> bool:
+        """True when a restart is due now."""
+        self.server_bad = self.server_bad + 1 if server_ok is False else 0
+        self.tunnel_bad = self.tunnel_bad + 1 if tunnel_ok is False and server_ok is not False else 0
+        due = self.server_bad >= self.server_beats or self.tunnel_bad >= self.beats
+        return due and self.clock() >= self.next_at
+
+    def done(self, ok: bool) -> None:
+        self.cooldown = self.base if ok else min(self.cooldown * 2, 7200.0)
+        self.next_at = self.clock() + self.cooldown
+        self.tunnel_bad = self.server_bad = 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -183,6 +327,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--health-url", help="https://<health host>/api/version: the URL the Worker checks before a switch")
     ap.add_argument("--tunnel-ready-url", metavar="URL", help="cloudflared metrics /ready (http://127.0.0.1:20241/ready)")
     ap.add_argument("--secret-file")
+    ap.add_argument("--no-restart", action="store_true",
+                    help="P8.25: ignore 'Khởi động lại' from /admin and never restart by itself (kind server on Mac or Windows only)")
+    ap.add_argument("--no-self-heal", action="store_true", help="take restarts from /admin, but never restart by itself")
+    ap.add_argument("--site-url", help="the public https://<host>/api/version the self-heal checks (default: from --url)")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--once", action="store_true", help="send one heartbeat (default)")
     g.add_argument("--loop", type=int, metavar="SECONDS", help="send every SECONDS (60) until stopped")
@@ -202,6 +350,10 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as e:
         print(f"heartbeat: cannot read the secret file: {e.strerror}", file=sys.stderr)
         return 1
+    can_restart = a.kind == "server" and not a.no_restart and restart_command("tunnel") is not None
+    probe = Probe(a.version_from, a.tunnel_ready_url, a.site_url or site_url_of(a.url))
+    healer = Healer() if can_restart and a.loop and not a.no_self_heal else None
+    result: dict | None = None                  # a restart's report, sent until the Worker answered 200
     while True:
         version = a.version or (local_version(a.version_from) if a.version_from else None)
         payload = build_payload(a.machine, a.kind, version, a.state, info or None)
@@ -214,9 +366,34 @@ def main(argv: list[str] | None = None) -> int:
             if tid:                             # unreadable config: no tunnel fields, the Worker keeps the stored ones
                 payload.update(tunnel_fields(tid, a.health_url,
                                              tunnel_ready(a.tunnel_ready_url) if a.tunnel_ready_url else None))
+        if result is not None:
+            payload["command_result"] = result
         code, body = post(a.url, secret, payload)
         if code != 200:
             print(f"heartbeat: HTTP {code} {body}", file=sys.stderr)
+        answer = _json_obj(body) if code == 200 else {}
+        if code == 200:
+            result = None
+            probe.role = answer.get("role") if isinstance(answer.get("role"), str) else None
+        cmd = answer.get("command") if isinstance(answer.get("command"), dict) else None
+        if cmd and cmd.get("action") == "restart" and isinstance(cmd.get("id"), int):
+            if can_restart:
+                print(f"heartbeat: restart {cmd['id']} asked from /admin", file=sys.stderr)
+                ok, detail = do_restart(probe)
+                if healer:
+                    healer.done(ok)
+            else:
+                ok, detail = False, "Máy này không nhận lệnh khởi động lại."
+            result = {"id": cmd["id"], "ok": ok, "detail": detail}
+            print(f"heartbeat: restart {'ok' if ok else 'failed'}: {detail}", file=sys.stderr)
+            continue                            # report at once
+        if healer and a.state == "on" and healer.observe(probe.server_ok() if version is None else True, probe.tunnel_ok()):
+            print("heartbeat: self-heal: the site has been down for a few minutes, restarting", file=sys.stderr)
+            ok, detail = do_restart(probe)
+            healer.done(ok)
+            result = {"id": None, "ok": ok, "detail": "Máy tự khởi động lại vì mất kết nối. " + detail}
+            print(f"heartbeat: self-heal {'ok' if ok else 'failed'}: {detail}", file=sys.stderr)
+            continue
         if not a.loop:
             return 0 if code == 200 else 1
         time.sleep(max(5, a.loop))

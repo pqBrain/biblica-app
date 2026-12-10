@@ -1,22 +1,36 @@
-/* ---------- Library sources, "Nguồn sách" (P5.11, P8.20) ----------
-   The one page for the books: the OCR status of every book as a folder tree with its priority
-   (ocrtree.js, from the always-on admin), the live OCR pipeline (pipeline.js: summary card, detail
-   folded at the end; the old #/pipeline page opens it), and the owner's OneDrive library as a folder
-   tree: size, file count and a bar of file statuses per folder; drill down to the files with their
-   status; filter by status. The map is build/sources/onedrive_map.json in the data release
-   (tools/corpus/onedrive_map.py). */
+/* ---------- Library sources, "Nguồn sách" (P5.11, P8.20, P8.26) ----------
+   The one page for the books: ONE folder tree, the owner's OneDrive library (BIBLICA), where every
+   folder and every file shows its status in one legend, and the books of the OCR queue also show their
+   OCR state, progress, last change, ETA and a priority picker (High goes first, Skip is not OCR'd), for
+   one book or for a whole folder. Drill into a folder; filter by status; find a book.
+   - The tree is build/sources/onedrive_map.json of the data release (tools/corpus/onedrive_map.py),
+     read through /api/sources (one folder) and /api/sources?index=1 (where each queued book sits).
+   - The OCR state is the always-on admin's (ocrtree.js: GET /admin/api/books, POST /admin/api/priority),
+     only when this page is opened as /admin/server on the site; elsewhere the tree shows the map alone.
+   - The live OCR pipeline (pipeline.js) follows: summary card, detail folded at the end (#/pipeline opens it).
+   Every value from an API goes through esc(). */
 import { api } from './api.js';
 import { esc, view } from './dom.js';
 import { tr } from './i18n.js';
-import { mountOcr } from './ocrtree.js';
+import { PRIO, PRIO_KEYS, bookName, hours, loadBooks, num, say, setPriority, stText, treeStatus, when, workerApi } from './ocrtree.js';
 import { mountDetail, mountSummary } from './pipeline.js';
 import { STATE } from './state.js';
 
 import { setHTML } from './html.js';
+/** the map's own statuses (onedrive_map.py) */
 export const STATUSES = ['done', 'in_progress', 'skipped', 'triage', 'candidate', 'not_started'];
+/** the one legend of the tree (P8.26): the map's statuses and the OCR queue's states folded together */
+export const KINDS = ['done', 'ocr', 'assembling', 'waiting', 'held', 'skipped', 'triage', 'candidate', 'not_started'];
 /** @type {Record<string, string>} */
-const LABEL = { done: 'In the library', in_progress: 'In progress', skipped: 'Skipped (other copy)',
-  triage: 'Triaged', candidate: 'Candidate', not_started: 'Not started' };
+const LABEL = { done: 'In the library', ocr: 'OCR running', assembling: 'Being assembled', waiting: 'Waiting for OCR', held: 'Held',
+  skipped: 'Skipped', triage: 'Triaged', candidate: 'Candidate', not_started: 'Not started' };
+/** @type {Record<string, string>} */
+const FROM_MAP = { done: 'done', in_progress: 'assembling', skipped: 'skipped', triage: 'triage', candidate: 'candidate', not_started: 'not_started' };
+/** the legend kind of a book of the OCR queue @param {any} b */
+const kindOf = b => { const t = treeStatus(b); return safeKind(t === 'published' ? 'done' : t); };
+/** a status from an API is used in class names: only a known legend kind @param {any} k */
+const safeKind = k => (KINDS.includes(k) ? k : 'not_started');
+const klab = (/** @type {string} */ k) => tr(LABEL[k] || k);
 
 /** @param {number} n */
 export function size(n) {
@@ -34,11 +48,67 @@ function href(path, status) {
   return '#/sources' + (s ? '?' + s : '');
 }
 
-/** a stacked bar of status counts @param {Record<string, number>} st @param {number} total */
-export function bar(st, total) {
-  const segs = STATUSES.filter(k => st[k]).map(k =>
-    `<span class="sb-seg sb-${k}" style="flex-grow:${st[k]}" title="${esc(tr(LABEL[k]))}: ${st[k]}"></span>`).join('');
-  return `<span class="sb" role="img" aria-label="${esc(STATUSES.filter(k => st[k]).map(k => `${tr(LABEL[k])} ${st[k]}`).join(', '))}" data-total="${total}">${segs}</span>`;
+/** a stacked bar of legend counts @param {Record<string, number>} st */
+export function bar(st) {
+  const ks = KINDS.filter(k => st[k] > 0);
+  const segs = ks.map(k => `<span class="sb-seg sk-${k}" style="flex-grow:${st[k]}" title="${esc(klab(k))}: ${st[k]}"></span>`).join('');
+  return `<span class="sb" role="img" aria-label="${esc(ks.map(k => `${klab(k)} ${st[k]}`).join(', '))}">${segs}</span>`;
+}
+
+/** what the page keeps between redraws @type {{ index: any, text: string }} */
+const P = { index: null, text: '' };
+
+/** the queue's books under a folder path ('' = everything) @param {any[]} books @param {string} path */
+const under = (books, path) => books.filter(b => !path || b._dir === path || b._dir.startsWith(path + '/'));
+
+/** a folder's legend counts: the map's, with each queued book moved from its map status to its OCR state
+ * @param {Record<string, number>} st @param {any[]} books */
+function counts(st, books) {
+  /** @type {Record<string, number>} */
+  const c = {};
+  for (const [k0, v] of Object.entries(st || {})) { const k = safeKind(FROM_MAP[k0] || k0); c[k] = (c[k] || 0) + (Number(v) || 0); }
+  for (const b of books) {
+    if (b._map) { const m = safeKind(FROM_MAP[b._map] || b._map); c[m] = Math.max(0, (c[m] || 0) - 1); }
+    const k = kindOf(b); c[k] = (c[k] || 0) + 1;
+  }
+  return c;
+}
+
+/** the OCR line of a folder: books queued, pages left, when all are on the site @param {any[]} books */
+function ocrLine(books) {
+  const q = books.filter(b => b.state === 'ocr' || (b.state === 'waiting' && b.priority !== 'skip'));
+  if (!q.length) return '';
+  const left = q.reduce((s, b) => s + Math.max(0, b.pages - (b.pages_done || 0)), 0);
+  let last = null;
+  for (const b of q) if (b.eta && (!last || (b.eta.site_at || 0) > (last.site_at || 0))) last = b.eta;
+  return `<div class="small sr-ocr">${esc(tr('{n} books waiting for OCR · {m} pages left', { n: num(q.length), m: num(left) }))}${
+    last ? ` · ${esc(tr('all on the site'))} <b>${esc(hours(last.site_hours))}</b> <span class="mute">(${esc(when(last.site_at))})</span>` : ''}</div>`;
+}
+
+/** a priority picker for some waiting books: their common priority, or "mixed" @param {any[]} books @param {string} key @param {string} aria */
+function prioPicker(books, key, aria) {
+  const w = books.filter(b => b.state === 'waiting');
+  if (!w.length) return '';
+  const ps = new Set(w.map(b => b.priority || 'normal'));
+  const cur = ps.size === 1 ? [...ps][0] : '';
+  return `<label class="sr-prio"><span class="small mute">${esc(tr('Priority'))}</span><select data-prio="${esc(key)}" data-ids="${esc(w.map(b => b.id).join(','))}" aria-label="${esc(aria)}">${
+    cur ? '' : `<option value="" selected disabled>${esc(tr('Mixed'))}</option>`}${
+    PRIO_KEYS.map(p => `<option value="${p}"${cur === p ? ' selected' : ''}>${esc(tr(PRIO[p]))}</option>`).join('')}</select></label>`;
+}
+
+/** one queued book's row (also a search hit) @param {any} b @param {any} [f] its map file @param {string} [where] */
+function bookRow(b, f, where) {
+  const k = kindOf(b);
+  const pct = b.pages ? Math.round(100 * (k === 'done' || k === 'assembling' ? b.pages : Math.min(b.pages_done || 0, b.pages)) / b.pages) : 0;
+  const meta = [tr('{n} pages', { n: num(b.pages) }), f ? size(f.size) : ''].filter(Boolean).join(' · ');
+  return `<div class="sr-row sr-file" data-book="${esc(b.id)}" data-st="${k}"><span class="sb-dot sk-${k}"></span>
+    <div class="sr-main"><div class="sr-name">${esc(f ? f.name : bookName(b))}</div>
+      ${where ? `<div class="small"><a href="${esc(href(where, ''))}">📁 ${esc(where || 'BIBLICA')}</a></div>` : ''}
+      <div class="small"><span class="chip sk-t-${k}">${esc(k === 'ocr' ? stText(b) : klab(k))}</span> <span class="mute">${esc(meta)}</span></div>
+      ${k === 'ocr' ? `<div class="sr-prog"><span style="width:${pct}%"></span></div>` : ''}
+      <div class="small mute">${[b.eta && k !== 'done' ? `${esc(tr('on the site'))} <b>${esc(hours(b.eta.site_hours))}</b> (${esc(when(b.eta.site_at))})` : '',
+        b.updated_at ? esc(tr('updated {t}', { t: when(b.updated_at) })) : '', b.batch ? esc(b.batch) : ''].filter(Boolean).join(' · ')}</div></div>
+    <div class="sr-act">${prioPicker([b], 'book', tr('Priority of {b}', { b: bookName(b) }))}</div></div>`;
 }
 
 let hooked = false;
@@ -48,11 +118,9 @@ export async function Sources(params = {}) {
   const status = params.status || '';
   setHTML(view, `
   <h1 class="page-h">${tr('Library sources')}</h1>
-  <p class="mute small">${STATE.status && STATE.status.books ? `<b>${tr('{n} books in the library', { n: STATE.status.books })}</b> · ` : ''}${tr('Every book: its OCR status and priority by folder, the OCR pipeline, and the OneDrive library.')}</p>
-  <div id="ot-sum"></div>
-  <div id="pl-sum" class="pl-sum-w"></div>
-  <div id="ot-tree"></div>
+  <p class="mute small">${STATE.status && STATE.status.books ? `<b>${tr('{n} books in the library', { n: STATE.status.books })}</b> · ` : ''}${tr('Every folder and book of the OneDrive library: its status, OCR progress and priority, in one tree.')}</p>
   <div id="src-map"><div class="card empty"><span class="spinner"></span>${tr('Loading…')}</div></div>
+  <div id="pl-sum" class="pl-sum-w"></div>
   <details class="card pl-det" id="pl-det"${params.pipeline ? ' open' : ''}><summary><b>${tr('OCR pipeline details')}</b> <span class="small mute">${tr('Kaggle batches, the GitHub runner, the Mac, engines, recent events')}</span></summary><div id="pl-detail"></div></details>`);
   const q = (/** @type {string} */ s) => /** @type {HTMLElement} */ (view.querySelector(s));
   const det = /** @type {HTMLDetailsElement} */ (q('#pl-det'));
@@ -70,43 +138,116 @@ export async function Sources(params = {}) {
     });
   }
   if (params.pipeline) { openDetail(); requestAnimationFrame(() => det.scrollIntoView({ block: 'start' })); }
-  mountOcr(q('#ot-sum'), q('#ot-tree'));          // P8.20 OCR status per book (the Worker's API; a note without it)
   mountSummary(q('#pl-sum'));                     // P4.40 live pipeline status, drawn when it arrives
-  await drawMap(q('#src-map'), path, status);
+  await drawTree(q('#src-map'), path, status);
 }
 
-/** the OneDrive library map @param {HTMLElement} el @param {string} path @param {string} status */
-async function drawMap(el, path, status) {
-  let d;
-  try { d = await api('/api/sources', { path, status }); } catch (e) { setHTML(el, `<div class="card empty err">${esc(e.message)}</div>`); return; }
+/** the one tree: a OneDrive folder with the OCR state folded in @param {HTMLElement} el @param {string} path @param {string} status */
+async function drawTree(el, path, status) {
+  /** @type {any} */ let d;
+  /** @type {any} */ let ocr = null;
+  let ocrErr = '';
+  const ocrP = loadBooks().catch(e => { ocrErr = e.message; return null; });
+  const ixP = P.index ? Promise.resolve(P.index) : (workerApi() ? api('/api/sources', { index: 1 }).then(x => (P.index = x)).catch(() => null) : Promise.resolve(null));
+  try { d = await api('/api/sources', { path }); } catch (e) { setHTML(el, `<div class="card empty err">${esc(e.message)}</div>`); return; }
+  [ocr] = await Promise.all([ocrP, ixP]);
   if (!el.isConnected) return;
   if (!d.available) { setHTML(el, `<div class="card empty">${tr('This data release has no library map yet.')}</div>`); return; }
-  const parts = path ? path.split('/') : [];
-  const crumbs = d.crumbs.map((c, i) => i === d.crumbs.length - 1 ? `<span>${esc(c)}</span>`
-    : `<a href="${esc(href(parts.slice(0, i).join('/'), status))}">${esc(c)}</a>`).join(' <span class="mute">/</span> ');
+
+  // where each queued book sits: its map file's folder, else the folder its repo book folder is linked to
+  const ix = (P.index && P.index.books) || {};
+  const linked = (P.index && P.index.linked) || {};
+  const books = ocr ? ocr.books.map((/** @type {any} */ b) => {
+    const at = ix[b.id];
+    return { ...b, _dir: at ? at[0] : (linked[b.folder] || ''), _map: at ? at[1] : '', _file: !!at };
+  }) : [];
+  const byId = new Map(books.map((/** @type {any} */ b) => [b.id, b]));
+  const here = under(books, path);
   const n = d.node;
-  const legend = STATUSES.map(k => {
-    const c = n.status[k] || 0;
+  const total = counts(n.status, here);
+  const parts = path ? path.split('/') : [];
+  const crumbs = d.crumbs.map((/** @type {string} */ c, /** @type {number} */ i) => i === d.crumbs.length - 1 ? `<span>${esc(c)}</span>`
+    : `<a href="${esc(href(parts.slice(0, i).join('/'), status))}">${esc(c)}</a>`).join(' <span class="mute">/</span> ');
+  const legend = KINDS.filter(k => total[k] || status === k).map(k => {
     const on = status === k;
-    return `<a class="src-f${on ? ' on' : ''}" href="${esc(href(path, on ? '' : k))}" aria-pressed="${on}" data-st="${k}"><span class="sb-dot sb-${k}"></span>${esc(tr(LABEL[k]))} <span class="tab mute">${c}</span></a>`;
+    return `<a class="src-f${on ? ' on' : ''}" href="${esc(href(path, on ? '' : k))}" aria-pressed="${on}" data-st="${k}"><span class="sb-dot sk-${k}"></span>${esc(klab(k))} <span class="tab mute">${num(total[k] || 0)}</span></a>`;
   }).join('');
-  const dirs = d.dirs.map(c => `<tr class="src-dir"><td><a href="${esc(href(parts.concat(c.name).join('/'), status))}">📁 ${esc(c.name)}</a></td>
-    <td class="tab num">${size(c.size)}</td><td class="tab num">${c.count}</td><td class="src-barc">${bar(c.status, c.count)}</td></tr>`).join('');
-  const files = d.files.map(f => `<tr class="src-file"><td><span class="src-fn">${esc(f.name)}</span>${f.cloud ? ` <span class="chip" title="${esc(tr('Not downloaded on the Mac (cloud only)'))}">☁</span>` : ''}</td>
-    <td class="tab num">${size(f.size)}</td><td class="tab num mute">${esc(f.mtime)}</td><td><span class="chip src-st sb-t-${esc(f.status)}">${esc(tr(LABEL[f.status] || f.status))}</span></td></tr>`).join('');
+
+  const needle = P.text.trim().toLowerCase();
+  const dirs = d.dirs.map((/** @type {any} */ c) => {
+    const dp = parts.concat(c.name).join('/');
+    const bs = under(books, dp);
+    const cs = counts(c.status, bs);
+    if (status && !cs[status]) return '';
+    if (needle && !c.name.toLowerCase().includes(needle)) return '';
+    return `<div class="sr-row sr-dir" data-folder="${esc(dp)}"><span class="sr-ic">📁</span>
+      <div class="sr-main"><a class="sr-name" href="${esc(href(dp, status))}">${esc(c.name)}</a>
+        <div class="small mute">${size(c.size)} · ${esc(tr('{n} files', { n: num(c.count) }))}</div>${bar(cs)}${ocrLine(bs)}</div>
+      <div class="sr-act">${prioPicker(bs, 'folder', tr('Priority of the folder {f}', { f: c.name }))}</div></div>`;
+  }).join('');
+  const seen = new Set();
+  const files = d.files.map((/** @type {any} */ f) => {
+    const b = f.id ? byId.get(f.id) : null;
+    if (b && b._dir === path) seen.add(b.id);
+    const k = b ? kindOf(b) : safeKind(FROM_MAP[f.status] || f.status);
+    if (status && k !== status) return '';
+    if (needle && !f.name.toLowerCase().includes(needle)) return '';
+    if (b) return bookRow(b, f);
+    return `<div class="sr-row sr-file" data-st="${k}"><span class="sb-dot sk-${k}"></span>
+      <div class="sr-main"><div class="sr-name">${esc(f.name)}${f.cloud ? ` <span class="chip" title="${esc(tr('Not downloaded on the Mac (cloud only)'))}">☁</span>` : ''}</div>
+        <div class="small"><span class="chip sk-t-${k}">${esc(klab(k))}</span> <span class="mute">${size(f.size)} · ${esc(f.mtime)}</span></div></div></div>`;
+  }).join('');
+  // queued books of this folder that the map does not list (a map older than the queue)
+  const extra = here.filter((/** @type {any} */ b) => b._dir === path && !b._file && !seen.has(b.id))
+    .filter((/** @type {any} */ b) => (!status || kindOf(b) === status) && (!needle || bookName(b).toLowerCase().includes(needle)))
+    .map((/** @type {any} */ b) => bookRow(b)).join('');
+  // a search also finds queued books anywhere below this folder
+  const hits = needle ? here.filter((/** @type {any} */ b) => b._dir !== path && bookName(b).toLowerCase().includes(needle)).slice(0, 50)
+    .map((/** @type {any} */ b) => bookRow(b, null, b._dir)).join('') : '';
+
+  const ocrNote = !workerApi() ? `<p class="small mute ot-note">${esc(tr('The OCR status of each book is not available here: it comes from the always-on admin (Cloudflare), which this page reaches when it is opened as /admin on the site.'))}</p>`
+    : ocrErr ? `<p class="small err ot-note">${esc(tr('The OCR status could not be read: {e}', { e: ocrErr }))}</p>`
+    : ocr ? `<div class="sr-sum small">${ocrLine(here) || `<span class="mute">${esc(tr('Nothing waiting for OCR here.'))}</span>`}<div class="mute">${esc(tr('OCR status from the always-on admin, {t} · library surveyed {d}', { t: when(ocr.now), d: d.survey_date || '' }))}</div></div>` : '';
+
   setHTML(el, `
   <section class="card src">
-    <div class="pl-card-h"><h2 class="pl-h2">${tr('OneDrive library')}</h2></div>
-    <p class="mute small">${tr('The OneDrive library, surveyed {d} without downloading anything. Status: whether each file is in Biblica yet.', { d: esc(d.survey_date || '') })}</p>
     <div class="src-crumbs">${crumbs}</div>
-    <div class="src-head"><b>${size(n.size)}</b> · ${tr('{n} files', { n: n.count })} · ${tr('{n} folders', { n: n.dirs })}</div>
-    <div class="src-bar">${bar(n.status, n.count)}</div>
+    <div class="src-head"><b>${esc(size(n.size))}</b> · ${esc(tr('{n} files', { n: num(n.count) }))} · ${esc(tr('{n} folders', { n: num(n.dirs) }))}</div>
+    <div class="src-bar">${bar(total)}</div>
+    ${ocrNote}
     <div class="src-legend" role="group" aria-label="${esc(tr('Filter by status'))}">${legend}</div>
-    <table class="src-t">
-      <thead><tr><th>${tr('Name')}</th><th class="num">${tr('Size')}</th><th class="num">${tr('Files · date')}</th><th>${tr('Status')}</th></tr></thead>
-      <tbody>${dirs}${files}</tbody>
-    </table>
-    ${!dirs && !files ? `<div class="empty mute">${tr('Nothing here with this status.')}</div>` : ''}
+    <div class="row ot-search"><input type="search" id="src-q" value="${esc(P.text)}" placeholder="${esc(tr('Find a book or a folder'))}" aria-label="${esc(tr('Find a book or a folder'))}"></div>
+    <p class="small mute">${esc(tr('Open a folder to see its books. Priority: High goes first, Skip is not OCR’d; on a folder it sets every waiting book in it.'))}</p>
+    ${hits ? `<div class="sr-hits"><div class="small mute">${esc(tr('Books found in the folders below'))}</div>${hits}</div>` : ''}
+    <div class="sr-list">${dirs}${files}${extra}</div>
+    ${!dirs && !files && !extra && !hits ? `<div class="empty mute">${tr('Nothing here with this status.')}</div>` : ''}
     ${d.files_truncated ? `<div class="small mute">${tr('Showing {a} of {b} files.', { a: d.files.length, b: d.files_total })}</div>` : ''}
   </section>`);
+
+  const qi = /** @type {HTMLInputElement} */ (el.querySelector('#src-q'));
+  qi.addEventListener('input', () => {
+    P.text = qi.value;
+    clearTimeout(/** @type {any} */ (qi).t);
+    /** @type {any} */ (qi).t = setTimeout(async () => {
+      const pos = qi.selectionStart;
+      await drawTree(el, path, status);
+      const n2 = /** @type {HTMLInputElement | null} */ (el.querySelector('#src-q'));
+      if (n2) { n2.focus(); n2.setSelectionRange(pos, pos); }
+    }, 250);
+  });
+  el.querySelectorAll('select[data-prio]').forEach(node => node.addEventListener('change', async () => {
+    const s = /** @type {HTMLSelectElement} */ (node);
+    const ids = (s.dataset.ids || '').split(',').filter(Boolean);
+    if (!ids.length || !s.value) return;
+    s.disabled = true;
+    try {
+      const v = await setPriority(ids, s.value);
+      const b = ids.length === 1 ? v.books.find((/** @type {any} */ x) => x.id === ids[0]) : null;
+      say(tr('Saved.') + (ids.length > 1 ? ' ' + tr('{n} books', { n: ids.length }) + '.' : '')
+        + (b && b.eta ? ' ' + tr('OCR done {o}, on the site {s}.', { o: hours(b.eta.ocr_hours), s: hours(b.eta.site_hours) }) : ''));
+    } catch (er) { say(tr('Not saved: {e}', { e: /** @type {Error} */ (er).message }), true); }
+    const y = window.scrollY;
+    await drawTree(el, path, status);
+    window.scrollTo(0, y);
+  }));
 }

@@ -47,3 +47,14 @@ def test_missing_folder_and_no_map(root, tmp_path_factory):
     with pytest.raises(FileNotFoundError):
         SRC.query([root], {"path": "nope"})
     assert SRC.query([tmp_path_factory.mktemp("empty")], {})["available"] is False
+
+
+def test_book_ids_and_index(root):
+    """P8.26: a map file carries the OCR queue's book id (7th field, or the triage table's), and
+    ?index=1 lists every such book with its folder path, for the Nguồn sách tree."""
+    (root / SRC.BOOKS).parent.mkdir(parents=True)
+    (root / SRC.BOOKS).write_text("book_id,folder,file\nabc123def456,F,x.pdf\n")
+    a = SRC.query([root], {"path": "A"})
+    assert a["files"][0]["id"] == "abc123def456" and "id" not in a["files"][1]
+    ix = SRC.query([root], {"index": "1"})
+    assert ix["available"] and ix["books"] == {"abc123def456": ["A", "done"]}

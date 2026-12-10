@@ -173,8 +173,8 @@ def test_hostile_sources_and_admin_rows_render_as_text(pg):
          "files_total": 1, "files_truncated": False}
     pg.page.route("**/api/sources*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(d)))
     page = pg.go("#/sources?path=a")
-    page.wait_for_selector(".src-t")
-    assert SHOWN in page.locator(".src-t").inner_text()
+    page.wait_for_selector(".card.src")
+    assert SHOWN in page.locator(".card.src").inner_text()
     assert_inert(page)
     assert violations(page) == []
     # the admin page (its own CSP, the same policy name)

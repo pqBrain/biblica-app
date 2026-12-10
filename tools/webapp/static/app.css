@@ -306,71 +306,53 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .update-hist .ok { color: var(--ok); }
 .update-hist .err { color: var(--err); }
 
-/* P5.11 Library sources: folder tree with a stacked status bar per folder */
-.card.src { padding: 14px 16px }
-.src-t { margin: 0 -16px; width: calc(100% + 32px) }
-.src-t th:first-child, .src-t td:first-child { padding-left: 16px } .src-t th:last-child, .src-t td:last-child { padding-right: 16px }
+/* P5.11, P8.26 Nguồn sách: ONE folder tree (sources.js): the OneDrive library with the OCR queue folded in */
+.card.src { padding: 14px 16px; margin-bottom: 14px }
 .src-crumbs { font-size: 13px; margin-bottom: 6px; word-break: break-word }
 .src-head { margin-bottom: 8px }
 .src-bar .sb { height: 10px }
 .src-legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px }
 .src-f { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--ink2); text-decoration: none; background: var(--panel) }
 .src-f.on { background: var(--acc-bg); border-color: var(--acc); color: var(--acc-ink); font-weight: 600 }
-.src-t { border-collapse: collapse; font-size: 13px }
-.src-t th { text-align: left; font-weight: 600; color: var(--mute); border-bottom: 1px solid var(--line); padding: 6px 8px }
-.src-t td { border-bottom: 1px solid var(--line2); padding: 6px 8px; vertical-align: middle }
-.src-t .num { text-align: right; white-space: nowrap }
-.src-t td:first-child { word-break: break-word }
-.src-dir a { text-decoration: none; font-weight: 500 }
-.src-barc { width: 30% }
 .sb { display: flex; width: 100%; min-width: 60px; height: 8px; border-radius: 4px; overflow: hidden; background: var(--line2) }
 .sb-seg { display: block; min-width: 2px }
-.sb-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50% }
-.sb-done { background: #2F7D4F } .sb-in_progress { background: #2C4A8C } .sb-skipped { background: #B08A3E }
-.sb-triage { background: #7A5BB0 } .sb-candidate { background: #8FB3E0 } .sb-not_started { background: #D3D7DE }
-.src-st.sb-t-done { background: var(--ok-bg); color: var(--ok) } .src-st.sb-t-in_progress { background: var(--acc-bg); color: var(--acc-ink) }
-.src-st.sb-t-skipped { background: var(--warn-bg); color: var(--warn) }
-@media (max-width: 640px) { .src-t .src-barc { width: 25% } .src-t th:nth-child(3), .src-t td:nth-child(3) { display: none } }
-
-/* P8.20 Nguồn sách: the OCR status of every book as a folder tree (ocrtree.js); the legend colours are the Worker's copy's */
-.ot-note { padding: 10px 14px; margin-bottom: 14px }
-.ot-card { padding: 14px 16px; margin-bottom: 14px }
-.ot-legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 }
-.ot-f { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
-  font: inherit; font-size: 13px; color: var(--ink2); cursor: pointer }
-.ot-f.on { background: var(--acc-bg); border-color: var(--acc); color: var(--acc-ink); font-weight: 600 }
+.sb-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50% }
+.sk-done { background: #2F7D4F } .sk-ocr { background: #2F5DB8 } .sk-assembling { background: #7A5BB0 }
+.sk-waiting { background: #8FB3E0 } .sk-held { background: #C0533F } .sk-skipped { background: #B08A3E }
+.sk-triage { background: #B9A8DC } .sk-candidate { background: #9CCBC0 } .sk-not_started { background: #D3D7DE }
+.chip.sk-t-done { background: var(--ok-bg); color: var(--ok) } .chip.sk-t-ocr { background: var(--acc-bg); color: var(--acc-ink) }
+.chip.sk-t-assembling { background: #EFE9F8; color: #5B3E8F } .chip.sk-t-held { background: #FBE9E7; color: var(--err) }
+.chip.sk-t-skipped { background: var(--warn-bg); color: var(--warn) } .chip.sk-t-waiting { background: #EAF1FA; color: #2C4A8C }
+.ot-note { margin: 6px 0 }
 .ot-search input { width: min(420px, 100%) }
-.ot-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50% }
-.ot-node { border-top: 1px solid var(--line2) }
-.ot-row { display: flex; align-items: center; gap: 10px; padding: 8px 0 }
-.ot-main { flex: 1; min-width: 0; overflow-wrap: anywhere }
-.ot-act { flex: none }
-.ot-tg { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 8px;
-  background: var(--panel); color: var(--ink2); font: inherit; font-size: 16px; cursor: pointer }
-.ot-books { margin: 0 0 8px 44px; padding-left: 12px; border-left: 2px solid var(--line2) }
-.ot-brow { padding: 6px 0; border-top: 1px dashed var(--line2) }
-.ot-brow:first-child { border-top: 0 }
-.ot-brow .ot-dot { align-self: flex-start; margin-top: 7px }
-.ot-bn { font-weight: 600 }
-.ot-sb { max-width: 520px; margin: 4px 0 }
-.ot-eta { white-space: nowrap }
-.ot-published { background: #2F7D4F } .ot-ocr { background: #2F5DB8 } .ot-assembling { background: #7A5BB0 }
-.ot-waiting { background: #8FB3E0 } .ot-held { background: #C0533F } .ot-skipped { background: #C3C8D0 }
-.chip.ot-t-published { background: var(--ok-bg); color: var(--ok) } .chip.ot-t-ocr { background: var(--acc-bg); color: var(--acc-ink) }
-.chip.ot-t-assembling { background: #EFE9F8; color: #5B3E8F } .chip.ot-t-held { background: #FBE9E7; color: var(--err) }
-.chip.ot-t-skipped { color: var(--mute) }
-.ot-act select { max-width: 220px }
+.sr-sum { margin: 8px 0 4px; padding: 8px 10px; border-radius: 8px; background: var(--line2) }
+.sr-list, .sr-hits { margin: 0 -16px }
+.sr-hits { margin-bottom: 10px; padding-bottom: 6px; border-bottom: 2px solid var(--line) }
+.sr-hits > .small { padding: 0 16px }
+.sr-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line2) }
+.sr-row .sb-dot { margin-top: 6px }
+.sr-ic { flex: none; width: 20px; font-size: 16px; line-height: 22px }
+.sr-main { flex: 1; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 3px }
+.sr-main .sb { max-width: 520px; margin: 2px 0 }
+.sr-name { font-weight: 600 }
+a.sr-name { text-decoration: none; display: inline-flex; align-items: center; min-height: 40px; margin: -9px 0 }
+.sr-dir .sr-ic { line-height: 22px }
+.sr-ocr { color: var(--ink2) }
+.sr-act { flex: none }
+.sr-prio { display: flex; flex-direction: column; gap: 2px }
+.sr-prio select { max-width: 200px; min-height: 36px }
+.sr-prog { height: 6px; max-width: 320px; border-radius: 3px; background: var(--line2); overflow: hidden }
+.sr-prog > span { display: block; height: 100%; background: #2F5DB8 }
+@media (max-width: 640px) {
+  .sr-row { flex-wrap: wrap }
+  .sr-act { flex-basis: 100%; padding-left: 30px }
+  .sr-prio { flex-direction: row; align-items: center; gap: 8px }
+  .sr-prio select { flex: 1; max-width: none }
+}
 details.pl-det { padding: 12px 16px; margin-bottom: 14px }
 details.pl-det > summary { cursor: pointer; min-height: 34px; display: list-item }
 details.pl-det[open] > summary { margin-bottom: 10px }
 .pl-head-in { justify-content: flex-end; align-items: center; gap: 10px; margin-bottom: 10px }
-@media (max-width: 640px) {
-  .ot-row { flex-wrap: wrap }
-  .ot-frow .ot-act { flex-basis: 100%; padding-left: 44px }
-  .ot-brow .ot-act { flex-basis: 100%; padding-left: 20px }
-  .ot-books { margin-left: 8px; padding-left: 8px }
-  .ot-eta { white-space: normal }
-}
 
 /* P4.40 OCR pipeline: summary card on Library sources, detail page #/pipeline */
 .pl-sum-w:empty { display: none }

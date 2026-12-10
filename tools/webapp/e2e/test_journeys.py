@@ -732,11 +732,11 @@ def test_library_sources_tree_and_filter(open_page, server):
     p = open_page()
     page = p.go("#/sources")
     expect(page.locator("h1.page-h")).to_be_visible(timeout=15000)
-    if page.locator(".src-t").count() == 0:
-        expect(page.locator(".card.empty")).to_be_visible()
+    expect(page.locator(".card.src, #src-map .card.empty:not(:has(.spinner))").first).to_be_visible(timeout=15000)
+    if page.locator(".card.src").count() == 0:
         return
-    first = page.locator(".src-dir a").first
-    name = first.inner_text().strip(" 📁")
+    first = page.locator(".sr-dir a.sr-name").first
+    name = first.inner_text().strip()
     first.click()
     expect(page.locator(".src-crumbs")).to_contain_text(name)
     page = p.go("#/sources?path=" + quote("04. Commentari - Vangeli"))
