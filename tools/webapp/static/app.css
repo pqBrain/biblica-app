@@ -338,6 +338,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 a.sr-name { text-decoration: none; display: inline-flex; align-items: center; min-height: 40px; margin: -9px 0 }
 .sr-dir .sr-ic { line-height: 22px }
 .sr-ocr { color: var(--ink2) }
+.sr-ask { color: var(--acc-ink) }
 .sr-act { flex: none }
 .sr-prio { display: flex; flex-direction: column; gap: 2px }
 .sr-prio select { max-width: 200px; min-height: 36px }

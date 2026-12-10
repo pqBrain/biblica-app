@@ -12,7 +12,7 @@
 import { api } from './api.js';
 import { esc, view } from './dom.js';
 import { tr } from './i18n.js';
-import { PRIO, PRIO_KEYS, bookName, hours, loadBooks, num, say, setPriority, stText, treeStatus, when, workerApi } from './ocrtree.js';
+import { PRIO, PRIO_KEYS, bookName, hours, loadBooks, num, say, setPathPriority, setPriority, stText, treeStatus, when, workerApi } from './ocrtree.js';
 import { mountDetail, mountSummary } from './pipeline.js';
 import { STATE } from './state.js';
 
@@ -104,15 +104,38 @@ function speedLine(ocr) {
     <div class="small mute">${esc(tr('High puts a book at the front of the queue, but every High book shares the same speed: the fewer books are High, the sooner they are done.'))}</div>`;
 }
 
-/** a priority picker for some waiting books: their common priority, or "mixed" @param {any[]} books @param {string} key @param {string} aria */
-function prioPicker(books, key, aria) {
+/** the owner's asks on OneDrive paths (P8.26), path -> priority @type {Map<string, string>} */
+let REQ = new Map();
+/** the ask that covers a path: its own, else the nearest folder's above it @param {string} path @returns {{p: string, own: boolean} | null} */
+function reqOf(path) {
+  const segs = path.split('/');
+  for (let i = segs.length; i > 0; i--) {
+    const p = REQ.get(segs.slice(0, i).join('/'));
+    if (p) return { p, own: i === segs.length };
+  }
+  return null;
+}
+const BOOK_EXT = /\.(pdf|docx|txt)$/i;
+
+/** A priority picker. On a folder or a file it also stores an ask for the path, so books not in the queue yet
+ * come in (the intake reads the asks); the waiting books under it get the priority at once.
+ * @param {any[]} books @param {string} path @param {string} aria @param {boolean} [askable] */
+function prioPicker(books, path, aria, askable = true) {
   const w = books.filter(b => b.state === 'waiting');
-  if (!w.length) return '';
+  if (!w.length && !askable) return '';
+  const r = path ? reqOf(path) : null;
   const ps = new Set(w.map(b => b.priority || 'normal'));
-  const cur = ps.size === 1 ? [...ps][0] : '';
-  return `<label class="sr-prio"><span class="small mute">${esc(tr('Priority'))}</span><select data-prio="${esc(key)}" data-ids="${esc(w.map(b => b.id).join(','))}" aria-label="${esc(aria)}">${
-    cur ? '' : `<option value="" selected disabled>${esc(tr('Mixed'))}</option>`}${
-    PRIO_KEYS.map(p => `<option value="${p}"${cur === p ? ' selected' : ''}>${esc(tr(PRIO[p]))}</option>`).join('')}</select></label>`;
+  const cur = r && r.own ? r.p : w.length ? (ps.size === 1 ? [...ps][0] : '') : '';
+  const none = !w.length && askable && path ? `<option value="inherit"${cur ? '' : ' selected'}>${esc(r ? tr('As the folder above ({p})', { p: tr(PRIO[r.p]) }) : tr('Not asked yet'))}</option>` : '';
+  const mixed = !cur && w.length ? `<option value="" selected disabled>${esc(tr('Mixed'))}</option>` : '';
+  return `<label class="sr-prio"><span class="small mute">${esc(tr('Priority'))}</span><select data-prio="1" data-path="${esc(path)}" data-ids="${esc(w.map(b => b.id).join(','))}" aria-label="${esc(aria)}">${
+    none}${mixed}${PRIO_KEYS.map(p => `<option value="${p}"${cur === p ? ' selected' : ''}>${esc(tr(PRIO[p]))}</option>`).join('')}</select></label>`;
+}
+/** the line under a folder or file the owner asked for that has nothing in the queue yet @param {string} path @param {any[]} books */
+function askLine(path, books) {
+  const r = reqOf(path);
+  if (!r || books.some(b => b.state === 'waiting' || b.state === 'ocr') || r.p === 'skip') return '';
+  return `<div class="small sr-ask">${esc(tr('OCR asked ({p}): the books come into the queue at the next intake.', { p: tr(PRIO[r.p]) }))}</div>`;
 }
 
 /** one queued book's row (also a search hit) @param {any} b @param {any} [f] its map file @param {string} [where] */
@@ -127,7 +150,7 @@ function bookRow(b, f, where) {
       ${k === 'ocr' ? `<div class="sr-prog"><span style="width:${pct}%"></span></div>` : ''}
       <div class="small mute">${[b.eta && k !== 'done' ? `${esc(tr('on the site'))} <b>${esc(hours(b.eta.site_hours))}</b> (${esc(when(b.eta.site_at))})` : '',
         b.updated_at ? esc(tr('updated {t}', { t: when(b.updated_at) })) : '', b.batch ? esc(b.batch) : ''].filter(Boolean).join(' · ')}</div></div>
-    <div class="sr-act">${prioPicker([b], 'book', tr('Priority of {b}', { b: bookName(b) }))}</div></div>`;
+    <div class="sr-act">${prioPicker([b], '', tr('Priority of {b}', { b: bookName(b) }), false)}</div></div>`;
 }
 
 let hooked = false;
@@ -180,6 +203,7 @@ async function drawTree(el, path, status) {
     const at = ix[b.id];
     return { ...b, _dir: at ? at[0] : (linked[b.folder] || ''), _map: at ? at[1] : '', _file: !!at };
   }) : [];
+  REQ = new Map(((ocr && ocr.requests) || []).map((/** @type {any} */ r) => [String(r.path), String(r.priority)]));
   const byId = new Map(books.map((/** @type {any} */ b) => [b.id, b]));
   const here = under(books, path);
   const n = d.node;
@@ -201,8 +225,8 @@ async function drawTree(el, path, status) {
     if (needle && !c.name.toLowerCase().includes(needle)) return '';
     return `<div class="sr-row sr-dir" data-folder="${esc(dp)}"><span class="sr-ic">📁</span>
       <div class="sr-main"><a class="sr-name" href="${esc(href(dp, status))}">${esc(c.name)}</a>
-        <div class="small mute">${size(c.size)} · ${esc(tr('{n} files', { n: num(c.count) }))}</div>${bar(cs)}${ocrLine(bs)}</div>
-      <div class="sr-act">${prioPicker(bs, 'folder', tr('Priority of the folder {f}', { f: c.name }))}</div></div>`;
+        <div class="small mute">${size(c.size)} · ${esc(tr('{n} files', { n: num(c.count) }))}</div>${bar(cs)}${ocrLine(bs)}${ocr ? askLine(dp, bs) : ''}</div>
+      <div class="sr-act">${ocr ? prioPicker(bs, dp, tr('Priority of the folder {f}', { f: c.name })) : ''}</div></div>`;
   }).join('');
   const seen = new Set();
   const files = d.files.map((/** @type {any} */ f) => {
@@ -212,9 +236,12 @@ async function drawTree(el, path, status) {
     if (status && k !== status) return '';
     if (needle && !f.name.toLowerCase().includes(needle)) return '';
     if (b) return bookRow(b, f);
+    const fp = parts.concat(f.name).join('/');
+    const ask = BOOK_EXT.test(f.name) && !['done', 'skipped', 'assembling'].includes(k);   // a book file not in Biblica yet
     return `<div class="sr-row sr-file" data-st="${k}"><span class="sb-dot sk-${k}"></span>
       <div class="sr-main"><div class="sr-name">${esc(f.name)}${f.cloud ? ` <span class="chip" title="${esc(tr('Not downloaded on the Mac (cloud only)'))}">☁</span>` : ''}</div>
-        <div class="small"><span class="chip sk-t-${k}">${esc(klab(k))}</span> <span class="mute">${size(f.size)} · ${esc(f.mtime)}</span></div></div></div>`;
+        <div class="small"><span class="chip sk-t-${k}">${esc(klab(k))}</span> <span class="mute">${size(f.size)} · ${esc(f.mtime)}</span></div>${ocr && ask ? askLine(fp, []) : ''}</div>
+      ${ocr && ask ? `<div class="sr-act">${prioPicker([], fp, tr('Priority of {b}', { b: f.name }))}</div>` : ''}</div>`;
   }).join('');
   // queued books of this folder that the map does not list (a map older than the queue)
   const extra = here.filter((/** @type {any} */ b) => b._dir === path && !b._file && !seen.has(b.id))
@@ -249,21 +276,27 @@ async function drawTree(el, path, status) {
     clearTimeout(/** @type {any} */ (qi).t);
     /** @type {any} */ (qi).t = setTimeout(async () => {
       const pos = qi.selectionStart;
-      await drawTree(el, path, status);
-      const n2 = /** @type {HTMLInputElement | null} */ (el.querySelector('#src-q'));
+      const cur = el.isConnected ? el : /** @type {HTMLElement | null} */ (view.querySelector('#src-map'));
+      if (!cur) return;
+      await drawTree(cur, path, status);
+      const n2 = /** @type {HTMLInputElement | null} */ (cur.querySelector('#src-q'));
       if (n2) { n2.focus(); n2.setSelectionRange(pos, pos); }
     }, 250);
   });
   el.querySelectorAll('select[data-prio]').forEach(node => node.addEventListener('change', async () => {
     const s = /** @type {HTMLSelectElement} */ (node);
     const ids = (s.dataset.ids || '').split(',').filter(Boolean);
-    if (!ids.length || !s.value) return;
+    const pth = s.dataset.path || '';
+    if (!s.value || (!ids.length && !pth)) return;
     s.disabled = true;
     try {
-      const v = await setPriority(ids, s.value);
-      const b = ids.length === 1 ? v.books.find((/** @type {any} */ x) => x.id === ids[0]) : null;
+      /** @type {any} */ let v = null;
+      if (ids.length && s.value !== 'inherit') v = await setPriority(ids, s.value);
+      if (pth) v = await setPathPriority(pth, s.value);     // P8.26: books not in the queue yet come in too
+      const b = ids.length === 1 && v ? v.books.find((/** @type {any} */ x) => x.id === ids[0]) : null;
       say(tr('Saved.') + (ids.length > 1 ? ' ' + tr('{n} books', { n: ids.length }) + '.' : '')
-        + (b && b.eta ? ' ' + tr('OCR done {o}, on the site {s}.', { o: hours(b.eta.ocr_hours), s: hours(b.eta.site_hours) }) : ''));
+        + (b && b.eta ? ' ' + tr('OCR done {o}, on the site {s}.', { o: hours(b.eta.ocr_hours), s: hours(b.eta.site_hours) }) : '')
+        + (pth && !ids.length && s.value !== 'inherit' && s.value !== 'skip' ? ' ' + tr('The books come into the queue at the next intake.') : ''));
     } catch (er) { say(tr('Not saved: {e}', { e: /** @type {Error} */ (er).message }), true); }
     const y = window.scrollY;
     await drawTree(el, path, status);

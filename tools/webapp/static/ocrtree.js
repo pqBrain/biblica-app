@@ -100,4 +100,10 @@ export async function setPriority(ids, priority) {
   T.at = Date.now();
   return T.data;
 }
+/** P8.26: ask for a OneDrive folder or file not in the queue yet (path under BIBLICA; 'inherit' clears the ask)
+ * @param {string} path @param {string} priority */
+export async function setPathPriority(path, priority) {
+  T.data = await call('/admin/api/priority', { scope: 'path', path, priority }); T.at = Date.now();
+  return T.data;
+}
 export { say, when, num, stText, PRIO };

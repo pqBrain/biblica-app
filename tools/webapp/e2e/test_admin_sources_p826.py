@@ -67,7 +67,7 @@ INDEX = {"available": True, "survey_date": "2026-12-07", "linked": {"02.Matteo-S
 
 
 def routes(page, posted):
-    state = {"view": view(), "prio": {}}
+    state = {"view": {**view(), "requests": []}, "prio": {}, "req": {}}
 
     def sources(route):
         from urllib.parse import parse_qs, urlparse
@@ -86,10 +86,17 @@ def routes(page, posted):
     def priority(route):
         body = json.loads(route.request.post_data or "{}")
         posted.append(body)
-        ids = [body["id"]] if body["scope"] == "book" else body["ids"]
-        for i in ids:                                   # b2 is the Marco waiting book, b4 the Saggi one
-            state["prio"][i] = body["priority"]
-        state["view"] = view(books_prio=state["prio"].get("b2"), folder_prio=state["prio"].get("b4"))
+        if body["scope"] == "path":                     # P8.26: an ask for a path not in the queue yet
+            if body["priority"] == "inherit":
+                state["req"].pop(body["path"], None)
+            else:
+                state["req"][body["path"]] = body["priority"]
+        else:
+            ids = [body["id"]] if body["scope"] == "book" else body["ids"]
+            for i in ids:                               # b2 is the Marco waiting book, b4 the Saggi one
+                state["prio"][i] = body["priority"]
+        state["view"] = {**view(books_prio=state["prio"].get("b2"), folder_prio=state["prio"].get("b4")),
+                         "requests": [{"path": k, "priority": v, "updated_at": 1765390000} for k, v in sorted(state["req"].items())]}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(state["view"]))
     page.route("**/api/sources*", sources)
     page.route("**/admin/api/books", books)
@@ -146,6 +153,7 @@ def test_one_tree_with_ocr_state_and_priority(open_page):
     expect(card.locator('.sr-file[data-book="b2"] select[data-prio]')).to_have_value("high")
     assert posted[-1] == {"scope": "book", "id": "b2", "priority": "high"}
     assert posted[0] == {"scope": "book", "id": "b4", "priority": "high"}       # one waiting book in that folder
+    assert posted[1] == {"scope": "path", "path": "00. MATTEO", "priority": "high"}  # and an ask for the rest of it
     # the legend filters the rows; search finds a book in the folders below
     page.click('.src-legend [data-st="done"]')
     expect(card.locator(".sr-file")).to_have_count(1)
@@ -156,3 +164,26 @@ def test_one_tree_with_ocr_state_and_priority(open_page):
     page.fill("#src-q", "mark ii")
     expect(card.locator(".sr-hits .sr-file")).to_have_count(2)
     p.shot("admin-sources-one-tree")
+
+
+def test_a_folder_or_file_not_in_the_queue_can_be_asked_for(open_page):
+    """P8.26: every folder and book file has a priority picker; on one with nothing queued it stores an ask
+    for the path (the intake brings the books in), shown under it and inherited below it."""
+    p = open_page()
+    page = p.page
+    page.add_init_script("localStorage.setItem('biblica.workerApi', '1'); localStorage.setItem('biblica.chat.lang', '\"vi\"')")
+    posted = []
+    routes(page, posted)
+    page.goto(p.base + "/admin#/sources")
+    card = page.locator(".card.src")
+    f = card.locator(".sr-file").first
+    sel = f.locator("select[data-prio]")
+    expect(sel).to_have_value("inherit", timeout=15000)
+    expect(sel).to_contain_text("Chưa yêu cầu OCR")
+    sel.select_option("high")
+    expect(page.locator("#toast")).to_contain_text("hàng đợi")
+    expect(card.locator(".sr-file").first.locator(".sr-ask")).to_contain_text("Đã yêu cầu OCR (Cao)")
+    assert posted == [{"scope": "path", "path": "readme " + H + ".txt", "priority": "high"}]
+    card.locator(".sr-file").first.locator("select[data-prio]").select_option("inherit")
+    expect(card.locator(".sr-file").first.locator(".sr-ask")).to_have_count(0)
+    assert page.evaluate("window.__xss") is None
