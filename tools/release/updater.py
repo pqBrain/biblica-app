@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["cryptography>=42", "zstandard>=0.22", "requests>=2.31"]
+# dependencies = ["cryptography>=42", "zstandard>=0.22", "requests>=2.31", "sqlite-vec>=0.1.6", "numpy>=1.26"]   # bookpkg apply (packages channel) opens the vector index
 # ///
 """Automatic updates of an installed Biblica (P8.5e): the app from GitHub Releases, the data
 from the owner's OneDrive manifest. The Windows installer (P8.5d) registers the task
