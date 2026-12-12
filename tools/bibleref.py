@@ -1153,12 +1153,52 @@ def query_refs(text: str, lang: str | None = None) -> list[Ref]:
         return m.group(1) + w[0].upper() + w[1:]
     fixed = _QUERY_BOOK.sub(cap, text)
     fixed = _QUERY_WHOLE.sub(cap, fixed)
+    if lang is None:
+        found = _query_pick(find_refs(fixed, lang=QUERY_LANG), find_refs(fixed, lang=None))
+    else:
+        found = find_refs(fixed, lang=lang)
     out = []
-    for r in find_refs(fixed, lang=lang):
+    for r in found:
         if r.book and r.chapter:
             r.text = text[r.start:r.end]
             out.append(r)
     return out
+
+
+# A typed query with no language reads the abbreviations of the Vietnamese Bible (Uy ban Kinh Thanh,
+# CGKPV) first, the standard of this site in every language (decision 0140, superseding 0139):
+# `Ga 15,12` is John, `Gl 5,1` Galatians, `Dt 4,12` Hebrews, `Mk 5,1` Micah, `Gv 3,16` Ecclesiastes.
+# A chapter or verse that does not exist in that reading falls back to the other tables
+# (`Mk 10,45` is Mark, Micah has 7 chapters; `Gn 50,1` is Genesis).
+QUERY_LANG = "vi"
+
+
+def _ref_exists(r: Ref) -> bool:
+    if not r.book or r.book not in VERSES:
+        return r.book is not None
+    vs = VERSES[r.book]
+    for c, v in ((r.chapter, r.verse), (r.end_chapter or r.chapter, r.end_verse)):
+        if c is None:
+            continue
+        if not 1 <= c <= len(vs) or (v is not None and not 1 <= v <= vs[c - 1]):
+            return False
+    return True
+
+
+def _query_pick(first: list[Ref], other: list[Ref]) -> list[Ref]:
+    """Merge two readings of one query, span by span: the Vietnamese one, and the other one where
+    the Vietnamese one names a verse that does not exist."""
+    by_start = {r.start: r for r in other}
+    out, used = [], set()
+    for r in first:
+        o = by_start.get(r.start)
+        if o is None:
+            out.append(r)
+            continue
+        used.add(o.start)
+        out.append(r if _ref_exists(r) or not _ref_exists(o) else o)
+    out += [o for o in other if o.start not in used]
+    return sorted(out, key=lambda r: r.start)
 
 # ---------------------------------------------------------------------------------------------
 # Evaluation against hand labels

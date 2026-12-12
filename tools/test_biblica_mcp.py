@@ -180,7 +180,7 @@ def test_books_and_resolve(lib):
 
 @pytest.mark.parametrize("ref,osis,a,z", [
     ("Mc 1,16-20", "Mark.1.16-Mark.1.20", (1, 16), (1, 20)),
-    ("Mk 1:16", "Mark.1.16", (1, 16), (1, 16)),
+    ("Mc 1:16", "Mark.1.16", (1, 16), (1, 16)),
     ("Mark.4.35-Mark.5.2", "Mark.4.35-Mark.5.2", (4, 35), (5, 2)),
     ("Mark.1.16-20", "Mark.1.16-Mark.1.20", (1, 16), (1, 20)),
     ("Mt 5", "Matt.5", (5, 0), (5, 999)),
@@ -283,14 +283,14 @@ def test_cite_with_catalog(lib, tmp_path, monkeypatch):
         "Rossi, Il Vangelo di Marco, pdf p. 7 (printed page unknown)"
     # catalog covers_range 1,1-8,26: Mark 4 inside, Mark 10 outside
     assert B.covers_spans(B.books()["aaaaaaaaaaaa"], "Mark")[0][0].startswith("catalog covers_range")
-    assert "aaaaaaaaaaaa" in {b["book_id"] for b in B.tool_passage_map("Mk 4,3", cited_in=False)["books"]}
-    assert "aaaaaaaaaaaa" not in {b["book_id"] for b in B.tool_passage_map("Mk 10,1", cited_in=False)["books"]}
+    assert "aaaaaaaaaaaa" in {b["book_id"] for b in B.tool_passage_map("Mc 4,3", cited_in=False)["books"]}
+    assert "aaaaaaaaaaaa" not in {b["book_id"] for b in B.tool_passage_map("Mc 10,1", cited_in=False)["books"]}
 
 
 # ---------------------------------------------------------------- passage_map
 
 def test_passage_map_covers_and_refs(lib):
-    r = B.tool_passage_map("Mk 1,16-20")
+    r = B.tool_passage_map("Mc 1,16-20")
     by = {b["book_id"]: b for b in r["books"]}
     a = by["aaaaaaaaaaaa"]
     assert a["ref_hits"] >= 1 and a["pages"][0]["printed_page"] == "11"
@@ -327,10 +327,10 @@ def test_bible_text(lib, verses):
     assert [t["version"] for t in r["texts"]] == ["sblgnt", "kjv"]
     assert [v["osis"] for v in r["texts"][0]["verses"]] == ["Mark.1.16", "Mark.1.17"]
     assert r["texts"][0]["licence"] == "CC-BY-4.0"
-    r = B.tool_bible_text("Mk 1:18", versions=["kjv"])
+    r = B.tool_bible_text("Mc 1:18", versions=["kjv"])
     assert r["texts"][0]["verses"][0]["text"] == "And straightway"
-    assert "error" in B.tool_bible_text("Mk 1:18", versions=["xyz"])
-    assert B.tool_bible_text("Mk 9:1")["status"] == "not_found"
+    assert "error" in B.tool_bible_text("Mc 1:18", versions=["xyz"])
+    assert B.tool_bible_text("Mc 9:1")["status"] == "not_found"
 
 
 # ---------------------------------------------------------------- search
@@ -444,13 +444,14 @@ def test_real_library_rg_read_cite(real_lib):
     p = B.tool_read(h["book_id"], pdf_page=h["pdf_page"], context_pages=1)
     assert 1 <= len(p["pages"]) <= 3
     c = B.tool_cite(h["book_id"], h["printed_page"], h["pdf_page"])
-    assert c["short"].startswith(h["author"].split(";")[0].split(",")[0])
+    # casefold: a catalog may print the surname in capitals (BECK, 2026-12-12; feedback/cases/cite-surname-caps.md)
+    assert c["short"].casefold().startswith(h["author"].split(";")[0].split(",")[0].casefold())
     assert c["citation"]["style"] == "chicago"
 
 
 @real
 def test_real_bible_text(real_lib):
-    r = B.tool_bible_text("Mk 1:16")
+    r = B.tool_bible_text("Mc 1:16")
     if r.get("status") == "not_available":
         pytest.skip("no build/open/verses.sqlite")
     assert any(t["version"] == "sblgnt" for t in r["texts"])
@@ -468,10 +469,10 @@ def refs(lib, index, monkeypatch):
 
 def test_passage_map_verse_index_matches_scan(refs, monkeypatch):
     monkeypatch.setenv("BIBLICA_REF_INDEX", "0")          # opt-out keeps the scan
-    scan = B.tool_passage_map("Mk 1,16-20")
+    scan = B.tool_passage_map("Mc 1,16-20")
     assert scan["ref_source"] == "library scan"
     monkeypatch.delenv("BIBLICA_REF_INDEX")               # on by default since P6.3c
-    r = B.tool_passage_map("Mk 1,16-20")
+    r = B.tool_passage_map("Mc 1,16-20")
     assert r["ref_source"] == "verse index"
     assert {b["book_id"] for b in r["books"] if b["ref_hits"]} == {b["book_id"] for b in scan["books"] if b["ref_hits"]}
     by = {b["book_id"]: b for b in r["books"]}
@@ -487,14 +488,14 @@ def test_router_verse_legs_from_the_verse_index(refs, monkeypatch, capsys):
     are skipped with one stderr line."""
     import semsearch as S
     con = S.connect(B.index_db())
-    plan = S.lexical_plan(con, "Mk 1,16-20 fishers", S.Filters())
+    plan = S.lexical_plan(con, "Mc 1,16-20 fishers", S.Filters())
     legs = S.verse_legs(con, plan, S.Filters(), 50, {"verse": 0.5, "passage": 0.25})
     assert legs and legs[0][1] == 0.5 and legs[0][0]
     cited = {con.execute("select book_id from chunks where id = ?", (c,)).fetchone()[0] for c, _ in legs[0][0]}
     assert "aaaaaaaaaaaa" in cited
     assert S.verse_legs(con, plan, S.Filters(), 50, {}) == []
     assert S.verse_legs(con, S.lexical_plan(con, "fishers", S.Filters()), S.Filters(), 50, {"verse": 1}) == []
-    hits = S.run_search(con, B.embedder(), "Mk 1,16-20", 5, S.Filters(), "hybrid", router=True)
+    hits = S.run_search(con, B.embedder(), "Mc 1,16-20", 5, S.Filters(), "hybrid", router=True)
     assert hits
     S.close_side_files()                    # Windows: an open file cannot be deleted
     refs.refs_path(B.index_db()).unlink()
@@ -510,7 +511,7 @@ def test_passage_map_stale_verse_index_falls_back(refs, monkeypatch, tmp_path, c
     monkeypatch.delenv("BIBLICA_REF_INDEX", raising=False)
     monkeypatch.setattr(B, "_WARNED", set())
     monkeypatch.setenv("BIBLICA_REF_INDEX_FILE", str(tmp_path / "missing.refs.sqlite"))
-    r = B.tool_passage_map("Mk 1,16-20")
+    r = B.tool_passage_map("Mc 1,16-20")
     assert r["ref_source"] == "library scan" and r["books"][0]["book_id"] == "aaaaaaaaaaaa"
     assert "scans the library" in capsys.readouterr().err
 
@@ -524,7 +525,7 @@ def test_passage_map_stale_verse_index_after_reindex(refs, monkeypatch, capsys):
     c.execute("delete from chunks where id = (select max(id) from chunks)")
     c.commit()
     c.close()
-    r = B.tool_passage_map("Mk 1,16-20")
+    r = B.tool_passage_map("Mc 1,16-20")
     assert r["ref_source"] == "library scan" and r["books"][0]["book_id"] == "aaaaaaaaaaaa"
     assert "stale" in capsys.readouterr().err
 
@@ -535,7 +536,7 @@ def test_search_ref_filter(refs):
     assert r["ref"] == "Mt 2,13" and "ref filter" in r["note"]
     r = B.tool_search("pescatori di uomini", mode="hybrid", ref="Mt 2,13", k=5)
     assert {h["book_id"] for h in r["hits"]} == {"bbbbbbbbbbbb"}   # the Mark books do not cite it
-    r = B.tool_search("pescatori di uomini", mode="hybrid", ref="Mk 1,16-20", k=5)
+    r = B.tool_search("pescatori di uomini", mode="hybrid", ref="Mc 1,16-20", k=5)
     assert r["hits"][0]["book_id"] == "aaaaaaaaaaaa"       # hybrid order kept inside the filter
     assert "error" in B.tool_search("x", ref="nonsense")
     assert "error" in B.tool_search("")                 # empty query without ref still refused
@@ -544,11 +545,11 @@ def test_search_ref_filter(refs):
 def test_search_ref_filter_without_verse_index_falls_back(lib, index, monkeypatch, capsys):
     """P6.3c: no verse index: warn, search the reference as text, never fail."""
     monkeypatch.setattr(B, "_WARNED", set())
-    r = B.tool_search("pescatori", mode="rg", ref="Mk 1,16")
+    r = B.tool_search("pescatori", mode="rg", ref="Mc 1,16")
     assert "error" not in r and "searched as text" in r["note"]
     assert r["n"] >= 1 and r["hits"][0]["book_id"] == "aaaaaaaaaaaa"
     assert "ref filter off" in capsys.readouterr().err
-    r = B.tool_search("", ref="Mk 1,16", mode="semantic")      # semantic alone cannot match a reference
+    r = B.tool_search("", ref="Mc 1,16", mode="semantic")      # semantic alone cannot match a reference
     assert "error" not in r and r["mode"] == "hybrid"
 
 
@@ -597,7 +598,7 @@ def test_search_exclude_ids(lib, index):
 
 
 def test_search_compact_hits(refs):
-    r = B.tool_search(queries=["pescatori di uomini"], mode="hybrid", ref="Mk 1,16-20", k=5,
+    r = B.tool_search(queries=["pescatori di uomini"], mode="hybrid", ref="Mc 1,16-20", k=5,
                       compact=True)
     h = r["hits"][0]
     assert set(h) >= {"id", "book_id", "author", "title", "year", "printed_page", "pdf_page",
@@ -813,7 +814,7 @@ def test_positions_ref_filter(refs):
     assert {p["book_id"] for p in inr} == {"bbbbbbbbbbbb"} and r["positions"][0] == inr[0]
     assert all(p["range_match"] == "outside the range" for p in r["positions"] if not p["in_range"])
     assert "ref Matt.2.13" in r["note"] and r["ref"] == "Mt 2,13"
-    r = B.tool_positions(None, ref="Mk 1,16-20", k_authors=3)          # ref only (webapp tab)
+    r = B.tool_positions(None, ref="Mc 1,16-20", k_authors=3)          # ref only (webapp tab)
     assert r["n_authors"] >= 1 and all(p["found_by"] == ["ref"] for p in r["positions"])
 
 
@@ -832,7 +833,7 @@ def test_approx_width():
 
 
 def test_positions_ref_tiers_and_outside_fill(long_book, refs):
-    r = B.tool_positions("discepoli pescatori chiamata", ref="Mk 1,16-20", k_authors=4)
+    r = B.tool_positions("discepoli pescatori chiamata", ref="Mc 1,16-20", k_authors=4)
     ps = r["positions"]
     assert ps[0]["book_id"] == "aaaaaaaaaaaa"                   # comments the pericope (heading)
     assert ps[0]["in_range"] is True and ps[0]["range_match"] == "comments"
@@ -862,7 +863,7 @@ def test_real_positions_ref_prefers_the_pericope(real_lib):
     except VI.StaleIndex:
         pytest.skip("verse index missing or stale")
     r = B.tool_positions("the command to silence is part of Mark's messianic secret",
-                         ref="Mk 8,27-30", k_authors=8)
+                         ref="Mc 8,27-30", k_authors=8)
     ps = r["positions"]
     assert len(ps) == 8 and all(p["in_range"] for p in ps)
     assert sum(p["range_match"] == "comments" for p in ps) >= 6

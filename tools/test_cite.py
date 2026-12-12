@@ -420,7 +420,7 @@ def test_initials():
     ("Mt 5:3; Lc 7,46", "Matt. 5:3; Luke 7:46", "Mt 5,3; Lk 7,46"),
     ("Gen 2-3", "Gen. 2–3", "Gen 2–3"),
     ("1 Cor 13,4", "1 Cor. 13:4", "1 Cor 13,4"),
-    ("Gv 3,16", "John 3:16", "Jn 3,16"),
+    ("Ga 3,16", "John 3:16", "Jn 3,16"),
     ("Mk 4,26ff", "Mark 4:26ff.", "Mk 4,26ff."),
     ("no reference here", "no reference here", "no reference here"),
 ])

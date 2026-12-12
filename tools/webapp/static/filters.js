@@ -4,7 +4,7 @@
 import { esc } from './dom.js';
 import { tr } from './i18n.js';
 import { LS, STATE } from './state.js';
-import { LANG, MODE } from './text.js';
+import { GOSPEL_VI, LANG, MODE } from './text.js';
 
 /* P8.3q: authors (family names) and books (book ids) left out: `xauthor` and `xbook` in the URL,
    comma-separated. A book id is not readable, so the label of every book seen in the results is
@@ -44,7 +44,7 @@ export function activeFilters(p) {
   const where = p.where ? p.where.split(',') : null;
   if (p.mode && p.mode !== 'auto') out.push(['mode', tr(MODE[p.mode] || p.mode)]);
   if (where) out.push(['where', where[0] === 'none' ? tr('nothing') : where.map(w => tr((WHERE.find(x => x[0] === w) || [w, w])[1])).join(', ')]);
-  if (p.gospel) out.push(['gospel', tr(p.gospel === 'Matt' ? 'Matthew' : p.gospel)]);
+  if (p.gospel) out.push(['gospel', GOSPEL_VI[p.gospel] || p.gospel]);
   if (p.lang) out.push(['lang', tr(LANG[p.lang] || p.lang)]);
   if (p.genre) out.push(['genre', tr(p.genre)]);
   if (p.author) out.push(['author', p.author]);
@@ -67,7 +67,7 @@ export function filterFields(p) {
     <fieldset><legend class="label">${tr('Search in')}</legend>
       ${WHERE.map(([k, l]) => `<label class="ck"><input type="checkbox" name="where" value="${k}" ${where.includes(k) ? 'checked' : ''}> ${tr(l)}</label>`).join('')}</fieldset>
     <fieldset><legend class="label">${tr('Gospel')}</legend>
-      <select name="gospel">${opt('', tr('Any'), p.gospel)}${opt('Mark', tr('Mark'), p.gospel)}${opt('Matt', tr('Matthew'), p.gospel)}${opt('Luke', tr('Luke'), p.gospel)}${opt('John', tr('John'), p.gospel)}</select></fieldset>
+      <select name="gospel">${opt('', tr('Any'), p.gospel)}${['Mark', 'Matt', 'Luke', 'John'].map(g => opt(g, GOSPEL_VI[g], p.gospel)).join('')}</select></fieldset>
     <fieldset><legend class="label">${tr('Language')}</legend>
       <select name="lang">${opt('', tr('Any'), p.lang)}${langs.map(([k, n]) => opt(k, `${esc(tr(LANG[k] || k))} (${esc(n)})`, p.lang)).join('')}</select></fieldset>
     <fieldset><legend class="label">${tr('Genre')}</legend>

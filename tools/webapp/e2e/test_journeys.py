@@ -51,7 +51,7 @@ def test_search_ref_text_greek(open_page, server):
     p = open_page()
     page = p.go()
     search(page, "mc 4,13")
-    expect(page.locator("#detect")).to_contain_text("Mark 4:13")
+    expect(page.locator("#detect")).to_contain_text("Mc 4,13")
     expect(page.locator("#detect a[href^='#/verse?ref=']")).to_have_count(1)
     assert page.locator("#results .hit").count() >= 5
     p.shot("search-ref")
@@ -204,7 +204,7 @@ def test_verse_compare_positions(open_page, server):
     p = open_page()
     page = p.go("#/verse?ref=" + quote("Mc 4,26-29"))
     page.wait_for_selector(".bt-grid", timeout=60000)
-    expect(page.locator("#vtitle")).to_have_text(re.compile(r"Mark 4:26"))
+    expect(page.locator("#vtitle")).to_have_text(re.compile(r"Mc 4,26"))
     page.wait_for_selector(".vbook")
     p.shot("verse")
     # word study
@@ -433,12 +433,12 @@ def test_language_switch_phone_keeps_tab(open_page, server):
 
 
 def test_vietnamese_reference_labels(open_page, server):
-    """P8.6: the Vietnamese UI prints references with the UBKT abbreviations (Mc 4,26-29), the
-    English UI as before (Mark 4:26–29); the Gospel filter says Marcô and Matthêu."""
+    """P8.6, decision 0140: references are printed with the UBKT abbreviations (Mc 4,26-29) in
+    every interface language; the Gospel filter says Marcô and Matthêu."""
     need_library(server)
     p = open_page()
     page = p.go("#/verse?ref=" + quote("Mc 4,26-29"))
-    expect(page.locator("#vtitle")).to_have_text(re.compile(r"Mark 4:26"), timeout=60000)
+    expect(page.locator("#vtitle")).to_have_text("Mc 4,26-29", timeout=60000)
     menu(page, "[data-uilang=vi]")
     page.reload()
     expect(page.locator("#vtitle")).to_have_text("Mc 4,26-29", timeout=60000)

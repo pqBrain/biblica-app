@@ -234,6 +234,8 @@ def test_no_font_raises(monkeypatch):
 def test_reader_preview_of_each_format(tmp_path):
     """Owner, 2026-12-07: the Reader shows a made file as its format looks: page images for PDF
     and Word, cells for Excel, slides for PowerPoint."""
+    if not F.find_fonts():
+        pytest.skip("no Unicode font on this machine (the PDF cannot be made)")
     import chat_files as CF
     files = CF.ChatFiles(tmp_path)
     content = "# Title\n\nA paragraph.\n\n---\n\n## Second\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"

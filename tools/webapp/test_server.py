@@ -235,7 +235,7 @@ def test_pages_lists_the_whole_book(lib):
 
 @pytest.mark.parametrize("q,ref", [
     ("mc 4,13", "Mark.4.13"), ("Mc 4,13", "Mark.4.13"), ("mt 5,3-12", "Matt.5.3-Matt.5.12"),
-    ("gv 3,16", "John.3.16"), ("lc 7,46", "Luke.7.46"), ("mk 4:26-29", "Mark.4.26-Mark.4.29"),
+    ("ga 3,16", "John.3.16"), ("lc 7,46", "Luke.7.46"), ("mk 4:26-29", "Mark.4.26-Mark.4.29"),
     ("mc 4,13 hạt giống", "Mark.4.13"),
 ])
 def test_detect_lowercase_reference(q, ref):

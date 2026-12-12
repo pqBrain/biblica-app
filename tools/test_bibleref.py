@@ -385,7 +385,8 @@ def test_list_gloss_guard(text, lang, expected):
     ("mt 5,3-12", ["Matt.5.3-Matt.5.12"]),
     ("mk 4:26-29", ["Mark.4.26-Mark.4.29"]),
     ("lc 7,46", ["Luke.7.46"]),
-    ("gv 3,16", ["John.3.16"]),
+    ("gv 3,16", ["Eccl.3.16"]),            # UBKT: Giảng Viên (decision 0140)
+    ("ga 3,16", ["John.3.16"]),
     ("1 cor 13,4", ["1Cor.13.4"]),
     ("mc 4", ["Mark.4"]),
     ("che cosa dice mc 4,13 sul seme", ["Mark.4.13"]),
@@ -399,3 +400,23 @@ def test_query_refs_lowercase(query, expected):
     assert [r.osis for r in got] == expected
     for r in got:                                  # offsets and text refer to the query as typed
         assert query[r.start:r.end] == r.text
+
+
+@pytest.mark.parametrize("query,expected", [
+    # decision 0140: a typed query reads Vietnamese (UBKT, CGKPV) abbreviations first
+    ("Ga 15,12", ["John.15.12"]), ("ga 15,12", ["John.15.12"]), ("1 Ga 4,8", ["1John.4.8"]),
+    ("Gl 5,1", ["Gal.5.1"]), ("Dt 4,12", ["Heb.4.12"]), ("St 1,1", ["Gen.1.1"]),
+    ("Pl 2,5", ["Phil.2.5"]), ("Mt 5,3; Ga 3,16", ["Matt.5.3", "John.3.16"]),
+    ("Mk 1,1", ["Mic.1.1"]), ("Gv 3,16", ["Eccl.3.16"]), ("Jn 15,12", ["John.15.12"]),
+    ("Mc 4,13", ["Mark.4.13"]),
+    # a verse that does not exist in the first reading falls back to the other
+    ("Gn 50,1", ["Gen.50.1"]), ("Gn 1,2", ["Jonah.1.2"]), ("Mk 10,45", ["Mark.10.45"]),
+])
+def test_query_refs_vietnamese_first(query, expected):
+    from bibleref import query_refs
+    assert [r.osis for r in query_refs(query)] == expected
+
+
+def test_query_refs_with_lang_unchanged():
+    from bibleref import query_refs
+    assert [r.osis for r in query_refs("Ga 1,6", "fr")] == ["Gal.1.6"]
