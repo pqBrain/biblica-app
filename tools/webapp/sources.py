@@ -119,6 +119,6 @@ def query(roots, q: dict) -> dict:
     if want:
         dirs = [d for d in dirs if d["status"].get(want)]
     return {"available": True, "generated": data.get("generated"), "survey_date": data.get("survey_date"),
-            "run_id": data.get("run_id"), "statuses": data.get("statuses"), "path": "/".join(path),
+            "run_id": data.get("run_id"), "statuses": data.get("statuses"), "site": data.get("site") or {}, "path": "/".join(path),
             "crumbs": crumbs, "node": summary(node), "dirs": dirs, "files": out_files,
             "files_total": total, "files_truncated": total > MAX_FILES}

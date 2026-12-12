@@ -12,7 +12,7 @@ export const VI = {
   '{n} books in the library': '{n} sách trong thư viện', 'Ask Biblica AI': 'Hỏi Biblica AI',
   'The text of this page as Biblica reads it; the reading can have errors. Select words to ask Biblica AI about them.': 'Bản văn của trang này theo Biblica đọc được, có thể xảy ra lỗi nhận diện chữ. Bôi chọn chữ để hỏi Biblica AI.', 'Page {n}': 'Trang {n}', 'Hide the Read pane': 'Ẩn khung Đọc',
   // P5.11 Library sources
-  'Library sources': 'Nguồn sách', 'OneDrive library': 'Kho OneDrive', 'In the library': 'Đã có trong thư viện', 'In progress': 'Đang xử lý',
+  'Library sources': 'Nguồn sách', 'OneDrive library': 'Kho OneDrive', 'In the library': 'Đã có trong thư viện', 'On the site: {b} books from this library and {o} open Bible texts.': 'Trên site: {b} cuốn từ kho sách này và {o} văn bản Kinh Thánh mở.', '"In the library" counts OneDrive files whose book is on the site: a book kept in several copies counts once per file, and the open Bible texts are not in OneDrive.': '"Đã có trong thư viện" đếm các file OneDrive có sách đã lên site: một cuốn có nhiều bản thì mỗi file được đếm một lần, còn văn bản Kinh Thánh mở không nằm trong OneDrive.', 'In progress': 'Đang xử lý',
   'Skipped (other copy)': 'Bỏ qua (giữ bản khác)', 'Triaged': 'Đã phân loại', 'Candidate': 'Chờ thêm', 'Not started': 'Chưa xử lý',
   'Not downloaded on the Mac (cloud only)': 'Chưa tải về máy Mac (chỉ trên đám mây)', 'This data release has no library map yet.': 'Bản dữ liệu này chưa có bản đồ kho sách.',
   'The OneDrive library, surveyed {d} without downloading anything. Status: whether each file is in Biblica yet.': 'Kho sách OneDrive, khảo sát ngày {d} mà không tải tệp nào. Trạng thái: tệp đã vào Biblica hay chưa.',

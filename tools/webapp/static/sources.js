@@ -259,6 +259,7 @@ async function drawTree(el, path, status) {
   <section class="card src">
     <div class="src-crumbs">${crumbs}</div>
     <div class="src-head"><b>${esc(size(n.size))}</b> · ${esc(tr('{n} files', { n: num(n.count) }))} · ${esc(tr('{n} folders', { n: num(n.dirs) }))}</div>
+    ${!path && d.site && d.site.books ? `<div class="small src-site">${esc(tr('On the site: {b} books from this library and {o} open Bible texts.', { b: num(d.site.books), o: num(d.site.open || 0) }))} <span class="mute">${esc(tr('"In the library" counts OneDrive files whose book is on the site: a book kept in several copies counts once per file, and the open Bible texts are not in OneDrive.'))}</span></div>` : ''}
     <div class="src-bar">${bar(total)}</div>
     ${ocrNote}
     <div class="src-legend" role="group" aria-label="${esc(tr('Filter by status'))}">${legend}</div>
