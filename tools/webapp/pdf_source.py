@@ -299,10 +299,12 @@ class SharePointFolder:
         return r.json()
 
     def list_tree(self, max_depth: int = MAX_DEPTH, stop=None, workers: int = LIST_WORKERS,
-                  hints: tuple[str, ...] = FOLDER_HINTS) -> Listing:
+                  hints: tuple[str, ...] = FOLDER_HINTS, skip: tuple[str, ...] = ()) -> Listing:
         """List the shared folder and its subfolders, `workers` folders at a time, folders
         whose names look like commentary folders first. `stop(files)` is asked every 50
-        folders; when it says True (every library book found) the walk ends early.
+        folders; when it says True (every library book found) the walk ends early. Folders of
+        the shared folder itself named in `skip` are not listed (P8.33: the data sync leaves
+        out `books`, the on-demand book objects).
 
         The owner's BIBLICA folder (2026-11-27): 2,595 folders, 64,331 files, 56,321 PDFs;
         two requests per folder, one at a time, took 15.6 min."""
@@ -341,8 +343,8 @@ class SharePointFolder:
                                               server_url=su, modified=f.get("TimeLastModified") or ""))
                     if depth < max_depth:
                         for d in page.get("Folders") or []:
-                            if d.get("Name") == "Forms" and depth == 0:
-                                continue          # the document library's hidden form folder
+                            if depth == 0 and (d.get("Name") == "Forms" or d.get("Name") in skip):
+                                continue          # the library's hidden form folder; `skip`
                             folders += 1
                             seq += 1
                             sub = d.get("ServerRelativeUrl") or f"{path}/{d['Name']}"

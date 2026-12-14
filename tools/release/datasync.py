@@ -56,7 +56,7 @@ class ShareSource:
 
     def files(self) -> dict[str, PS.RemoteFile]:
         if self._files is None:
-            listing = self.sp.list_tree(max_depth=3, hints=("shards",))
+            listing = self.sp.list_tree(max_depth=3, hints=("shards",), skip=(P.LAZY_DIR,))   # P8.33
             self._files = {f.rel.replace("\\", "/"): f for f in listing.files}
             PS.log(f"datasync: {len(self._files)} files listed under {PS.mask_link(self.loc)} "
                    f"in {listing.seconds} s")

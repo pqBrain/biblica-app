@@ -17,6 +17,7 @@
 #   "openpyxl>=3.1",
 #   "python-pptx>=1.0",
 #   "fpdf2>=2.8",
+#   "zstandard>=0.22",
 # ]
 # ///
 """Biblica web UI v0 (P8.3a, decisions 0026, 0027, 0041): search, read, cite, verse workspace.
@@ -132,6 +133,7 @@ import render_worker  # noqa: E402
 import sources as SRC  # noqa: E402  (P5.11 Library sources view)
 import pipeline_feed as PIPE  # noqa: E402  (P4.40 live OCR pipeline status)
 import pdf_source as PS  # noqa: E402
+import lazy_books as LB  # noqa: E402  (P8.33 book JSON fetched on demand)
 import chat as CHAT  # noqa: E402  (P8.3d Ask chatbot: chat.py)
 import admin as ADMIN  # noqa: E402  (P8.3l /admin: providers, keys, logs, history)
 import access as ACCESS  # noqa: E402  (P8.16 roles: Cloudflare Access JWT, admin / reader; off by default)
@@ -293,22 +295,29 @@ _json_lock = threading.Lock()
 _json_cache: OrderedDict[str, dict] = OrderedDict()
 
 
+BOOKS = LB.LazyBooks()
+
+
 def book_json(b: M.Book) -> dict | None:
-    """The book JSON (blocks with bbox), from `source_json` in the front matter; cached."""
+    """The book JSON (blocks with bbox), from `source_json` in the front matter; cached. P8.33:
+    the file in the data folder, else its `.zst`, else fetched once from the data source and
+    kept compressed in the book cache (lazy_books.py); None when none of these works."""
     rel = str(b.meta.get("source_json") or "")
     if not rel.startswith("build/books/") or ".." in Path(rel).parts:
         return None
-    p = M.data_root() / rel
+    root = M.data_root()
+    p = root / rel
     key = str(p)
     with _json_lock:
         if key in _json_cache:
             _json_cache.move_to_end(key)
             return _json_cache[key]
-    if not p.is_file():
+    raw = BOOKS.read(root, rel)
+    if raw is None:
         return None
     try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        d = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
         return None
     idx = {pg.get("pdf_page"): pg for pg in d.get("pages") or []}
     out = {"pages": idx}

@@ -82,7 +82,7 @@ jobs:
           --with cryptography --with zstandard --with pytest-xdist
           pytest -q -p no:cacheprovider -n auto --dist worksteal
           tools/test_oscompat.py tools/webapp/test_reload.py tools/webapp/test_server.py
-          tools/webapp/test_public.py tools/webapp/test_chat.py tools/webapp/test_pdf_source.py
+          tools/webapp/test_public.py tools/webapp/test_chat.py tools/webapp/test_pdf_source.py tools/webapp/test_lazy_books.py
           tools/test_biblica_mcp.py tools/test_semsearch.py tools/test_bibleref.py
           tools/test_cite.py tools/test_lemmas.py
           tools/test_publish.py tools/release/test_datasync.py tools/release/test_handover.py

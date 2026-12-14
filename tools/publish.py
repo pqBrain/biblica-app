@@ -27,8 +27,17 @@ Shards. Big SQLite files are cut into fixed-size pieces at fixed offsets: SQLite
 pages in place, so a one-book index update (P5.7, `add_books`) changes few pieces of the 3.3 GB
 main index (139 pages of 4 KiB in the P5.7 sandbox run). Piece sizes: 2 MiB for the main
 index, 4 MiB for the corpus lemma table, 16 MiB for the other SQLite files, 64 MiB for model
-weights. `library/` and `build/books/` are packed into 64 deterministic tar buckets each, by a
-hash of the file's path, so a new book touches one bucket of each (plus `library/INDEX.md`'s).
+weights. `library/` is packed into 64 deterministic tar buckets, by a hash of the file's path,
+so a new book touches one bucket (plus `library/INDEX.md`'s).
+
+Books on demand (P8.33, decision 0147). `build/books/*.json` (page blocks with bboxes, read only
+by the Reader's overlay) is not in the shards: each file is one zstd object
+`books/<sha[:2]>/<raw sha256>.json.zst` next to `shards/`, listed in the manifest's `books`
+(path, size, sha256, obj, obj_size, obj_sha256, codec), so the signature covers it. `sync`
+does not download them; the PC's server fetches a book the first time it is opened
+(tools/webapp/lazy_books.py) into `TARGET/books/<raw sha256>.json.zst`, and `sync` prunes
+that cache to the books of the new and the kept previous manifest. Such data needs app
+>= LAZY_APP (required_app).
 Every shard is zstd level 3 when that saves at least 5 %, else stored as is. Shard files are
 content-addressed (`shards/<sha[:2]>/<raw sha256>.zst|.bin`): an unchanged piece keeps its
 name, so "only changed shards" means "names not already in the folder".
@@ -64,6 +73,14 @@ sha256 checked; a state file makes a stopped run resume), renames the tree to
 `TARGET/current`). The previous version stays for rollback; older ones are removed. Point the
 server at `TARGET/versions/<v>` (BIBLICA_DATA, or POST /api/_reload {"data": …} with
 `--reload`) and `HF_HUB_CACHE` at `<that>/models/hub`.
+
+Models (P8.34, decision 0148). The two models ship from `build/models/fp16/hub` (`fp16_hub`,
+written by `tools/model_fp16.py convert`): the same revisions, config and tokenizer files as
+upstream, the weights as one float16 `model.safetensors` checked against its sha256 pin
+(`model_fp16.PINS`). The upstream float32 values are all exact in float16, so the weights the
+apps compute with (they cast: fp16 on MPS, fp32 on the CPU) are bit-identical; every released app
+loads the file, so no `min_app_version` is needed for it. A missing or wrong fp16 copy stops the
+publish; `default_items(hub=…)` without `f16` ships that hub as is (tests).
 
 Defaults chosen by Claude (2026-11-28, P8.5c; the owner may overturn them): the OneDrive folder
 `<OneDrive>/<folder>/Biblica/data` (found by `default_dest`); piece sizes and 64 buckets as above; zstd level 3; `min_app_version`
@@ -121,7 +138,16 @@ FILES = (("build/index/semsearch.sqlite", 2 * MiB),
          ("build/sources/onedrive_map.json", 16 * MiB),      # P5.11 Library sources view (private file list, decision 0097)
          ("build/sources/pipeline_feed.json", 16 * MiB),     # P4.40 live pipeline status: the progress feed's topic (never in git)
          ("build/sources/kaggle_batches.json", 16 * MiB))    # P8.32 the Kaggle batches' books by name (decision 0146)
-TREES = (("library", 64), ("build/books", 64))
+TREES = (("library", 64),)
+# P8.33 (decision 0147): trees published one file at a time, not in the release's shards. Each
+# file is `books/<sha[:2]>/<raw sha256>.json.zst` next to `shards/`, listed (path, size, sha256,
+# object, object size and sha256) in the signed manifest's `books`; the PC's server fetches one
+# book the first time the Reader opens it (tools/webapp/lazy_books.py) and caches it by sha256.
+LAZY_TREES = ("build/books",)
+LAZY_DIR = "books"
+LAZY_RE = re.compile(r"^[0-9a-f]{64}\.json\.zst$")
+LAZY_APP = "0.1.44"                  # the first app whose server fetches lazy books (P8.33)
+BOOK_CACHE = "books"                 # client: <target>/books/<raw sha256>.json.zst (lazy_books.py)
 MODEL_PIECE = 64 * MiB
 
 
@@ -236,7 +262,7 @@ def default_public():
 class Item:
     target: str                  # posix path in the data root
     source: Path                 # where it is read from (a snapshot clone when publishing)
-    kind: str = "file"           # file | tree
+    kind: str = "file"           # file | tree | lazy (P8.33: one object per file, fetched on demand)
     piece: int = 16 * MiB        # file: piece size
     buckets: int = 64            # tree: number of tar buckets
 
@@ -274,6 +300,11 @@ def required_app(items: list["Item"], table: dict | None = None) -> tuple[str, l
     table = NEEDS_APP if table is None else table
     need, why = "0.0.0", []
     for it in items:
+        if it.kind == "lazy":                       # P8.33: an older app expects these in the shards
+            why.append(f"{it.target}/: fetched on demand, needs app >= {LAZY_APP}")
+            if vtuple(LAZY_APP) > vtuple(need):
+                need = LAZY_APP
+            continue
         if it.kind != "file" or not it.target.endswith(".sqlite"):
             continue
         v = sqlite_version(it.source)
@@ -319,7 +350,29 @@ def model_revs() -> list[tuple[str, str]]:
     return [(g("MODEL"), g("MODEL_REV")), (g("RERANK_MODEL"), g("RERANK_REV"))]
 
 
-def default_items(src: Path, hub: Path | None = None) -> tuple[list[Item], list[str]]:
+def fp16_hub() -> Path:
+    """P8.34: the hub cache with the fp16 weights (tools/model_fp16.py convert)."""
+    v = os.environ.get("BIBLICA_FP16_HUB")
+    return Path(v) if v else main_checkout() / "build" / "models" / "fp16" / "hub"
+
+
+def model_hub(hub: Path, f16: Path | None, repo: str, rev: str) -> Path:
+    """P8.34 (decision 0148): the hub a model is shipped from. The fp16 copy when `f16` is given
+    and it passes its sha256 pin; a missing or wrong copy stops the publish (the PC would else
+    fetch 2.3 GB of fp32 weights again). `f16` None (a test, or `hub` passed explicitly): `hub`."""
+    import model_fp16 as MF  # noqa: PLC0415  (no torch at import)
+    if f16 is None or not (MF.snapshot(f16, repo, rev).is_dir() or MF.snapshot(hub, repo, rev).is_dir()):
+        return hub                                      # no model here at all: noted as missing
+    if (repo, rev) not in MF.PINS:
+        raise SystemExit(f"{repo}@{rev[:8]} has no fp16 pin in tools/model_fp16.py: convert and pin it")
+    bad = MF.check(f16, repo, rev)
+    if bad:
+        raise SystemExit(f"fp16 weights not ready: {bad}")
+    return f16
+
+
+def default_items(src: Path, hub: Path | None = None,
+                  f16: Path | None = None) -> tuple[list[Item], list[str]]:
     items, notes = [], []
     for t, piece in FILES:
         p = src / t
@@ -333,9 +386,16 @@ def default_items(src: Path, hub: Path | None = None) -> tuple[list[Item], list[
             items.append(Item(t, p, "tree", buckets=n))
         else:
             notes.append(f"missing {t}/: not shipped")
-    hub = hub or hf_hub()
+    for t in LAZY_TREES:
+        p = src / t
+        if p.is_dir():
+            items.append(Item(t, p, "lazy"))
+        else:
+            notes.append(f"missing {t}/: not shipped")
+    if hub is None:
+        hub, f16 = hf_hub(), (f16 or fp16_hub())
     for repo, rev in model_revs():
-        snap = hub / f"models--{repo.replace('/', '--')}" / "snapshots" / rev
+        snap = model_hub(hub, f16, repo, rev) / f"models--{repo.replace('/', '--')}" / "snapshots" / rev
         if not snap.is_dir():
             notes.append(f"missing model {repo}@{rev[:8]} in {hub}")
             continue
@@ -523,6 +583,23 @@ def scan_tree(it: Item) -> tuple[list[dict], list[Shard]]:
     return files, shards
 
 
+def lazy_path(raw_sha: str) -> str:
+    return f"{LAZY_DIR}/{raw_sha[:2]}/{raw_sha}.json.zst"
+
+
+def scan_lazy(items: list[Item]) -> list[dict]:
+    """P8.33: one record per file of the lazy trees (path, raw size and sha256, its object)."""
+    out = []
+    for it in items:
+        for rel, p in tree_files(it.source):
+            data = p.read_bytes()
+            sha = hashlib.sha256(data).hexdigest()
+            out.append({"path": f"{it.target}/{rel}", "size": len(data), "sha256": sha,
+                        "obj": lazy_path(sha), "codec": "zstd", "src": p})
+    out.sort(key=lambda r: r["path"])
+    return out
+
+
 def scan(items: list[Item], threads: int) -> tuple[list[dict], list[Shard]]:
     files, shards = [], []
     with cf.ThreadPoolExecutor(max_workers=threads) as ex:
@@ -594,7 +671,7 @@ def next_version(prev: str | None, today: str | None = None) -> str:
 
 
 def default_notes(man: dict, prev: dict | None, new_shards: int, new_bytes: int) -> str:
-    books = sum(1 for f in man["files"] if f["path"].startswith("build/books/"))
+    books = sum(1 for f in man["files"] if f["path"].startswith("build/books/")) + len(man.get("books", []))
     lib = {f["path"] for f in man["files"] if f["path"].startswith("library/") and f["path"].endswith(".md")}
     old = {f["path"] for f in (prev or {}).get("files", []) if f["path"].startswith("library/")}
     added = sorted(p for p in lib - old if not p.endswith("INDEX.md"))
@@ -684,6 +761,15 @@ def prior_records(dest: Path) -> dict[str, dict]:
     return out
 
 
+def prior_book_records(dest: Path) -> dict[str, dict]:
+    """raw sha256 -> book record of the lazy books the current and previous manifests list."""
+    out = {}
+    for n in ("manifest.prev.json", "manifest.json"):
+        for r in (read_manifest(dest / n) or {}).get("books", []):
+            out[r["sha256"]] = r
+    return out
+
+
 def build_and_upload(items: list[Item], dest: Path, key, *, notes_vi: str | None = None,
                      min_app_version: str = "0.0.0", threads: int = MAX_THREADS,
                      dry_run: bool = False, version: str | None = None) -> dict:
@@ -691,10 +777,13 @@ def build_and_upload(items: list[Item], dest: Path, key, *, notes_vi: str | None
     neither the new nor the previous manifest references. Returns a report."""
     threads = max(1, min(threads, MAX_THREADS))
     t0 = time.time()
-    files, shards = scan(items, threads)
+    lazy_items = [it for it in items if it.kind == "lazy"]
+    files, shards = scan([it for it in items if it.kind != "lazy"], threads)
+    books = scan_lazy(lazy_items)
     t_scan = time.time() - t0
     prev = read_manifest(dest / "manifest.json")
     prior = prior_records(dest)
+    prior_books = prior_book_records(dest)
     todo = []
     for s in shards:
         r = prior.get(s.raw_sha256)
@@ -723,6 +812,35 @@ def build_and_upload(items: list[Item], dest: Path, key, *, notes_vi: str | None
         for s in todo:
             f = first[s.raw_sha256]
             s.codec, s.size, s.sha256, s.path = f.codec, f.size, f.sha256, f.path
+    # P8.33: the lazy books, one zstd object each (an object already in the folder is reused)
+    book_todo: dict[str, dict] = {}
+    for b in books:
+        r = prior_books.get(b["sha256"])
+        if r and (dest / r["obj"]).is_file() and (dest / r["obj"]).stat().st_size == r["obj_size"]:
+            b["obj_size"], b["obj_sha256"] = r["obj_size"], r["obj_sha256"]
+        else:
+            book_todo.setdefault(b["sha256"], b)
+    new_book_bytes = 0
+    if not dry_run and book_todo:
+        import zstandard
+
+        def put_book(b: dict) -> dict:
+            raw = b["src"].read_bytes()
+            if hashlib.sha256(raw).hexdigest() != b["sha256"]:
+                raise SystemExit(f"{b['path']} changed between scan and write")
+            z = zstandard.ZstdCompressor(level=ZSTD_LEVEL).compress(raw)
+            write_atomic(dest / b["obj"], z)
+            return {"obj_size": len(z), "obj_sha256": hashlib.sha256(z).hexdigest()}
+        with cf.ThreadPoolExecutor(max_workers=threads) as ex:
+            res = dict(zip(book_todo, ex.map(put_book, book_todo.values())))
+        for sha, r in res.items():
+            new_book_bytes += r["obj_size"]
+            written.append(dest / lazy_path(sha))
+        for b in books:
+            if b["sha256"] in res:
+                b.update(res[b["sha256"]])
+    book_recs = [{k: b.get(k, 0) for k in ("path", "size", "sha256", "obj", "obj_size", "obj_sha256", "codec")}
+                 for b in books]
     t_write = time.time() - t1
     v = version or next_version((prev or {}).get("data_version"))
     man = {"format": FORMAT, "kind": "biblica-data", "data_version": v,
@@ -731,18 +849,30 @@ def build_and_upload(items: list[Item], dest: Path, key, *, notes_vi: str | None
            "total_raw_size": sum(f["size"] for f in files),
            "total_size": sum(r.size for r in {s.raw_sha256: s for s in shards}.values()),
            "files": files, "shards": [s.record() for s in shards]}
-    auto = default_notes(man, prev, len(first), new_bytes if not dry_run else sum(s.raw_size for s in first.values()))
+    if book_recs:
+        man["books"] = book_recs
+        man["books_raw_size"] = sum(b["size"] for b in book_recs)
+        man["books_size"] = sum(b["obj_size"] for b in {b["sha256"]: b for b in book_recs}.values())
+    auto = default_notes(man, prev, len(first) + len(book_todo),
+                         new_bytes + new_book_bytes if not dry_run else
+                         sum(s.raw_size for s in first.values()) + sum(b["size"] for b in book_todo.values()))
     man["notes_vi"] = (notes_vi.strip() + " " + auto) if notes_vi else auto
     rep = {"data_version": v, "previous": man["previous"], "files": len(files), "shards": len(shards),
            "distinct_shards": len({s.raw_sha256 for s in shards}), "new_shards": len(first),
            "new_raw_bytes": sum(s.raw_size for s in first.values()), "new_bytes": new_bytes,
            "total_raw_size": man["total_raw_size"], "total_size": man["total_size"],
            "scan_s": round(t_scan, 1), "write_s": round(t_write, 1), "dest": str(dest), "dry_run": dry_run,
-           "changed": sorted({s.target for s in todo}), "notes_vi": man["notes_vi"]}
+           "changed": sorted({s.target for s in todo} | {b["path"].rsplit("/", 1)[0] for b in book_todo.values()}),
+           "notes_vi": man["notes_vi"],
+           "books": len(book_recs), "books_raw_size": man.get("books_raw_size", 0),
+           "books_size": man.get("books_size", 0), "new_books": len(book_todo),
+           "new_books_raw_bytes": sum(b["size"] for b in book_todo.values()),
+           "new_books_bytes": new_book_bytes}
     # Nothing changed (same files with their sizes, hashes and mtimes, same shards, same minimum
     # app version, no new notes): keep the current manifest, so the PCs see no new data version.
     if (prev is not None and version is None and not notes_vi
             and prev.get("files") == man["files"] and prev.get("shards") == man["shards"]
+            and prev.get("books") == man.get("books")
             and prev.get("min_app_version") == min_app_version):
         rep.update({"data_version": prev["data_version"], "previous": prev.get("previous"),
                     "unchanged": True, "notes_vi": prev.get("notes_vi")})
@@ -763,26 +893,31 @@ def build_and_upload(items: list[Item], dest: Path, key, *, notes_vi: str | None
 
 
 def prune(dest: Path) -> dict:
-    """Remove shard files under `dest/shards/` that neither manifest references (and stale
-    temporary files). Only content-addressed names inside shards/ are ever removed."""
+    """Remove shard files under `dest/shards/` and lazy book objects under `dest/books/` (P8.33)
+    that neither manifest references (and stale temporary files). Only content-addressed names
+    inside those two folders are ever removed."""
     keep = set()
     for n in ("manifest.json", "manifest.prev.json"):
-        for r in (read_manifest(dest / n) or {}).get("shards", []):
+        m = read_manifest(dest / n) or {}
+        for r in m.get("shards", []):
             keep.add(r["path"])
+        for r in m.get("books", []):              # P8.33 lazy books
+            keep.add(r["obj"])
     n, b = 0, 0
-    root = dest / "shards"
-    if not root.is_dir():
-        return {"files": 0, "bytes": 0}
-    for d in root.iterdir():
-        if not (d.is_dir() and re.fullmatch(r"[0-9a-f]{2}", d.name)):
+    for top, name_re in (("shards", SHARD_RE), (LAZY_DIR, LAZY_RE)):
+        root = dest / top
+        if not root.is_dir():
             continue
-        for f in d.iterdir():
-            rel = f"shards/{d.name}/{f.name}"
-            stale_tmp = f.name.startswith(".") and ".tmp-" in f.name and time.time() - f.stat().st_mtime > 86400
-            if (SHARD_RE.match(f.name) and rel not in keep) or stale_tmp:
-                b += f.stat().st_size
-                f.unlink()
-                n += 1
+        for d in root.iterdir():
+            if not (d.is_dir() and re.fullmatch(r"[0-9a-f]{2}", d.name)):
+                continue
+            for f in d.iterdir():
+                rel = f"{top}/{d.name}/{f.name}"
+                stale_tmp = f.name.startswith(".") and ".tmp-" in f.name and time.time() - f.stat().st_mtime > 86400
+                if (name_re.match(f.name) and rel not in keep) or stale_tmp:
+                    b += f.stat().st_size
+                    f.unlink()
+                    n += 1
     return {"files": n, "bytes": b}
 
 
@@ -821,7 +956,7 @@ def wait_uploaded(paths: list[Path], timeout: float, every: float = 15.0) -> dic
 def cmd_needs_app(a) -> int:
     src = Path(a.src).expanduser() if a.src else main_checkout()
     items, _ = default_items(src)
-    need, why = required_app([it for it in items if it.target.endswith(".sqlite")])
+    need, why = required_app([it for it in items if it.target.endswith(".sqlite") or it.kind == "lazy"])
     print(json.dumps({"min_app_version": need, "reasons": why}))
     return 0
 
@@ -882,7 +1017,9 @@ def cmd_publish(a) -> int:
         out.write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
         log(f"{'dry run: ' if a.dry_run else ''}data {rep['data_version']}: {rep['files']} files, "
             f"{rep['shards']} shards, total {mb(rep['total_size'])} stored ({mb(rep['total_raw_size'])} raw); "
-            f"new {rep['new_shards']} shards {mb(rep['new_bytes'] or rep['new_raw_bytes'])}; report {out}")
+            f"new {rep['new_shards']} shards {mb(rep['new_bytes'] or rep['new_raw_bytes'])}; "
+            f"{rep['books']} books on demand ({mb(rep['books_size'])} stored, {mb(rep['books_raw_size'])} raw; "
+            f"new {rep['new_books']}, {mb(rep['new_books_bytes'] or rep['new_books_raw_bytes'])}); report {out}")
         print(rep["notes_vi"])
         return 0
     finally:
@@ -991,6 +1128,27 @@ def plan_sync(man: dict, cur_dir: Path | None, cur_man: dict | None) -> dict:
         v.sort(key=lambda r: r["offset"])
     return {"link": link, "build": sorted(need_build), "fetch": fetch, "pieces": pieces,
             "tar_for": tar_for, "pieces_from_old": from_old}
+
+
+def prune_book_cache(target: Path, manifests: list[dict]) -> int:
+    """P8.33: the server caches lazy books in `target/books/<raw sha256>.json.zst` (one folder for
+    every data version, so a book unchanged between releases is not fetched again). Remove the
+    cached books that none of `manifests` (the new and the kept previous version) lists, and
+    temporary files older than a day. Nothing else in that folder is touched."""
+    d = target / BOOK_CACHE
+    if not d.is_dir():
+        return 0
+    keep = {f"{r['sha256']}.json.zst" for m in manifests for r in m.get("books", [])}
+    n = 0
+    for f in d.iterdir():
+        try:
+            stale_tmp = ".tmp-" in f.name and time.time() - f.stat().st_mtime > 86400
+            if (LAZY_RE.match(f.name) and f.name not in keep) or stale_tmp:
+                f.unlink()
+                n += 1
+        except OSError:                 # held open by the server (Windows): next sync
+            continue
+    return n
 
 
 def _state_save(p: Path, st: dict) -> None:
@@ -1158,12 +1316,13 @@ def sync(source: str, target: Path, pub=None, *, app_version: str | None = None,
             shutil.rmtree(d, ignore_errors=True)
             removed.append(d.name)
     shutil.rmtree(stage, ignore_errors=True)
+    books_pruned = prune_book_cache(target, [man, cur_man or {}])
     rep = {"data_version": v, "previous": cur.get("data_version") if cur else None, "path": str(vdir),
            "files": len(files), "linked_files": linked, "built_files": len(plan["build"]),
            "shards": len(man["shards"]), "fetched_shards": fetched, "fetched_bytes": fbytes,
            "shards_already_staged": kept, "pieces_from_old": plan["pieces_from_old"],
            "fetch_s": round(t_fetch, 1), "build_s": round(t_build, 1), "s": round(time.time() - t0, 1),
-           "removed_versions": removed}
+           "removed_versions": removed, "books": len(man.get("books", [])), "books_cache_pruned": books_pruned}
     if reload_url:
         req = urllib.request.Request(reload_url, data=json.dumps({"data": str(vdir)}).encode(),
                                      headers={"Content-Type": "application/json"}, method="POST")
@@ -1205,6 +1364,18 @@ def cmd_verify(a) -> int:
                 log(f"BAD {r['name']} {r['path']}")
                 bad += 1
         log(f"{len(seen)} shard files checked, {bad} bad")
+        nb = 0
+        for r in man.get("books", []):            # P8.33 lazy books
+            if r["obj"] in seen:
+                continue
+            seen.add(r["obj"])
+            nb += 1
+            data = src.read(r["obj"])
+            if len(data) != r["obj_size"] or hashlib.sha256(data).hexdigest() != r["obj_sha256"]:
+                log(f"BAD {r['path']} {r['obj']}")
+                bad += 1
+        if nb:
+            log(f"{nb} book objects checked, {bad} bad in all")
     return 1 if bad else 0
 
 

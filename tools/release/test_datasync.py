@@ -19,7 +19,7 @@ sys.path.insert(0, str(HERE.parent / "webapp"))
 import datasync as D  # noqa: E402
 import fake_sharepoint as FS  # noqa: E402
 import publish as P  # noqa: E402
-from test_publish import make_root, publish, tree_digest  # noqa: E402
+from test_publish import make_root, publish, publish_lazy, tree_digest  # noqa: E402
 
 
 @pytest.fixture()
@@ -119,3 +119,26 @@ def test_publish_dest_is_found_not_hard_coded(tmp_path, monkeypatch):
     src = (Path(P.__file__)).read_text(encoding="utf-8")
     banned = ("BIBLI" + "CUM", "Ori" + "ent")                         # split: scan.py rejects the names
     assert not any(b in src for b in banned)
+
+
+def test_share_sync_leaves_the_books_to_the_server(tmp_path, key, monkeypatch):
+    """P8.33: the data sync over a share link does not list or fetch `books/`; the server's
+    LazyBooks fetches one book through the same link, checked against the synced manifest."""
+    import lazy_books as LB
+    root, dest = make_root(tmp_path / "data"), tmp_path / "od"
+    publish_lazy(root, dest, key, version="2026.12.14.1")
+    sp = FS.FakeSharePoint(dest).start()
+    try:
+        assert not [k for k in D.ShareSource(sp.link).files() if k.startswith("books/")]
+        tgt = tmp_path / "Biblica" / "data"
+        r = D.sync(sp.link, tgt, pubkey=pubfile(tmp_path, key))
+        v = Path(r["path"])
+        assert r["books"] == 5 and not (v / "build" / "books").exists()
+        (tgt.parent / "install.json").write_text(json.dumps({"data_source": sp.link}))
+        for k in ("BIBLICA_INSTALL_ROOT", "BIBLICA_BOOKS_SOURCE", "BIBLICA_BOOKS_CACHE"):
+            monkeypatch.delenv(k, raising=False)
+        rel = "build/books/000000000003.json"
+        assert LB.LazyBooks().read(v, rel) == (root / rel).read_bytes()
+        assert len(list((tgt / "books").glob("*.json.zst"))) == 1
+    finally:
+        sp.stop()

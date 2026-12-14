@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pytest>=8"]
+# dependencies = ["pytest>=8", "zstandard>=0.22"]
 # ///
 """Tests for tools/webapp/server.py (P8.3a). No model is loaded: the MCP functions the server
 calls are replaced by fakes, and the library points at an empty folder.
@@ -729,3 +729,49 @@ def test_pipeline_route(fakes, monkeypatch):
     finally:
         srv.shutdown()
         W.PIPE.reset()
+
+
+def test_book_json_fetched_on_demand(monkeypatch, tmp_path):
+    """P8.33: no build/books in the data folder; the manifest's record is fetched once (a fake
+    fetcher), then served from the cache; an unreachable source leaves the Reader without blocks."""
+    import hashlib
+    import zstandard
+    from types import SimpleNamespace
+    raw = json.dumps({"pages": [{"pdf_page": 3, "blocks": [{"bbox": [0, 0, 1, 1]}]}]}).encode()
+    z = zstandard.ZstdCompressor().compress(raw)
+    sha = hashlib.sha256(raw).hexdigest()
+    data = tmp_path / "Biblica" / "data" / "versions" / "2026.12.14.1"
+    data.mkdir(parents=True)
+    rel = "build/books/abcdefabcdef.json"
+    (data / "manifest.json").write_text(json.dumps({"books": [{
+        "path": rel, "size": len(raw), "sha256": sha, "obj": f"books/{sha[:2]}/{sha}.json.zst",
+        "obj_size": len(z), "obj_sha256": hashlib.sha256(z).hexdigest(), "codec": "zstd"}]}))
+    (tmp_path / "Biblica" / "install.json").write_text(json.dumps({"data_source": "https://example.invalid/data"}))
+    monkeypatch.setenv("BIBLICA_DATA", str(data))
+    for k in ("BIBLICA_INSTALL_ROOT", "BIBLICA_BOOKS_SOURCE", "BIBLICA_BOOKS_CACHE"):
+        monkeypatch.delenv(k, raising=False)
+    W.M.reset()
+    calls = []
+    up = {"ok": False}
+
+    def fetcher(src):
+        def get(obj):
+            calls.append((src, obj))
+            if not up["ok"]:
+                raise TimeoutError("offline")
+            return z
+        return get
+    monkeypatch.setattr(W, "BOOKS", W.LB.LazyBooks(fetcher_factory=fetcher, retry_s=0.0))
+    W._json_cache.clear()
+    book = SimpleNamespace(meta={"source_json": rel})
+    assert W.book_json(book) is None                             # offline: no overlay, no error
+    up["ok"] = True
+    bj = W.book_json(book)
+    assert bj["pages"][3]["blocks"][0]["bbox"] == [0, 0, 1, 1]
+    assert calls[-1] == ("https://example.invalid/data", f"books/{sha[:2]}/{sha}.json.zst")
+    assert (tmp_path / "Biblica" / "data" / "books" / f"{sha}.json.zst").is_file()
+    W._json_cache.clear()
+    n = len(calls)
+    assert W.book_json(book)["pages"][3] and len(calls) == n      # from the disk cache
+    W._json_cache.clear()
+    W.M.reset()

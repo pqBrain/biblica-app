@@ -289,3 +289,83 @@ def test_default_items_cover_the_server_data(tmp_path):
     targets = {i.target for i in items}
     assert {"build/index/semsearch.sqlite", "library", "build/books"} <= targets
     assert any("bge-m3" in n for n in notes) and any("verses.sqlite" in n for n in notes)
+
+
+# ---------------------------------------------------------------- P8.33 books on demand
+
+def lazy_items(root: Path) -> list:
+    return [P.Item("build/index/semsearch.sqlite", root / "build/index/semsearch.sqlite", "file", 16 * KiB),
+            P.Item("library", root / "library", "tree", buckets=4),
+            P.Item("build/books", root / "build/books", "lazy")]
+
+
+def publish_lazy(root, dest, key, **kw):
+    snap = root.parent / f"snap-{os.urandom(3).hex()}"
+    return P.build_and_upload(P.snapshot(lazy_items(root), snap), dest, key, threads=2, **kw)
+
+
+def test_lazy_books_are_objects_in_the_signed_manifest_not_in_the_shards(tmp_path, key):
+    import zstandard
+    root, dest, tgt = make_root(tmp_path / "data"), tmp_path / "od", tmp_path / "client"
+    r1 = publish_lazy(root, dest, key, version="2026.12.14.1")
+    m1 = json.loads((dest / "manifest.json").read_text())
+    P.verify_obj(m1, key.public_key())                       # the book index is signed
+    assert not any(f["path"].startswith("build/books/") for f in m1["files"])
+    assert not any(s["target"] == "build/books" for s in m1["shards"])
+    assert r1["books"] == len(m1["books"]) == 5 and r1["new_books"] == 5
+    assert m1["books_raw_size"] == sum((root / b["path"]).stat().st_size for b in m1["books"])
+    for b in m1["books"]:
+        obj = (dest / b["obj"]).read_bytes()
+        assert b["obj"] == f"books/{b['sha256'][:2]}/{b['sha256']}.json.zst"
+        assert len(obj) == b["obj_size"] and hashlib.sha256(obj).hexdigest() == b["obj_sha256"]
+        raw = zstandard.ZstdDecompressor().decompress(obj)
+        assert raw == (root / b["path"]).read_bytes() and hashlib.sha256(raw).hexdigest() == b["sha256"]
+    # a book index edited without re-signing is refused
+    bad = dict(m1, books=m1["books"][:-1])
+    with pytest.raises(P.BadSignature):
+        P.verify_obj(bad, key.public_key())
+    # the client sync does not download the books
+    s1 = P.sync(str(dest), tgt, key.public_key())
+    v1 = tgt / "versions" / "2026.12.14.1"
+    assert s1["books"] == 5 and not (v1 / "build" / "books").exists()
+    # unchanged: no new data version; one changed book: one new object, the old one kept a generation
+    assert publish_lazy(root, dest, key).get("unchanged")
+    (root / "build/books/000000000001.json").write_text('{"pages": []}')
+    r2 = publish_lazy(root, dest, key, version="2026.12.14.2")
+    assert r2["new_books"] == 1 and r2["new_shards"] == 0 and r2["changed"] == ["build/books"]
+    old = {b["path"]: b for b in m1["books"]}["build/books/000000000001.json"]
+    assert (dest / old["obj"]).is_file()                     # the previous manifest still lists it
+    # the client's book cache: kept for the new and the previous manifest, the rest pruned
+    cache = tgt / P.BOOK_CACHE
+    cache.mkdir(parents=True)
+    m2 = json.loads((dest / "manifest.json").read_text())
+    new = {b["path"]: b for b in m2["books"]}["build/books/000000000001.json"]
+    for sha in (old["sha256"], new["sha256"], "f" * 64):
+        (cache / f"{sha}.json.zst").write_bytes(b"x")
+    (cache / "notes.txt").write_text("keep")
+    s2 = P.sync(str(dest), tgt, key.public_key())
+    assert s2["books_cache_pruned"] == 1
+    assert {p.name for p in cache.iterdir()} == {f"{old['sha256']}.json.zst", f"{new['sha256']}.json.zst", "notes.txt"}
+    # a third release drops the first one's objects on the publish side and its cache on the client
+    (root / "build/books/000000000002.json").write_text('{"pages": [1]}')
+    publish_lazy(root, dest, key, version="2026.12.14.3")
+    assert not (dest / old["obj"]).exists()
+    keep = {b["obj"] for n in ("manifest.json", "manifest.prev.json") for b in json.loads((dest / n).read_text())["books"]}
+    assert {p.relative_to(dest).as_posix() for p in (dest / "books").rglob("*") if p.is_file()} == keep
+    P.sync(str(dest), tgt, key.public_key())
+    assert not (cache / f"{old['sha256']}.json.zst").exists() and (cache / f"{new['sha256']}.json.zst").exists()
+
+
+def test_lazy_books_need_the_new_app(tmp_path):
+    r = make_root(tmp_path / "d")
+    items, _ = P.default_items(r, hub=tmp_path / "nohub")
+    assert {i.kind for i in items if i.target == "build/books"} == {"lazy"}
+    need, why = P.required_app(items)
+    assert need == P.LAZY_APP and any("build/books" in w for w in why)
+    assert P.vtuple(P.LAZY_APP) > P.vtuple("0.1.43")          # the apps up to 0.1.43 read build/books from the shards
+
+
+def test_lazy_books_dry_run_writes_nothing(tmp_path, key):
+    root, dest = make_root(tmp_path / "data"), tmp_path / "od"
+    r = publish_lazy(root, dest, key, dry_run=True)
+    assert r["new_books"] == 5 and r["new_books_raw_bytes"] > 0 and not dest.exists()
