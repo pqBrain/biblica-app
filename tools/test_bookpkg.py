@@ -77,11 +77,12 @@ def write_book(root: Path, book_id: str, title: str, paras: list[str], folder: s
     return p
 
 
-def full_index(root: Path, books: dict) -> Path:
-    """A data root with an index and all side files built from scratch."""
+def full_index(root: Path, books: dict, f32: bool = False) -> Path:
+    """A data root with an index and all side files built from scratch (`f32`: with the float32
+    `vec` table of the indexes before P8.31)."""
     files = [write_book(root, bid, t, ps) for bid, (t, ps) in books.items()]
     db = root / B.INDEX
-    con = S.connect(db)
+    con = S.connect(db, f32=f32)
     emb = FakeEmb()
     S.check_model(con, emb)
     S.index_files(con, files, emb, log=lambda m: None, rel_of=lambda p: S.rel(p, root))
@@ -143,19 +144,35 @@ def rows(db: Path, sql: str) -> list:
 
 
 def vec_rows(db: Path) -> dict:
+    """text hash -> (bits, fp16) of the `.vecq` file (P8.31: the vectors' source of truth)."""
+    c = sqlite3.connect(db)
+    c.execute("attach database ? as q", (str(S.vecq_path(db)),))
+    out = {h: (b, v) for h, b, v in c.execute(
+        "select c.hash, b.b, f.v from chunks c join q.f16 f on f.id = c.id join q.bits b on b.id = c.id")}
+    n = c.execute("select count(*) from chunks").fetchone()[0]
+    c.close()
+    assert len(out) == len({h for (h,) in rows(db, "select hash from chunks")}) and n
+    return out
+
+
+def f32_count(db: Path) -> int | None:
     import sqlite_vec
     c = sqlite3.connect(db)
     c.enable_load_extension(True)
     sqlite_vec.load(c)
-    out = dict(c.execute("select c.hash, v.embedding from chunks c join vec v on v.rowid = c.id"))
-    c.close()
-    return out
+    try:
+        return c.execute("select count(*) from vec").fetchone()[0] if S.has_f32(c) else None
+    finally:
+        c.close()
 
 
-def test_apply_equals_direct_index(tmp_path, keys):
+@pytest.mark.parametrize("f32", [False, True])
+def test_apply_equals_direct_index(tmp_path, keys, f32):
+    """P8.31: into an index without the float32 table (vectors in `.vecq` only), and into one
+    from before that still has it (both stores filled)."""
     key, pubs = keys
     live = tmp_path / "live"
-    db = full_index(live, BOOKS)
+    db = full_index(live, BOOKS, f32=f32)
     pkg = make_pkg(tmp_path, key)
     res = B.apply(live, [pkg], keys=pubs)
     assert res["apply"] == [pkg.name] and res["books"]["cccccccccccc"]["chunks"] == 2
@@ -165,6 +182,7 @@ def test_apply_equals_direct_index(tmp_path, keys):
     q = "select path, line_start, line_end, hash, book_id, text from chunks order by path, line_start"
     assert rows(db, q) == rows(rdb, q)
     assert vec_rows(db) == vec_rows(rdb)
+    assert f32_count(db) == (rows(db, "select count(*) from chunks")[0][0] if f32 else None)
     assert vocab(S.fts_path(db)) == vocab(S.fts_path(rdb))
     vq = "select osis, k1, k2, kind, line, pdf, printed, ref from verses order by 1, 2, 3, 4, 5, 6, 7, 8"
     assert rows(V.refs_path(db), vq) == rows(V.refs_path(rdb), vq)
@@ -373,3 +391,25 @@ def test_fp32_package_into_fp16_index(tmp_path, keys):
     md = write_book(src, *NEW)
     pkg = B.build(md, tmp_path / "pkgs", path=S.rel(md, src), emb=FakeCpuEmb(), key=key, version="20261209000000")
     assert B.apply(live, [pkg], keys=pubs)["books"][NEW[0]]["chunks"] == 2
+
+
+class NoEmb(FakeEmb):
+    def encode(self, texts, batch=8):
+        raise AssertionError(f"{len(texts)} texts embedded: the index had their vectors")
+
+
+def test_build_reuses_fp16_vectors_of_an_index_without_f32(tmp_path, keys):
+    """P8.31: `build --reuse-db` takes the vectors an index without the float32 table holds
+    (its `.vecq` fp16 copy, widened), so nothing is embedded again."""
+    key, _ = keys
+    live = tmp_path / "live"
+    db = full_index(live, BOOKS)
+    assert f32_count(db) is None
+    bid, (title, paras) = next(iter(BOOKS.items()))
+    md = live / "library" / "Commentari - Marco" / f"{title}.pdf.md"
+    pkg = B.build(md, tmp_path / "pkgs", path=S.rel(md, live), reuse_db=db, emb=NoEmb(), key=key)
+    got = B.read_package(pkg, check_sig=False)
+    assert got.book_id == bid
+    have = {h: np.frombuffer(v, dtype=np.float16).astype(np.float32).tobytes()
+            for h, (_, v) in vec_rows(db).items()}
+    assert got.vectors() and all(have[h] == v for h, v in got.vectors().items())

@@ -382,20 +382,46 @@ def check_state(st: DataState) -> dict:
             n, mx, nf = _index_counts(idx)
         except sqlite3.Error as e:
             raise ReloadError(f"index {idx} unreadable: {e}") from None
+        # P8.31 (decision 0144): the vectors are the `.vecq` side file (fp16 + bits); an index
+        # from before keeps its float32 `vec` table, checked when present
+        f32 = False
         try:
-            import sqlite_vec
             c = sqlite3.connect(ro_uri(idx), uri=True)
             try:
-                c.enable_load_extension(True)
-                sqlite_vec.load(c)
-                c.enable_load_extension(False)
-                c.execute("select rowid from vec limit 1").fetchall()
+                f32 = S.has_f32(c)
+                if f32:
+                    import sqlite_vec
+                    c.enable_load_extension(True)
+                    sqlite_vec.load(c)
+                    c.enable_load_extension(False)
+                    c.execute("select rowid from vec limit 1").fetchall()
             finally:
                 c.close()
         except ImportError:
-            warns.append("sqlite-vec not installed: vectors not checked")
+            warns.append("sqlite-vec not installed: float32 vectors not checked")
         except (sqlite3.Error, AttributeError) as e:
             raise ReloadError(f"index {idx}: vector table unreadable: {e}") from None
+        vq = S.vecq_path(idx)
+        if vq.exists():
+            try:
+                q = sqlite3.connect(ro_uri(vq), uri=True)
+                try:
+                    vm = {k: json.loads(v) for k, v in q.execute("select k, v from meta")}
+                    q.execute("select id from f16 limit 1").fetchall()
+                    q.execute("select id from bits limit 1").fetchall()
+                finally:
+                    q.close()
+            except (sqlite3.Error, ValueError) as e:
+                raise ReloadError(f"{vq.name} unreadable: {e}") from None
+            if vm.get("version") != S.VECQ_VERSION or (vm.get("chunks"), vm.get("max_id")) != (n, mx):
+                msg = f"{vq.name} is stale ({vm.get('chunks')} chunks, index {n})"
+                if not f32:
+                    raise ReloadError(msg)
+                warns.append(f"{msg}: exact KNN")
+        elif f32:
+            warns.append(f"no {vq.name}: exact KNN")
+        else:
+            raise ReloadError(f"index {idx}: no vectors (no float32 `vec` table and no {vq.name})")
         fts = S.fts_path(idx)
         if fts.exists():
             try:

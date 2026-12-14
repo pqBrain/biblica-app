@@ -270,7 +270,7 @@ def call(w, method, path, who="local", body=None):
     if method == "POST":
         h["Content-Type"] = "application/json"
         data = json.dumps(body if body is not None else {"link": "x", "provider": "none"})
-    c = http.client.HTTPConnection("127.0.0.1", w.port, timeout=20)
+    c = http.client.HTTPConnection("127.0.0.1", w.port, timeout=120)   # /api/positions loads the embedding model on its first call: > 20 s while the gate runs lanes in parallel
     c.request(method, path, body=data, headers=h)
     r = c.getresponse()
     raw = r.read()

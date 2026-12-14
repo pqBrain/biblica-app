@@ -208,7 +208,9 @@ def update_vecq(prev_db: Path, db: Path, vecq_file: Path | None = None) -> dict:
     """P8.21: the fast-KNN copies (`<index>.vecq.sqlite`, P6.4c) follow the vectors: rows of
     chunk ids gone from the index are deleted, rows of new ids are added from the index's `vec`
     table (a kept chunk keeps its id and its vector). Raises NeedsRebuild when the file was not
-    built for `prev_db`; the caller then runs `semsearch.build_vecq`."""
+    built for `prev_db`; the caller then runs `semsearch.build_vecq`. P8.31: `semsearch.index_files`
+    writes the new rows into the file itself (stamped current); an index without `vec` has no
+    other source, so a file still stamped for `prev_db` then raises NeedsRebuild."""
     import numpy as np
     import semsearch as S
     f = S.vecq_path(db) if vecq_file is None else Path(vecq_file)
@@ -220,15 +222,23 @@ def update_vecq(prev_db: Path, db: Path, vecq_file: Path | None = None) -> dict:
         want, cur = stamp(prev_db), stamp(db)
         if m.get("version") != S.VECQ_VERSION or {k: m.get(k) for k in want} != want:
             if m.get("version") == S.VECQ_VERSION and {k: m.get(k) for k in cur} == cur:
-                return {"vecq": str(f), "note": "already current (a resumed run)"}
+                return {"vecq": str(f), "note": "already current (written with the chunks, or a resumed run)"}
             raise NeedsRebuild(f"vecq file {f} was not built for the previous index")
         t0 = time.perf_counter()
         old = {i for (i,) in sqlite3.connect(ro_uri(prev_db), uri=True).execute("select id from chunks")}
-        import sqlite_vec
         src = sqlite3.connect(ro_uri(db), uri=True)
-        src.enable_load_extension(True)
-        sqlite_vec.load(src)
-        src.enable_load_extension(False)
+        try:
+            import sqlite_vec
+            src.enable_load_extension(True)
+            sqlite_vec.load(src)
+            src.enable_load_extension(False)
+        except (ImportError, AttributeError, sqlite3.Error):
+            pass
+        if not S.has_f32(src):
+            src.close()
+            if cur == want:
+                return {"vecq": str(f), "note": "already current (no chunk change)"}
+            raise NeedsRebuild(f"index {db} has no float32 `vec` table and {f.name} lacks its new vectors")
         new = {i for (i,) in src.execute("select id from chunks")}
         gone, added = sorted(old - new), sorted(new - old)
         con.execute("begin")

@@ -255,9 +255,20 @@ def test_reload_refuses_broken_copy_and_keeps_serving(srv, tmp_path):
     mixed = tmp_path / "mixed"
     mixed.mkdir()
     shutil.copy2(v1 / "build" / "index" / "semsearch.sqlite", mixed / "semsearch.sqlite")
+    shutil.copy2(v1 / "build" / "index" / "semsearch.vecq.sqlite", mixed / "semsearch.vecq.sqlite")   # P8.31
     shutil.copy2(v2 / "build" / "index" / "semsearch.fts5.sqlite", mixed / "semsearch.fts5.sqlite")
     code, r = call(base + "/api/_reload", {"index": str(mixed / "semsearch.sqlite")})
     assert code == 409 and "stale" in r["error"], r
+    # P8.31: an index without the float32 table needs its .vecq file, current
+    novec = tmp_path / "novec"
+    novec.mkdir()
+    for suf in (".sqlite", ".fts5.sqlite"):
+        shutil.copy2(v1 / "build" / "index" / f"semsearch{suf}", novec / f"semsearch{suf}")
+    code, r = call(base + "/api/_reload", {"index": str(novec / "semsearch.sqlite")})
+    assert code == 409 and "no vectors" in r["error"], r
+    shutil.copy2(v2 / "build" / "index" / "semsearch.vecq.sqlite", novec / "semsearch.vecq.sqlite")
+    code, r = call(base + "/api/_reload", {"index": str(novec / "semsearch.sqlite")})
+    assert code == 409 and "semsearch.vecq.sqlite is stale" in r["error"], r
     assert call(base + "/api/version")[1]["generation"] == g0
     code, s = call(base + "/api/search?q=pescatori&mode=hybrid")
     assert code == 200 and "aaaaaaaaaaaa" in ids(s)
@@ -336,7 +347,7 @@ def test_reload_picks_up_a_new_library_file(srv):
     _, base, (v1, v2) = srv
     (v1 / "library" / C).write_text(BOOK_C, encoding="utf-8")
     build_index(v1 / "library", v1 / "build" / "index" / "semsearch.next.sqlite")
-    for suf in (".sqlite", ".fts5.sqlite"):
+    for suf in (".sqlite", ".fts5.sqlite", ".vecq.sqlite"):        # P8.31: the vectors are the .vecq file
         W.OSC.replace(v1 / "build" / "index" / f"semsearch.next{suf}", v1 / "build" / "index" / f"semsearch{suf}")
     code, r = call(base + "/api/_reload", {})
     assert code == 200 and r["books"] == 3

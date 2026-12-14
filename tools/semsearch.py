@@ -31,8 +31,11 @@ L2-normalised, 1024 dims; text = "Author, Title (year)" line + chunk text. Devic
 MPS fp16 (checked against CPU fp32 with `precision`), else CPU fp32. CPU threads are capped
 (`--threads`, default 2) because P5 shares the machine.
 
-Store: one SQLite file `build/index/semsearch.sqlite` with sqlite-vec (`vec0`, cosine, exact
-KNN), chunk rows and per-file state in plain tables. Incremental: a file whose `input_hash`
+Store: one SQLite file `build/index/semsearch.sqlite` with chunk rows and per-file state in
+plain tables; the vectors in `<index>.vecq.sqlite` (fp16 and 1-bit copies, P6.4c). P8.31
+(decision 0144): the fp16 copy is the vectors' source of truth; the float32 sqlite-vec table
+`vec` (`vec0`, cosine) of older indexes is still read and written when present, and
+`strip-vec` makes a copy without it. Incremental: a file whose `input_hash`
 (front matter; file sha256 when absent) is unchanged is skipped; a changed file is re-chunked
 and only chunks whose text hash is new are embedded; files no longer on disk lose their chunks
 (only with --all, or --prune).
@@ -56,7 +59,8 @@ Fast KNN (P6.4c, decision 0066): `vecq-index` (also run by `fts-index`) writes
 `<index>.vecq.sqlite`, a 1-bit and an fp16 copy of the vectors; a query takes the 4,000 nearest
 chunks by Hamming distance (in memory) and ranks them by fp16 cosine: 20-45 ms instead of
 0.5 s, same rankings within noise. Missing or stale file: the exact vec0 KNN (one warning);
-BIBLICA_KNN=exact turns it off.
+without the float32 table (P8.31), the exact fp16 KNN over the file's rows, or an error when
+there is no file. BIBLICA_KNN=exact turns the binary step off.
 
 Query router (P6.3b, decision 0065): the hybrid's fusion knobs depend on the query's class
 (`route`, `ROUTER`); `--no-router` gives the fusion below.
@@ -483,17 +487,35 @@ create index if not exists chunks_span on chunks(path, line_start, line_end);
 """
 
 
-def connect(db: Path) -> sqlite3.Connection:
-    import sqlite_vec
+def connect(db: Path, f32: bool = False) -> sqlite3.Connection:
+    """The index, its tables created when missing. P8.31 (decision 0144): a new index gets no
+    float32 `vec` table (`f32=True` asks for one, as before); its vectors live in the fp16 and
+    bit copies of the `.vecq` side file. An index that has `vec` keeps it and keeps filling it."""
+    db = Path(db)
     db.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(db)
-    con.enable_load_extension(True)
-    sqlite_vec.load(con)
-    con.enable_load_extension(False)
+    try:
+        import sqlite_vec
+        con.enable_load_extension(True)
+        sqlite_vec.load(con)
+        con.enable_load_extension(False)
+    except (ImportError, AttributeError, sqlite3.Error):
+        if f32 or has_f32(con):
+            raise
     con.executescript(SCHEMA)
-    con.execute(f"create virtual table if not exists vec using vec0("
-                f"embedding float[{DIM}] distance_metric=cosine)")
+    if f32:
+        con.execute(f"create virtual table if not exists vec using vec0("
+                    f"embedding float[{DIM}] distance_metric=cosine)")
     return con
+
+
+class NoVectors(RuntimeError):
+    """The index has neither a float32 `vec` table nor a usable `.vecq` side file."""
+
+
+def has_f32(con, schema: str = "main") -> bool:
+    """True when the index still has the float32 sqlite-vec table `vec` (before P8.31)."""
+    return con.execute(f"select 1 from {schema}.sqlite_master where name = 'vec'").fetchone() is not None
 
 
 LIB_ROOT_HOOK = None                # biblica_mcp sets it: the root of its current data state
@@ -570,6 +592,8 @@ def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_lo
     st = {"files": 0, "skipped": 0, "chunks": 0, "embedded": 0, "reused": 0, "dropped": 0,
           "embed_s": 0.0, "chunk_s": 0.0}
     known = dict(con.execute("select path, key from files"))
+    vq = vq_attach(con)                 # P8.31: the fp16 + bit copies, kept in step
+    f32 = has_f32(con)                  # an index from before P8.31 keeps its float32 table too
     for path in files:
         r = rel_of(path) if rel_of else rel(path)
         if known.get(r) == file_key(path, LS.front(path)):
@@ -593,10 +617,9 @@ def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_lo
         # vectors for text already embedded elsewhere (another path with the same text)
         reuse = {}
         for i in new_idx:
-            row = con.execute("select v.embedding from chunks c join vec v on v.rowid = c.id "
-                              "where c.hash = ? limit 1", (hashes[i],)).fetchone()
-            if row:
-                reuse[i] = row[0]
+            v = _f32_of_hash(con, hashes[i], f32, vq)
+            if v is not None:
+                reuse[i] = v
         todo = [i for i in new_idx if i not in reuse]
         # P5.8: vectors embedded on a remote GPU (vec-cache.sqlite) for the same text and model
         got = cached_vectors([texts[i] for i in todo], emb.tag)
@@ -608,8 +631,11 @@ def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_lo
         vecs = emb.encode([texts[i] for i in todo], batch=batch) if todo else np.zeros((0, DIM))
         st["embed_s"] += time.perf_counter() - t1
         gone = [cid for ids in old.values() for cid in ids]
+        fresh = vq and _vq_fresh(con)
         con.executemany("delete from chunks where id = ?", [(c,) for c in gone])
-        con.executemany("delete from vec where rowid = ?", [(c,) for c in gone])
+        if f32:
+            con.executemany("delete from vec where rowid = ?", [(c,) for c in gone])
+        n_vq = -_vq_del(con, gone) if vq else 0
         fm = {k: meta.get(k) for k in ("gospel", "lang", "author", "year", "book_id", "pipeline")}
 
         def row(i):
@@ -629,15 +655,22 @@ def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_lo
             con.execute(f"update chunks set ({cols}) = ({','.join('?' * 17)}) where id = ?",
                         row(i) + (cid,))
         vec_of = {i: vecs[k].astype(np.float32).tobytes() for k, i in enumerate(todo)} | reuse
+        added = []
         for i in new_idx:
             cur = con.execute(f"insert into chunks ({cols}) values ({','.join('?' * 17)})", row(i))
-            con.execute("insert into vec(rowid, embedding) values (?, ?)", (cur.lastrowid, vec_of[i]))
+            if f32:
+                con.execute("insert into vec(rowid, embedding) values (?, ?)", (cur.lastrowid, vec_of[i]))
+            added.append((cur.lastrowid, vec_of[i]))
+        if vq:
+            n_vq += _vq_put(con, added)
         con.execute("insert or replace into files values (?,?,?,?,?,?,?,?,?,?)",
                     (r, fm["book_id"], key, len(chunks), time.strftime("%Y-%m-%dT%H:%M:%S"),
                      json.dumps(fm["gospel"] or []), fm["lang"],
                      json.dumps(fm["author"] or [], ensure_ascii=False), str(fm["year"] or ""),
                      fm["pipeline"]))
-        con.commit()
+        if fresh:
+            _vq_restamp(con, n_vq)
+        con.commit()                    # one transaction over the index and the attached .vecq
         st["files"] += 1
         st["chunks"] += len(chunks)
         st["embedded"] += len(todo)
@@ -651,13 +684,21 @@ def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_lo
 
 def drop_paths(con, paths) -> dict:
     """Delete these files' chunks, vectors and file rows (a book removed from the corpus)."""
-    n, files = 0, 0
+    n, files, n_vq = 0, 0, 0
+    vq = vq_attach(con)
+    f32 = has_f32(con)
+    fresh = vq and _vq_fresh(con)
     for p in paths:
         ids = [c for (c,) in con.execute("select id from chunks where path = ?", (p,))]
-        con.executemany("delete from vec where rowid = ?", [(c,) for c in ids])
+        if f32:
+            con.executemany("delete from vec where rowid = ?", [(c,) for c in ids])
+        if vq:
+            n_vq -= _vq_del(con, ids)
         con.execute("delete from chunks where path = ?", (p,))
         files += con.execute("delete from files where path = ?", (p,)).rowcount
         n += len(ids)
+    if fresh:
+        _vq_restamp(con, n_vq)
     con.commit()
     return {"dropped_files": files, "dropped_chunks": n}
 
@@ -751,18 +792,188 @@ def vecq_path(db: Path | str) -> Path:
     return db.with_name(db.stem + ".vecq.sqlite")
 
 
+# P8.31 (decision 0144): the fp16 copy is the vectors' source of truth. A writer (`index_files`,
+# `drop_paths`) attaches the `.vecq` file to its connection as schema `vq` and writes the bit
+# and fp16 rows of new chunks in the same transaction as the chunk rows (SQLite commits the
+# two files atomically), then restamps the file when it was current before. An index that still
+# has the float32 `vec` table keeps writing it as well; `strip-vec` drops it from a copy.
+
+VQ_SCHEMA = """
+create table if not exists vq.bits(id integer primary key, b blob not null);
+create table if not exists vq.f16(id integer primary key, v blob not null);
+create table if not exists vq.meta(k text primary key, v text);
+"""
+
+
+def _attached(con, name: str = "vq") -> bool:
+    return any(r[1] == name for r in con.execute("pragma database_list"))
+
+
+def vq_attach(con) -> bool:
+    """Attach the index's `.vecq` file as schema `vq` for writing; a new, empty index gets a new
+    file. False when the float32 `vec` table is the only store (an index from before P8.31
+    whose `.vecq` is not built: `build_vecq` makes it from `vec` later). Raises NoVectors for
+    an index with chunks and neither store."""
+    if _attached(con):
+        return True
+    db = _db_file(con)
+    if not db:
+        return False
+    f = vecq_path(db)
+    new = not f.exists()
+    if new:
+        n = con.execute("select count(*) from chunks").fetchone()[0]
+        if n and has_f32(con):
+            return False
+        if n:
+            raise NoVectors(f"{db} has {n} chunks but no float32 `vec` table and no {f.name}")
+    if con.in_transaction:
+        con.commit()
+    con.execute("attach database ? as vq", (str(f),))
+    if new:
+        con.execute("pragma vq.page_size=16384")
+        con.executescript(VQ_SCHEMA)
+        meta = _index_stamp(con) | {"version": VECQ_VERSION, "vectors": 0, "src": str(db),
+                                    "built_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        con.executemany("insert or replace into vq.meta values (?, ?)", [(k, json.dumps(v)) for k, v in meta.items()])
+        con.commit()
+    return True
+
+
+def _vq_meta(con) -> dict:
+    return {k: json.loads(v) for k, v in con.execute("select k, v from vq.meta")}
+
+
+def _vq_fresh(con) -> bool:
+    """The attached `.vecq` matches the index's chunks (stamp and version)."""
+    m = _vq_meta(con)
+    return m.get("version") == VECQ_VERSION and all(m.get(k) == v for k, v in _index_stamp(con).items())
+
+
+def _vq_put(con, rows: list[tuple[int, bytes]]) -> int:
+    """Bit and fp16 rows for (chunk id, float32 vector bytes); returns the rows added."""
+    import numpy as np
+    if not rows:
+        return 0
+    ids = [i for i, _ in rows]
+    m = np.frombuffer(b"".join(v for _, v in rows), dtype=np.float32).reshape(len(rows), DIM)
+    bits = np.packbits(m > 0, axis=1, bitorder="little")
+    f16 = m.astype(np.float16)
+    had = 0
+    for k in range(0, len(ids), 900):
+        part = ids[k:k + 900]
+        had += con.execute(f"select count(*) from vq.f16 where id in ({','.join('?' * len(part))})",
+                           part).fetchone()[0]
+    con.executemany("insert or replace into vq.bits values (?, ?)", [(i, bits[j].tobytes()) for j, i in enumerate(ids)])
+    con.executemany("insert or replace into vq.f16 values (?, ?)", [(i, f16[j].tobytes()) for j, i in enumerate(ids)])
+    return len(ids) - had
+
+
+def _vq_del(con, ids: list[int]) -> int:
+    n = 0
+    for k in range(0, len(ids), 900):
+        part = ids[k:k + 900]
+        ph = ",".join("?" * len(part))
+        con.execute(f"delete from vq.bits where id in ({ph})", part)
+        n += con.execute(f"delete from vq.f16 where id in ({ph})", part).rowcount
+    return n
+
+
+def _vq_restamp(con, delta: int) -> None:
+    m = _vq_meta(con)
+    meta = _index_stamp(con) | {"vectors": int(m.get("vectors") or 0) + delta,
+                                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    con.executemany("insert or replace into vq.meta values (?, ?)", [(k, json.dumps(v)) for k, v in meta.items()])
+
+
+def _f32_of_hash(con, h: str, f32: bool, vq: bool) -> bytes | None:
+    """float32 bytes of a vector the index already holds for this text hash (the fp16 copy
+    widened when there is no float32 table)."""
+    if f32:
+        row = con.execute("select v.embedding from chunks c join vec v on v.rowid = c.id "
+                          "where c.hash = ? limit 1", (h,)).fetchone()
+        if row:
+            return row[0]
+    if vq:
+        row = con.execute("select f.v from chunks c join vq.f16 f on f.id = c.id where c.hash = ? limit 1",
+                          (h,)).fetchone()
+        if row:
+            import numpy as np
+            return np.frombuffer(row[0], dtype=np.float16).astype(np.float32).tobytes()
+    return None
+
+
+def vectors_by_hash(db: Path | str, hashes: list[str]) -> dict[int, bytes]:
+    """{position in `hashes`: float32 vector bytes} for the texts index `db` already holds
+    (read-only): the float32 table when there is one, else the `.vecq` fp16 copy."""
+    import numpy as np
+    out: dict[int, bytes] = {}
+    c = sqlite3.connect(ro_uri(db), uri=True)
+    q = None
+    try:
+        f32 = False
+        try:
+            import sqlite_vec
+            c.enable_load_extension(True)
+            sqlite_vec.load(c)
+            c.enable_load_extension(False)
+            f32 = has_f32(c)
+        except (ImportError, AttributeError, sqlite3.Error):
+            pass
+        f = vecq_path(db)
+        if not f32 and f.exists():
+            q = sqlite3.connect(ro_uri(f), uri=True)
+        for i, h in enumerate(hashes):
+            if f32:
+                r = c.execute("select v.embedding from chunks c join vec v on v.rowid = c.id where c.hash = ? limit 1",
+                              (h,)).fetchone()
+                if r:
+                    out[i] = r[0]
+                continue
+            if q is None:
+                continue
+            for (cid,) in c.execute("select id from chunks where hash = ?", (h,)):
+                r = q.execute("select v from f16 where id = ?", (cid,)).fetchone()
+                if r:
+                    out[i] = np.frombuffer(r[0], dtype=np.float16).astype(np.float32).tobytes()
+                    break
+    finally:
+        c.close()
+        if q is not None:
+            q.close()
+    return out
+
+
 def build_vecq(src: Path | str, out: Path | None = None, log=_log) -> dict:
     """The bit and fp16 copies of the vectors of index `src` (read-only), written to a
-    temporary file and renamed over `out` (default `<index>.vecq.sqlite`)."""
+    temporary file and renamed over `out` (default `<index>.vecq.sqlite`). Read from the
+    float32 `vec` table when the index has one; else (P8.31) from the index's own `.vecq` file,
+    keeping only the rows of chunks the index holds (raises NoVectors when a chunk has none)."""
     import numpy as np
     out = vecq_path(src) if out is None else Path(out)
     if out.resolve() == Path(src).resolve():
         raise SystemExit("refusing to write the vector copies into the semantic index")
-    import sqlite_vec
     s = sqlite3.connect(ro_uri(src), uri=True)
-    s.enable_load_extension(True)
-    sqlite_vec.load(s)
-    s.enable_load_extension(False)
+    try:
+        import sqlite_vec
+        s.enable_load_extension(True)
+        sqlite_vec.load(s)
+        s.enable_load_extension(False)
+    except (ImportError, AttributeError, sqlite3.Error):
+        pass
+    f32 = has_f32(s)
+    if not f32:
+        old = vecq_path(src)
+        if not old.exists():
+            s.close()
+            raise NoVectors(f"{src} has no float32 `vec` table and no {old.name}: nothing to build from")
+        s.execute("attach database ? as old", (ro_uri(old),))
+        miss = s.execute("select count(*), min(c.path) from chunks c where not exists "
+                         "(select 1 from old.f16 f where f.id = c.id)").fetchone()
+        if miss[0]:
+            s.close()
+            raise NoVectors(f"{miss[0]} chunks of {src} have no vector in {old.name} (first: {miss[1]}); "
+                            f"re-index their files")
     stamp = _index_stamp(s)
     tmp = out.with_name(out.name + ".tmp")
     tmp.unlink(missing_ok=True)
@@ -775,16 +986,27 @@ def build_vecq(src: Path | str, out: Path | None = None, log=_log) -> dict:
     d.execute("create table meta(k text primary key, v text)")
     t0, last, n = time.perf_counter(), -1, 0
     while True:
-        rows = s.execute("select rowid, embedding from vec where rowid > ? order by rowid limit 5000",
-                         (last,)).fetchall()
+        if f32:
+            rows = s.execute("select rowid, embedding from vec where rowid > ? order by rowid limit 5000",
+                             (last,)).fetchall()
+        else:                       # P8.31: the copy of the current fp16 rows (bits kept as built)
+            rows = s.execute("select c.id, f.v, b.b from chunks c join old.f16 f on f.id = c.id "
+                             "left join old.bits b on b.id = c.id where c.id > ? order by c.id limit 5000",
+                             (last,)).fetchall()
         if not rows:
             break
-        m = np.frombuffer(b"".join(e for _, e in rows), dtype=np.float32).reshape(len(rows), DIM)
-        bits = np.packbits(m > 0, axis=1, bitorder="little")
-        f16 = m.astype(np.float16)
-        ids = [r for r, _ in rows]
-        d.executemany("insert into bits values (?, ?)", [(i, bits[j].tobytes()) for j, i in enumerate(ids)])
-        d.executemany("insert into f16 values (?, ?)", [(i, f16[j].tobytes()) for j, i in enumerate(ids)])
+        ids = [r[0] for r in rows]
+        if f32:
+            m = np.frombuffer(b"".join(r[1] for r in rows), dtype=np.float32).reshape(len(rows), DIM)
+            bits = [b.tobytes() for b in np.packbits(m > 0, axis=1, bitorder="little")]
+            f16 = [v.tobytes() for v in m.astype(np.float16)]
+        else:
+            f16 = [r[1] for r in rows]
+            bits = [r[2] if r[2] is not None else
+                    np.packbits(np.frombuffer(r[1], dtype=np.float16) > 0, bitorder="little").tobytes()
+                    for r in rows]
+        d.executemany("insert into bits values (?, ?)", list(zip(ids, bits)))
+        d.executemany("insert into f16 values (?, ?)", list(zip(ids, f16)))
         last, n = ids[-1], n + len(rows)
         if n % 100000 < 5000:
             log(f"vecq: {n} vectors, {time.perf_counter() - t0:.0f} s")
@@ -918,10 +1140,60 @@ def knn_bin(con, vq, qv, k: int, paths: list[str] | None) -> list[tuple[int, flo
     return [(int(rid[j]), float(sc[j])) for j in order]
 
 
+def knn_f16(con, qv, k: int, paths: list[str] | None) -> list[tuple[int, float]]:
+    """P8.31 fallback for an index without the float32 table: exact cosine over every fp16 row
+    of `<index>.vecq.sqlite` (streamed, 2 KB per chunk), keeping only ids the
+    index holds (the file may be stale). Raises NoVectors when there is no such file."""
+    import numpy as np
+    db = _db_file(con)
+    f = vecq_path(db) if db else None
+    if f is None or not f.exists():
+        raise NoVectors(f"index {db or '(in memory)'} has no float32 `vec` table and no "
+                        f"{f.name if f else '.vecq.sqlite'}: run `semsearch.py vecq-index` or re-index")
+    q = np.asarray(qv, dtype=np.float32)
+    fc = sqlite3.connect(ro_uri(f), uri=True)
+    rid_l, sc_l = [], []
+    try:
+        if paths is not None:
+            ph = ",".join("?" * len(paths))
+            cl = [i for (i,) in con.execute(f"select id from chunks where path in ({ph})", paths)]
+            batches = (fc.execute(f"select id, v from f16 where id in ({','.join('?' * len(cl[i:i + 900]))})",
+                                  cl[i:i + 900]).fetchall() for i in range(0, len(cl), 900))
+        else:
+            cur = fc.execute("select id, v from f16")
+            batches = iter(lambda: cur.fetchmany(20000), [])
+        keep = max(4 * k, k + 200)
+        for got in batches:
+            if not got:
+                continue
+            rid = np.array([r for r, _ in got], dtype=np.int64)
+            m = np.frombuffer(b"".join(v for _, v in got), dtype=np.float16).reshape(len(got), DIM)
+            sc = m.astype(np.float32) @ q
+            if len(sc) > keep:
+                top = np.argpartition(-sc, keep - 1)[:keep]
+                rid, sc = rid[top], sc[top]
+            rid_l.append(rid)
+            sc_l.append(sc)
+    finally:
+        fc.close()
+    if not rid_l:
+        return []
+    rid, sc = np.concatenate(rid_l), np.concatenate(sc_l)
+    order = np.lexsort((rid, -sc))
+    cand = [int(rid[j]) for j in order]
+    have = set()
+    for i in range(0, len(cand), 900):
+        part = cand[i:i + 900]
+        have |= {x for (x,) in con.execute(f"select id from chunks where id in ({','.join('?' * len(part))})", part)}
+    return [(int(rid[j]), float(sc[j])) for j in order if int(rid[j]) in have][:k]
+
+
 def semantic(con, emb: "Embedder", query: str, k: int, flt: Filters, qv=None,
              paths: list[str] | None = None) -> list[tuple[int, float]]:
     """k nearest chunks; `qv` reuses a query vector, `paths` narrows the filter's files.
-    Binary candidates with fp16 rescoring when `<index>.vecq.sqlite` is fresh (P6.4c)."""
+    Binary candidates with fp16 rescoring when `<index>.vecq.sqlite` is fresh (P6.4c); else the
+    exact vec0 KNN when the index still has its float32 table, else (P8.31) the exact fp16 KNN
+    over the `.vecq` file (`knn_f16`)."""
     qv = emb.encode([query])[0] if qv is None else qv
     q = qv.tobytes()
     if paths is None:
@@ -931,6 +1203,8 @@ def semantic(con, emb: "Embedder", query: str, k: int, flt: Filters, qv=None,
     vq = vecq_open(con)
     if vq is not None:
         return knn_bin(con, vq, qv, k, paths)
+    if not has_f32(con):
+        return knn_f16(con, qv, k, paths)
     if paths is None:
         rows = con.execute("select rowid, distance from vec where embedding match ? and k = ? "
                            "order by distance", (q, k)).fetchall()
@@ -2261,6 +2535,73 @@ def cmd_vecq_index(a) -> int:
     return 0
 
 
+def strip_vec(src: Path | str, dst: Path | str, log=_log) -> dict:
+    """P8.31: a copy of index `src` without the float32 sqlite-vec table `vec` (and its shadow
+    tables): `vacuum into` `dst`, drop `vec`, vacuum (as tools/experiments/p85v_strip.py, P8.5v).
+    Refuses unless `src`'s `.vecq` file is current and holds a vector for every chunk, since
+    that file becomes the only copy of the vectors. `src` is only read; the side files are not
+    copied (put them next to `dst` under its name)."""
+    src, dst = Path(src), Path(dst)
+    if dst.exists() or dst.resolve() == src.resolve():
+        raise SystemExit(f"{dst} exists (or is the source): give a new file")
+    import sqlite_vec
+    t0 = time.time()                    # wall clock: minutes of disk work
+    c = sqlite3.connect(ro_uri(src), uri=True)
+    c.enable_load_extension(True)
+    sqlite_vec.load(c)
+    c.enable_load_extension(False)
+    try:
+        if not has_f32(c):
+            raise SystemExit(f"{src} has no `vec` table")
+        f = vecq_path(src)
+        if not f.exists():
+            raise SystemExit(f"no {f.name} next to {src}: build it first (`semsearch.py vecq-index`)")
+        q = sqlite3.connect(ro_uri(f), uri=True)
+        try:
+            m = {k: json.loads(v) for k, v in q.execute("select k, v from meta")}
+        finally:
+            q.close()
+        now = _index_stamp(c)
+        if m.get("version") != VECQ_VERSION or any(m.get(k) != v for k, v in now.items()):
+            raise SystemExit(f"{f.name} is stale or of another version ({m.get('chunks')} chunks, "
+                             f"index {now['chunks']}): rebuild it first")
+        c.execute("attach database ? as q", (ro_uri(f),))
+        miss = c.execute("select count(*) from chunks c where not exists "
+                         "(select 1 from q.f16 f where f.id = c.id)").fetchone()[0]
+        if miss:
+            raise SystemExit(f"{miss} chunks have no fp16 vector in {f.name}: rebuild it first")
+        c.execute("detach database q")
+        before = src.stat().st_size
+        tmp = dst.with_name(dst.name + ".tmp")
+        tmp.unlink(missing_ok=True)
+        c.execute("vacuum into ?", (str(tmp),))
+    finally:
+        c.close()
+    d = sqlite3.connect(tmp)
+    try:
+        d.enable_load_extension(True)
+        sqlite_vec.load(d)
+        d.enable_load_extension(False)
+        d.execute("drop table vec")
+        d.commit()
+        d.execute("vacuum")
+        left = [n for (n,) in d.execute("select name from sqlite_master where name like 'vec%'")]
+        ok = d.execute("pragma quick_check").fetchone()[0]
+    finally:
+        d.close()
+    if left or ok != "ok":
+        raise SystemExit(f"strip failed: tables {left}, quick_check {ok}; {tmp} kept")
+    os.replace(tmp, dst)
+    return {"src": str(src), "dst": str(dst), "src_mb": round(before / 1e6, 1),
+            "dst_mb": round(dst.stat().st_size / 1e6, 1), "chunks": now["chunks"],
+            "s": round(time.time() - t0, 1)}
+
+
+def cmd_strip_vec(a) -> int:
+    print(json.dumps(strip_vec(a.src, a.dst)))
+    return 0
+
+
 def cmd_fts_index(a) -> int:
     print(json.dumps(build_fts(a.db, a.out, head=not getattr(a, "no_head", False))))
     if a.out is None:
@@ -2544,6 +2885,10 @@ def main(argv: list[str] | None = None) -> int:
     vq = sub.add_parser("vecq-index", help="build the fast-KNN copies <index>.vecq.sqlite (P6.4c)")
     vq.add_argument("--db", type=Path, default=DEFAULT_DB)
     vq.add_argument("--out", type=Path, help="default: next to the index")
+    sv = sub.add_parser("strip-vec", help="P8.31: copy an index without its float32 `vec` table "
+                        "(needs a current .vecq file)")
+    sv.add_argument("--src", type=Path, default=DEFAULT_DB)
+    sv.add_argument("--dst", type=Path, required=True)
     fi = sub.add_parser("fts-index", help="build the FTS5 table <index>.fts5.sqlite (P6.3)")
     fi.add_argument("--db", type=Path, default=DEFAULT_DB)
     fi.add_argument("--out", type=Path, help="default: next to the index")
@@ -2560,7 +2905,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-q", type=int, default=20)
     model_args(p)
     a = ap.parse_args(argv)
-    return {"index": cmd_index, "drop": cmd_drop, "fts-index": cmd_fts_index, "vecq-index": cmd_vecq_index, "search": cmd_search, "eval": cmd_eval, "score": cmd_eval, "chunks": cmd_chunks,
+    return {"index": cmd_index, "drop": cmd_drop, "fts-index": cmd_fts_index, "vecq-index": cmd_vecq_index,
+            "strip-vec": cmd_strip_vec, "search": cmd_search, "eval": cmd_eval, "score": cmd_eval, "chunks": cmd_chunks,
             "stats": cmd_stats, "precision": cmd_precision}[a.cmd](a)
 
 

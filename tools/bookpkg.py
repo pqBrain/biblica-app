@@ -331,17 +331,7 @@ def build(md: Path, out_dir: Path, *, path: str | None = None, book_json: Path |
         raise SystemExit(f"{md}: give --path library/<folder>/<file>.md (got {path})")
     vecs: dict[int, bytes] = {}
     if reuse_db and Path(reuse_db).exists():             # vectors the index already has (same text)
-        import sqlite_vec
-        c = sqlite3.connect(f"file:{reuse_db}?mode=ro", uri=True)
-        c.enable_load_extension(True)
-        sqlite_vec.load(c)
-        c.enable_load_extension(False)
-        for i, h in enumerate(hashes):
-            r = c.execute("select v.embedding from chunks c join vec v on v.rowid = c.id where c.hash = ? limit 1",
-                          (h,)).fetchone()
-            if r:
-                vecs[i] = r[0]
-        c.close()
+        vecs |= S.vectors_by_hash(reuse_db, hashes)      # float32 table, else the .vecq fp16 copy (P8.31)
     todo = [i for i in range(len(texts)) if i not in vecs]
     got = S.cached_vectors([texts[i] for i in todo], S.LazyEmbedder.tag)
     vecs |= {todo[k]: v for k, v in got.items()}

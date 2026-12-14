@@ -7,6 +7,7 @@ Run: uv run --with pytest --with numpy --with sqlite-vec pytest tools/test_semse
 
 import hashlib
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -110,6 +111,25 @@ def test_paragraph_across_page_marker_keeps_both_pages():
     assert len(ch) == 1 and ch[0].pages == [(11, "9"), (12, "10")]
 
 
+def vq_ids(db) -> list[int]:
+    """P8.31: the chunk ids of the `.vecq` fp16 rows, after checking the file is stamped for
+    the index's current chunks (the writers keep it in step)."""
+    c = sqlite3.connect(S.vecq_path(db))
+    try:
+        m = {k: json.loads(v) for k, v in c.execute("select k, v from meta")}
+        ids = [i for (i,) in c.execute("select id from f16 order by id")]
+        assert [i for (i,) in c.execute("select id from bits order by id")] == ids
+    finally:
+        c.close()
+    i = sqlite3.connect(db)
+    try:
+        assert {k: m[k] for k in ("chunks", "max_id")} == S._index_stamp(i) and m["vectors"] == len(ids)
+        assert ids == [x for (x,) in i.execute("select id from chunks order by id")]
+    finally:
+        i.close()
+    return ids
+
+
 def test_incremental_index_and_prune(tmp_path):
     con = S.connect(tmp_path / "i.sqlite")
     emb = FakeEmb()
@@ -130,7 +150,7 @@ def test_incremental_index_and_prune(tmp_path):
     st = S.index_files(con, [a], emb, log=lambda *_: None)
     assert emb.calls == 1 and st["dropped"] == 1
     assert con.execute("select count(*) from chunks").fetchone()[0] == n
-    assert con.execute("select count(*) from vec").fetchone()[0] == n
+    assert not S.has_f32(con) and len(vq_ids(tmp_path / "i.sqlite")) == n      # P8.31: no float32 table
     # same text, new input_hash: re-chunked, nothing embedded
     emb.calls = 0
     book(tmp_path, "a", body2, input_hash="h3")
@@ -141,8 +161,7 @@ def test_incremental_index_and_prune(tmp_path):
     dropped = S.prune(con, {S.rel(a)})
     assert dropped > 0
     assert con.execute("select count(*) from chunks where book_id = 'bb'").fetchone()[0] == 0
-    assert con.execute("select count(*) from vec").fetchone()[0] == \
-        con.execute("select count(*) from chunks").fetchone()[0]
+    assert len(vq_ids(tmp_path / "i.sqlite")) == con.execute("select count(*) from chunks").fetchone()[0]
 
 
 def test_drop_named_paths(tmp_path, capsys):
@@ -163,7 +182,7 @@ def test_drop_named_paths(tmp_path, capsys):
     con = S.connect(db)
     assert [r[0] for r in con.execute("select path from files")] == [S.rel(a)]
     assert con.execute("select count(*) from chunks").fetchone()[0] == n_a
-    assert con.execute("select count(*) from vec").fetchone()[0] == n_a
+    assert len(vq_ids(db)) == n_a
     with pytest.raises(SystemExit, match="no index"):
         S.main(["drop", "--db", str(tmp_path / "missing.sqlite"), "x"])
 
@@ -366,14 +385,21 @@ def test_rerank_blends_fused_and_reranker_ranks(tmp_path):
     assert rr.calls == 1 and len(hits) == 3
 
 
-def hybrid_index(tmp_path):
-    con = S.connect(tmp_path / "i.sqlite")
+def hybrid_index(tmp_path, f32: bool = False, db_name: str = "i.sqlite"):
+    """Five small books. `f32`: an index as before P8.31 (the float32 `vec` table and no
+    `.vecq` file until `build_vecq`)."""
+    db = tmp_path / db_name
+    con = S.connect(db, f32=f32)
     emb = FakeEmb()
     S.check_model(con, emb)
     files = [book(tmp_path, f"h{i}", ["<!-- p. 1 | pdf 1 -->",
                                       f"Mk 1:{16 + i} " + ("zorblax " * i) + para(320, f"h{i}x")],
                   book_id=f"h{i}") for i in range(5)]
     S.index_files(con, files, emb, log=lambda *_: None)
+    if f32:
+        con.close()
+        S.vecq_path(db).unlink()
+        con = S.connect(db)
     return con, emb
 
 
@@ -643,7 +669,8 @@ def side_files_closed():
 
 
 def test_vecq_knn_matches_exact_and_falls_back(tmp_path, monkeypatch, capsys, side_files_closed):
-    con, emb = hybrid_index(tmp_path)
+    """An index from before P8.31 (float32 `vec`): the vec0 KNN without a current `.vecq`."""
+    con, emb = hybrid_index(tmp_path, f32=True)
     con.commit()
     flt = S.Filters(lib_root=Path("/"))
     db = tmp_path / "i.sqlite"
@@ -677,16 +704,106 @@ def test_vecq_knn_matches_exact_and_falls_back(tmp_path, monkeypatch, capsys, si
     monkeypatch.setattr(S, "KNN_DEFAULT", "bin")
     got = S.semantic(con, emb, "h3x1 h3x2 h3x3", 2, flt)
     assert len(got) == 2 and got[0][0] == top
-    # a re-index makes the copies stale: exact again, one warning
+    # P8.31: a re-index writes both stores and keeps the copies current
     c = book(tmp_path, "z", ["<!-- p. 1 | pdf 1 -->", para(320, "nuovo")], book_id="bz")
     S.index_files(con, [c], emb, log=lambda *_: None)
     con.commit()
     capsys.readouterr()
     monkeypatch.setattr(S, "KNN_DEFAULT", "exact")
-    want = S.semantic(con, emb, "nuovo", 3, flt)
+    want = S.semantic(con, emb, "nuovo1 nuovo2", 3, flt)
     monkeypatch.setattr(S, "KNN_DEFAULT", "bin")
-    assert S.semantic(con, emb, "nuovo", 3, flt) == want
+    assert [c for c, _ in S.semantic(con, emb, "nuovo1 nuovo2", 3, flt)][:1] == [c for c, _ in want][:1]
+    assert "stale" not in capsys.readouterr().err
+    assert con.execute("select count(*) from vec").fetchone()[0] == len(vq_ids(db))
+    # a chunk change no writer recorded makes the copies stale: exact again, one warning
+    con.execute("delete from chunks where id = (select max(id) from chunks)")
+    con.commit()
+    monkeypatch.setattr(S, "KNN_DEFAULT", "exact")
+    want = S.semantic(con, emb, "h1x1", 3, flt)
+    monkeypatch.setattr(S, "KNN_DEFAULT", "bin")
+    assert S.semantic(con, emb, "h1x1", 3, flt) == want
     assert "stale" in capsys.readouterr().err
+    con.close()
+
+
+def test_index_without_f32_table(tmp_path, monkeypatch, capsys, side_files_closed):
+    """P8.31 (decision 0144): no float32 `vec` table. Writers keep the `.vecq` fp16 + bit copies
+    current; the fallback is the exact fp16 KNN, or NoVectors when the file is gone; strip-vec
+    copies a legacy index without `vec` and the stripped copy ranks the same."""
+    flt = S.Filters(lib_root=Path("/"))
+    qs = ("zorblax", "h2x4 h2x5", "h0x1", "h3x1 h3x2 h3x3")
+    legacy, emb = hybrid_index(tmp_path, f32=True, db_name="legacy.sqlite")
+    ldb = tmp_path / "legacy.sqlite"
+    monkeypatch.setattr(S, "_VECQ", {})
+    monkeypatch.setattr(S, "_VECQ_WARNED", set())
+    monkeypatch.setattr(S, "KNN_DEFAULT", "exact")
+    exact = {q: S.semantic(legacy, emb, q, 4, flt) for q in qs}             # vec0, float32
+    S.build_vecq(ldb, log=lambda *_: None)
+    # strip-vec refuses a stale .vecq, then copies without vec (side files not copied)
+    legacy.execute("update chunks set id = id + 100 where id = (select max(id) from chunks)")
+    legacy.commit()
+    with pytest.raises(SystemExit, match="stale"):
+        S.strip_vec(ldb, tmp_path / "x.sqlite")
+    legacy.execute("update chunks set id = id - 100 where id = (select max(id) from chunks)")
+    legacy.commit()
+    legacy.close()
+    db = tmp_path / "s" / "semsearch.sqlite"
+    db.parent.mkdir()
+    st = S.strip_vec(ldb, db)
+    assert st["chunks"] == len(vq_ids(ldb)) and st["dst_mb"] <= st["src_mb"]
+    with pytest.raises(SystemExit, match="exists"):
+        S.strip_vec(ldb, db)
+    con = S.connect(db)
+    assert not S.has_f32(con) and not [n for (n,) in con.execute(
+        "select name from sqlite_master where name like 'vec%'")]
+    # no .vecq next to the stripped copy: a clear error, never a silent empty result
+    with pytest.raises(S.NoVectors):
+        S.semantic(con, emb, "zorblax", 4, flt)
+    with pytest.raises(S.NoVectors):
+        S.build_vecq(db, log=lambda *_: None)
+    import shutil
+    shutil.copy(S.vecq_path(ldb), S.vecq_path(db))
+    # the binary copies and the exact fp16 KNN rank as the float32 vec0 KNN did
+    for knn in ("bin", "exact"):
+        monkeypatch.setattr(S, "KNN_DEFAULT", knn)
+        for q, want in exact.items():
+            got = S.semantic(con, emb, q, 4, flt)
+            pos = [c for c, x in want if x > 0]
+            assert [c for c, _ in got][:len(pos)] == pos
+            assert all(abs(a[1] - b[1]) < 1e-2 for a, b in zip(got, want))
+    one = [p for (p,) in con.execute("select path from files order by path limit 2")]
+    assert {c for c, _ in S.semantic(con, emb, "zorblax", 4, flt, paths=one)} <= \
+        {i for (i,) in con.execute(f"select id from chunks where path in (?, ?)", one)}
+    # build_vecq without vec: the same rows, read from the file itself
+    before = vq_ids(db)
+    S.build_vecq(db, log=lambda *_: None)
+    assert vq_ids(db) == before
+    # a new book: its vectors go to the .vecq in the index's transaction, stamped current
+    monkeypatch.setattr(S, "KNN_DEFAULT", "bin")
+    capsys.readouterr()
+    c = book(tmp_path, "z", ["<!-- p. 1 | pdf 1 -->", para(320, "nuovo")], book_id="bz")
+    S.index_files(con, [c], emb, log=lambda *_: None)
+    assert not S.has_f32(con) and len(vq_ids(db)) == len(before) + 1
+    assert S.semantic(con, emb, "nuovo1 nuovo2", 1, flt)[0][0] == max(vq_ids(db))
+    # same text elsewhere: the vector is reused from the fp16 copy, not embedded
+    emb.calls = 0
+    c2 = book(tmp_path, "z2", ["<!-- p. 1 | pdf 1 -->", para(320, "nuovo")], book_id="bz2", title="T z")
+    st = S.index_files(con, [c2], emb, log=lambda *_: None)
+    assert emb.calls == 0 and st["reused"] == 1
+    hs = [h for (h,) in con.execute("select hash from chunks order by id")]
+    got = S.vectors_by_hash(db, hs + ["nope"])
+    assert sorted(got) == list(range(len(hs)))
+    drop = S.drop_paths(con, [S.rel(c), S.rel(c2)])
+    assert drop["dropped_chunks"] == 2 and vq_ids(db) == before
+    assert "stale" not in capsys.readouterr().err
+    # stale without vec: the exact fp16 KNN over the ids the index still holds, one warning
+    con.execute("detach database vq")
+    con.execute("delete from chunks where id = ?", (before[-1],))
+    con.commit()
+    monkeypatch.setattr(S, "_VECQ", {})
+    got = S.semantic(con, emb, "h4x1", 10, flt)
+    assert "stale" in capsys.readouterr().err
+    assert {i for i, _ in got} <= set(before[:-1]) and len(got) == len(before) - 1
     con.close()
 
 
