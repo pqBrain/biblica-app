@@ -3,7 +3,10 @@
    feed the Kaggle workers, the GitHub runner and the Mac post to; tools/webapp/pipeline_feed.py).
    A summary card on the Library sources page and its detail, folded under it (P8.20: the old #/pipeline page opens it). The data refreshes
    every hour and with the Refresh button. Every value from the feed is untrusted: numbers go
-   through num()/Number, text through esc(). */
+   through num()/Number, text through esc().
+   P8.32 (owner 2026-12-14, decision 0146): a Kaggle batch is shown by its books ("Trexler, The
+   Journey of the Magi (1997) and 11 more · 2,464 pages"), from the answer's `batches`; the batch
+   code (b025) stays only as a small grey tag. */
 import { api } from './api.js';
 import { esc } from './dom.js';
 import { UILANG, tr } from './i18n.js';
@@ -57,9 +60,48 @@ const pctTxt = p => (p >= 99.95 || p === 0 ? p.toFixed(0) : p < 10 ? p.toFixed(1
 /** @param {number} a @param {number} b */
 const clamp = (a, b) => (b > 0 ? Math.max(0, Math.min(100, a / b * 100)) : 0);
 
+/* ---------- a batch by its books (decision 0146) ---------- */
+/** the named books of a batch from the answer's `batches` @param {any} names @param {string} b
+ * @returns {{ names: string[], count: number, pages: number | null } | null} */
+function booksOf(names, b) {
+  const v = names && typeof names === 'object' && b ? names[b] : null;
+  if (!v || typeof v !== 'object' || !Array.isArray(v.books)) return null;
+  const rows = v.books.filter(/** @param {any} r */ r => r && typeof r === 'object');
+  return {
+    names: rows.map(/** @param {any} r */ r => (typeof r.name === 'string' ? r.name : '')).filter(Boolean),
+    count: rows.length, pages: n0(v.pages),
+  };
+}
+/** plain text: "Trexler, The Journey of the Magi (1997) and 11 more", else "12 books", else '' (unknown)
+ * @param {any} names @param {string} b @param {unknown} [count] the batch's book count from the runner */
+export function booksText(names, b, count) {
+  const x = booksOf(names, b);
+  if (x && x.names.length) {
+    const more = x.count - 1;
+    return more > 0 ? tr('{first} and {n} more', { first: x.names[0], n: num(more) }) : x.names[0];
+  }
+  const n = x ? x.count : n0(count);
+  return n ? tr('{n} books', { n: num(n) }) : '';
+}
+/** HTML: the books, then the batch code small and grey; the code alone only when nothing else is known
+ * @param {any} names @param {string} b @param {unknown} [count] */
+function booksHtml(names, b, count) {
+  const t = booksText(names, b, count);
+  const code = `<span class="small mute pl-code">${esc(tr('batch {b}', { b }))}</span>`;
+  return t ? `${esc(t)} ${code}` : esc(tr('batch {b}', { b }));
+}
+/** every named book of a batch, folded: "12 books · 2,464 pages" @param {any} names @param {string} b */
+function booksList(names, b) {
+  const x = booksOf(names, b);
+  if (!x || !x.names.length) return '';
+  const unnamed = x.count - x.names.length;
+  return `<details class="pl-books small"><summary>${tr('{n} books', { n: num(x.count) })}${x.pages !== null ? ' · ' + tr('{n} pages', { n: num(x.pages) }) : ''}</summary>
+    <ol>${x.names.map(n => `<li>${esc(n)}</li>`).join('')}${unnamed > 0 ? `<li class="mute">${tr('{n} more without a name in the data', { n: num(unnamed) })}</li>` : ''}</ol></details>`;
+}
+
 /* ---------- the model: events -> what the page shows ---------- */
-/** @param {Ev[]} events @param {number} now */
-export function model(events, now) {
+/** @param {Ev[]} events @param {number} now @param {any} [names] the answer's `batches`: batch -> its books by name */
+export function model(events, now, names = null) {
   /** @type {Ev[]} */
   const ev = (events || []).filter(e => e && typeof e === 'object').map(e => ({ ...e, at: ts(e.at) || 0 }));
   ev.sort((a, b) => a.at - b.at);
@@ -161,9 +203,11 @@ export function model(events, now) {
   const warn = [];
   if (runner && now - runner.at > RUNNER_SILENT) warn.push(tr('The GitHub runner has been silent for {d} (it posts every 2 h).', { d: dur(now - runner.at) }));
   if (cur && cur.running && cur.lastAt && now - cur.lastAt > WORKER_SILENT && (cur.live || (runner && runner.current === batch)))
-    warn.push(tr('Batch {b} is running but the Kaggle worker has been silent for {d} (it posts every 5 min).', { b: batch, d: dur(now - cur.lastAt) }));
-  if (cur && cur.overCut) warn.push(tr('At this rate the batch will not finish before Kaggle’s 12-hour cut-off; the rest runs in a later batch.'));
-  return { ev, mac, runner, cur, backlog, ages, warn, queue, done, batch, now, lanes };
+    warn.push(tr('Kaggle is running {books} but the worker has been silent for {d} (it posts every 5 min).', { books: booksText(names, batch, cur.booksTotal) || tr('batch {b}', { b: batch }), d: dur(now - cur.lastAt) }));
+  if (cur && cur.overCut) warn.push(tr('At this rate these books will not finish before Kaggle’s 12-hour cut-off; the rest runs in a later Kaggle session.'));
+  // what Kaggle runs now on any account (lane 1 first), for the one-line status
+  const live = (lanes.find(l => l.cur && l.cur.running) || { cur: null }).cur;
+  return { ev, mac, runner, cur, live, backlog, ages, warn, queue, done, batch, now, lanes, names };
 }
 
 /* ---------- pieces ---------- */
@@ -204,15 +248,20 @@ function fresh(name, at, limit, now, soft = false) {
 
 /** the one-line status @param {any} m */
 function statusLine(m) {
-  const c = m.cur;
+  const c = m.live || m.cur;
   if (c && c.running) {
     const book = c.book ? ' · ' + tr('book {b}', { b: esc(c.book) }) : '';
-    return `<span><span class="pl-live"></span>${tr('Kaggle batch {b} running', { b: esc(c.batch) })}${book}</span>`;
+    const pages = c.total ? ' · ' + tr('{n} pages', { n: num(c.total) }) : '';
+    return `<span><span class="pl-live"></span>${tr('Kaggle is running {books}', { books: booksHtml(m.names, c.batch, c.booksTotal) })}${pages}${book}</span>`;
   }
-  const waiting = m.queue.filter(q => /queued|wait|staged/i.test(String(q.state || ''))).length;
-  if (waiting) return tr('Waiting for the next batch ({n} queued)', { n: waiting });
-  if (c) return tr('Batch {b} ended ({s}); no batch running', { b: esc(c.batch), s: esc(c.state || '–') });
-  return tr('No batch running');
+  const wait = m.queue.filter(q => /queued|wait|staged/i.test(String(q.state || '')));
+  if (wait.length) {
+    const nb = wait.reduce((s, q) => s + (n0(q.books) || 0), 0), np = wait.reduce((s, q) => s + (n0(q.pages) || 0), 0);
+    return nb ? tr('Waiting for the next Kaggle run: {n} books, {p} pages queued', { n: num(nb), p: num(np) })
+      : tr('Waiting for the next Kaggle run ({n} queued)', { n: num(wait.length) });
+  }
+  if (c) return tr('Kaggle finished {books} ({s}); nothing running now', { books: booksHtml(m.names, c.batch, c.booksTotal), s: esc(c.state || '–') });
+  return tr('No books running on Kaggle');
 }
 
 /* ---------- loading ---------- */
@@ -252,18 +301,18 @@ function drawSummary(el) {
   if (!d || (!d.ok && d.reason === 'no feed')) { setHTML(el, ''); return; }
   if (!d.ok) { setHTML(el, `<section class="card pl-card pl-sum small mute">${tr('The pipeline status could not be read: {e}', { e: esc(d.reason) })}</section>`); return; }
   const now = Date.now() / 1000;
-  const m = model(d.events, now);
-  const c = m.cur, b = m.backlog;
+  const m = model(d.events, now, d.batches);
+  const c = m.live || m.cur, b = m.backlog;
   const main = b ? { pct: b.pct, txt: tr('{a} of {b} pages', { a: num(b.fin + b.extra), b: num(b.total) }), lab: tr('Whole backlog') }
-    : c ? { pct: c.pct, txt: tr('{a} of {b} pages', { a: num(c.done), b: num(c.total) }), lab: tr('Batch {b}', { b: esc(c.batch) }) } : null;
+    : c ? { pct: c.pct, txt: tr('{a} of {b} pages', { a: num(c.done), b: num(c.total) }), lab: esc(booksText(m.names, c.batch, c.booksTotal) || tr('batch {b}', { b: c.batch })) } : null;
   const rate = c && c.running && c.rate ? tr('{n} pages/h', { n: num(c.rate) }) : '–';
   const eta = b && b.eta ? dhm(b.eta) : c && c.eta ? dhm(c.eta) : '–';
-  const etaLab = b && b.eta ? tr('Backlog ETA (estimate)') : tr('Batch ETA (estimate)');
+  const etaLab = b && b.eta ? tr('Backlog ETA (estimate)') : tr('ETA of these books (estimate)');
   setHTML(el, `<section class="card pl-card pl-sum">
     <div class="pl-sum-top"><h2 class="pl-h2">${tr('OCR pipeline')}</h2><a class="pl-more" href="#/sources?pipeline=1" data-pl-open>${tr('Details')} →</a></div>
     <div class="pl-status">${statusLine(m)}</div>
     ${main ? `<div class="pl-sum-bar"><div class="pl-sum-lab small"><span>${main.lab}</span><span class="tab">${main.txt} · <b>${pctTxt(main.pct)}</b></span></div>${pbar(main.pct, '', main.lab)}</div>` : ''}
-    <div class="pl-grid pl-grid-sum">${kv(tr('Speed'), rate)}${kv(etaLab, esc(eta))}${c && c.running ? kv(tr('Batch {b}', { b: esc(c.batch) }), `${num(c.done)} / ${num(c.total)}`) : ''}</div>
+    <div class="pl-grid pl-grid-sum">${kv(tr('Speed'), rate)}${kv(etaLab, esc(eta))}${c && c.running ? kv(tr('Pages of the books on Kaggle'), `${num(c.done)} / ${num(c.total)}`) : ''}</div>
     ${m.warn.length ? `<div class="pl-warn small">⚠ ${esc(m.warn[0])}</div>` : ''}
     ${d.stale ? `<div class="small mute">${tr('Feed unreachable: showing the data read at {t}.', { t: hm(d.fetched_at) })}</div>` : ''}
   </section>`);
@@ -300,7 +349,7 @@ function drawPage() {
     return;
   }
   const now = Date.now() / 1000;
-  const m = model(d.events, now);
+  const m = model(d.events, now, d.batches);
   const parts = [];
   parts.push(`<div class="pl-fresh">${fresh(tr('Kaggle worker'), m.ages.worker, m.cur && m.cur.running ? WORKER_SILENT : 1e12, now)}${fresh(tr('GitHub runner'), m.ages.runner, RUNNER_SILENT, now)}${fresh(tr('Mac'), m.ages.mac, MAC_SILENT, now, true)}</div>`);
   if (d.stale) parts.push(`<div class="pl-warn">${tr('Feed unreachable: showing the data read at {t}.', { t: hm(d.fetched_at) })}</div>`);
@@ -333,33 +382,34 @@ function backlogCard(m) {
       ${kv(tr('Pages processed'), `${num(b.fin + b.extra)} / ${num(b.total)}`)}
       ${kv(tr('Pages left'), num(b.remaining))}
       ${b.books.total !== null ? kv(tr('Books done'), `${num(b.books.done)} / ${num(b.books.total)}`, tr('{n} pending', { n: num(b.books.pending) })) : ''}
-      ${kv(tr('Backlog ETA (estimate)'), b.eta ? esc(dhm(b.eta)) : '–', b.eta ? tr('in {d}, at the current Kaggle rate', { d: dur(b.eta - m.now) }) : tr('no batch running'))}
+      ${kv(tr('Backlog ETA (estimate)'), b.eta ? esc(dhm(b.eta)) : '–', b.eta ? tr('in {d}, at the current Kaggle rate', { d: dur(b.eta - m.now) }) : m.live ? tr('no Kaggle speed measured yet') : tr('nothing running on Kaggle'))}
     </div>
     ${route ? `<div class="small mute pl-route">${tr('Pending by route')}: ${route}</div>` : ''}
-    <div class="small mute">${tr('From the Mac’s ledger at {t}, plus the pages Kaggle has done in batches not imported yet.', { t: esc(hm(m.mac.at)) })}</div>
+    <div class="small mute">${tr('From the Mac’s ledger at {t}, plus the pages Kaggle has done that are not imported yet.', { t: esc(hm(m.mac.at)) })}</div>
   </section>`;
 }
 
 /** @param {any} m */
 function batchCard(m) {
   const c = m.cur;
-  if (!c) return `<section class="card pl-card"><h2 class="pl-h2">${tr('Kaggle batch')}</h2><p class="mute small">${tr('No batch in the last 12 hours.')}</p></section>`;
+  if (!c) return `<section class="card pl-card"><h2 class="pl-h2">${tr('Books on Kaggle')}${m.multi ? ' · ' + tr('account {n}', { n: m.lane }) : ''}</h2><p class="mute small">${tr('No books ran on Kaggle in the last 12 hours.')}</p></section>`;
   const bookPct = clamp(c.bookDone, c.bookPages);
   const cutLeft = c.cutoff ? c.cutoff - m.now : null;
   return `<section class="card pl-card">
-    <div class="pl-card-h"><h2 class="pl-h2">${tr('Kaggle batch {b}', { b: esc(c.batch) })}${m.multi ? ' · ' + tr('account {n}', { n: m.lane }) : ''} ${chip(c.running ? (c.state || 'running') : c.state || 'ended')}</h2><span class="pl-big tab">${pctTxt(c.pct)}</span></div>
-    ${c.total ? pbar(c.pct, c.running ? 'live' : '', tr('Batch {b}', { b: esc(c.batch) })) : ''}
-    ${!c.live ? `<p class="small mute">${tr('No page progress from this batch yet (setup, or a run without progress messages).')}${c.note ? ' · ' + esc(c.note) : ''}</p>` : ''}
+    <div class="pl-card-h"><h2 class="pl-h2">${tr('On Kaggle: {books}', { books: booksHtml(m.names, c.batch, c.booksTotal) })}${m.multi ? ' · ' + tr('account {n}', { n: m.lane }) : ''} ${chip(c.running ? (c.state || 'running') : c.state || 'ended')}</h2><span class="pl-big tab">${pctTxt(c.pct)}</span></div>
+    ${booksList(m.names, c.batch)}
+    ${c.total ? pbar(c.pct, c.running ? 'live' : '', booksText(m.names, c.batch, c.booksTotal) || tr('batch {b}', { b: c.batch })) : ''}
+    ${!c.live ? `<p class="small mute">${tr('No page progress from these books yet (setup, or a run without progress messages).')}${c.note ? ' · ' + esc(c.note) : ''}</p>` : ''}
     ${c.book ? `<div class="pl-book"><div class="pl-sum-lab small"><span>${tr('Current book')}: <b class="pl-bk">${esc(c.book)}</b></span><span class="tab">${num(c.bookDone)} / ${num(c.bookPages)}</span></div>${pbar(bookPct, 'thin')}</div>` : ''}
     <div class="pl-grid">
       ${kv(tr('Pages'), `${num(c.done)} / ${num(c.total)}`)}
       ${kv(tr('Books'), `${c.booksDone === null ? '–' : num(c.booksDone)} / ${num(c.booksTotal)}`, c.booksFailed ? `<span class="err">${tr('{n} failed', { n: num(c.booksFailed) })}</span>` : '')}
       ${kv(tr('Speed (last 2 h)'), c.rate ? tr('{n} pages/h', { n: num(c.rate) }) : '–')}
-      ${kv(tr('Batch ETA (estimate)'), c.eta ? esc(dhm(c.eta)) : c.ended ? tr('ended') : '–', c.eta ? tr('in {d}', { d: dur(c.eta - m.now) }) : '')}
+      ${kv(tr('ETA of these books (estimate)'), c.eta ? esc(dhm(c.eta)) : c.ended ? tr('ended') : '–', c.eta ? tr('in {d}', { d: dur(c.eta - m.now) }) : '')}
       ${c.started ? kv(tr('Started'), esc(dhm(c.started)), esc(ago(c.started, m.now))) : ''}
       ${c.cutoff && c.running ? kv(tr('Kaggle cut-off (12 h)'), esc(dhm(c.cutoff)), cutLeft > 0 ? tr('in {d}', { d: dur(cutLeft) }) : tr('passed')) : ''}
     </div>
-    ${c.series.length > 1 ? `<div class="pl-spark-w"><div class="small mute">${tr('Pages done in this batch')}</div>${spark(c.series)}</div>` : ''}
+    ${c.series.length > 1 ? `<div class="pl-spark-w"><div class="small mute">${tr('Pages done in these books')}</div>${spark(c.series)}</div>` : ''}
   </section>`;
 }
 
@@ -375,13 +425,14 @@ function queueCard(m) {
     const st = dn && dn.state ? dn.state : r.state;
     const start = m.runner && m.runner.current === r.batch ? ts(m.runner.started) || first(r.batch) : first(r.batch);
     const end = dn ? ts(dn.ended_seen) : null;
-    return `<tr${r.batch === m.batch && m.cur && m.cur.running ? ' class="on"' : ''}><td><b>${esc(r.batch)}</b></td><td class="num tab">${num(r.books)}</td><td class="num tab">${num(r.pages)}</td>
+    return `<tr${r.batch === m.batch && m.cur && m.cur.running ? ' class="on"' : ''}><td>${booksHtml(m.names, r.batch, r.books)}</td><td class="num tab">${num(r.books)}</td><td class="num tab">${num(r.pages)}</td>
       <td>${chip(st)}</td><td class="tab" title="${start ? esc(dhm(start)) : ''}">${start ? esc(dm(start)) : '–'}</td><td class="tab" title="${end ? esc(dhm(end)) : ''}">${end ? esc(dm(end)) : '–'}</td></tr>`;
   }).join('');
-  const qp = rows.filter(r => /queued|wait|staged/i.test(String(r.state || ''))).reduce((s, r) => s + (n0(r.pages) || 0), 0);
+  const qw = rows.filter(r => /queued|wait|staged/i.test(String(r.state || '')));
+  const qp = qw.reduce((s, r) => s + (n0(r.pages) || 0), 0), qb = qw.reduce((s, r) => s + (n0(r.books) || 0), 0);
   return `<section class="card pl-card">
-    <div class="pl-card-h"><h2 class="pl-h2">${tr('Batch queue')}${m.multi ? ' · ' + tr('account {n}', { n: m.lane }) : ''}</h2>${qp ? `<span class="small mute">${tr('{n} pages waiting', { n: num(qp) })}</span>` : ''}</div>
-    <div class="pl-tw"><table class="src-t pl-t"><thead><tr><th>${tr('Batch')}</th><th class="num">${tr('Books')}</th><th class="num">${tr('Pages')}</th><th>${tr('Status')}</th><th>${tr('Start')}</th><th>${tr('End')}</th></tr></thead>
+    <div class="pl-card-h"><h2 class="pl-h2">${tr('Kaggle queue')}${m.multi ? ' · ' + tr('account {n}', { n: m.lane }) : ''}</h2>${qp ? `<span class="small mute">${qb ? tr('{b} books, {n} pages waiting', { b: num(qb), n: num(qp) }) : tr('{n} pages waiting', { n: num(qp) })}</span>` : ''}</div>
+    <div class="pl-tw"><table class="src-t pl-t"><thead><tr><th>${tr('Books')}</th><th class="num">${tr('Number of books')}</th><th class="num">${tr('Pages')}</th><th>${tr('Status')}</th><th>${tr('Start')}</th><th>${tr('End')}</th></tr></thead>
     <tbody>${body}</tbody></table></div>
     ${m.runner ? `<div class="small mute">${tr('From the GitHub runner at {t}.', { t: esc(hm(m.runner.at)) })}</div>` : ''}
   </section>`;
@@ -394,7 +445,10 @@ function macCard(m) {
   const run = x.add_run && typeof x.add_run === 'object' ? x.add_run : null;
   const steps = run && Array.isArray(run.steps) ? run.steps.filter(s => Array.isArray(s)).map(s =>
     `<li class="${String(s[0]) === String(run.current_step) ? 'cur' : ''}">${chip(s[1])}<span>${esc(s[0])}</span>${s[2] ? `<span class="small mute tab">${esc(String(s[2]).replace('T', ' ').slice(0, 16))}</span>` : ''}</li>`).join('') : '';
-  const plan = x.plan && typeof x.plan === 'object' ? Object.entries(x.plan).filter(([, v]) => n0(v)).map(([k, v]) => `${esc(k)} <b class="tab">${num(v)}</b>`).join(' · ') : '';
+  // decision 0146: the plan in books (plan_books, kaggle_run.py feed since P8.32), else the older batch counts
+  const pb = x.plan_books && typeof x.plan_books === 'object' ? x.plan_books : null;
+  const pl = pb || (x.plan && typeof x.plan === 'object' ? x.plan : null);
+  const plan = pl ? Object.entries(pl).filter(([, v]) => n0(v)).map(([k, v]) => `${esc(k)} <b class="tab">${num(v)}</b>`).join(' · ') : '';
   const late = m.now - x.at > MAC_SILENT;
   return `<section class="card pl-card">
     <div class="pl-card-h"><h2 class="pl-h2">${tr('Mac')}</h2><span class="small ${late ? 'pl-latec' : 'mute'}">${tr('last seen {d}', { d: esc(ago(x.at, m.now)) })}</span></div>
@@ -403,7 +457,7 @@ function macCard(m) {
       ${kv(tr('Load (1 min)'), n0(x.load_1m) !== null ? esc(Number(x.load_1m).toFixed(1)) : '–')}
       ${n0(x.library_books) !== null ? kv(tr('Books in the library'), num(x.library_books)) : ''}
     </div>
-    ${plan ? `<div class="small pl-route"><span class="mute">${tr('Batch plan')}:</span> ${plan}</div>` : ''}
+    ${plan ? `<div class="small pl-route"><span class="mute">${pb ? tr('Kaggle plan, in books') : tr('Batch plan')}:</span> ${plan}</div>` : ''}
     ${run ? `<div class="pl-run"><div class="small"><span class="mute">${tr('Add-books run')}</span> <b class="tab">${esc(run.run_id || '')}</b>${run.current_step ? ` · ${tr('step {s}', { s: esc(run.current_step) })}` : ` · ${tr('finished')}`}</div><ol class="pl-steps">${steps}</ol></div>` : ''}
   </section>`;
 }
@@ -422,9 +476,9 @@ function enginesCard(m) {
 function eventsCard(m) {
   /** @param {Ev} e */
   const what = e => {
-    if (e.event === 'runner') return tr('runner: current {b}, {n} in queue', { b: esc(e.current || '–'), n: num(Array.isArray(e.queue) ? e.queue.length : 0) });
+    if (e.event === 'runner') return e.current ? tr('runner: running {books}', { books: booksHtml(m.names, String(e.current)) }) : tr('runner: nothing running');
     if (e.event === 'mac') return tr('Mac: {n} pages pending', { n: num(e.ledger && e.ledger.pages ? e.ledger.pages.pending : null) });
-    const bits = [esc(e.event), e.worker && e.worker !== 'kaggle' ? esc(e.worker) : '', e.batch ? esc(e.batch) : '', e.state ? esc(e.state) : '', e.book ? esc(e.book) : '', e.note ? `<span class="mute">${esc(e.note)}</span>` : ''];
+    const bits = [esc(e.event), e.worker && e.worker !== 'kaggle' ? esc(e.worker) : '', e.batch ? booksHtml(m.names, String(e.batch)) : '', e.state ? esc(e.state) : '', e.book ? esc(e.book) : '', e.note ? `<span class="mute">${esc(e.note)}</span>` : ''];
     return bits.filter(Boolean).join(' · ');
   };
   const list = m.ev.filter(e => e.event !== 'beat').slice(-30).reverse();

@@ -11,6 +11,12 @@ On an upstream failure it returns the last good answer with `"stale": true`, or
 and post): it comes from the env BIBLICA_PIPELINE_TOPIC or from `build/sources/pipeline_feed.json`
 (`{"topic": "..."}`) in the data root, shipped in the data release, and never appears in the
 answer. Standard library only.
+
+P8.32 (decision 0146): the answer also carries `batches`, each Kaggle batch's books by name
+({"b025": {"pages": 2464, "books": [{"id", "name", "pages"}]}}), so the page names the books
+instead of the batch code. It comes from `build/sources/kaggle_batches.json` (written by
+`kaggle_run.py feed` on the Mac, shipped in the data release), or on the Mac from
+`build/worker/kaggle/plan.json` + `build/triage/books.csv` (tools/worker/booknames.py).
 """
 from __future__ import annotations
 
@@ -23,6 +29,9 @@ import urllib.request
 from pathlib import Path
 
 REL = Path("build") / "sources" / "pipeline_feed.json"
+BATCHES_REL = Path("build") / "sources" / "kaggle_batches.json"
+PLAN_REL = Path("build") / "worker" / "kaggle" / "plan.json"
+BOOKS_REL = Path("build") / "triage" / "books.csv"
 BASE = "https://ntfy.sh"
 SINCE = "12h"                      # ntfy keeps messages 12 h; the runner and the Mac re-post
 TTL = 300                          # seconds an upstream answer is kept
@@ -84,6 +93,52 @@ def parse(raw: bytes) -> list[dict]:
     return out[-MAX_EVENTS:]
 
 
+def _clean_batches(d) -> dict:
+    """Only the expected shape, with bounded text (the file is ours, but keep the answer small)."""
+    out = {}
+    if not isinstance(d, dict):
+        return out
+    for b, v in list(d.items())[:2000]:
+        if not isinstance(b, str) or not isinstance(v, dict) or len(b) > 40:
+            continue
+        rows = []
+        for r in (v.get("books") or [])[:200]:
+            if isinstance(r, dict):
+                nm = r.get("name")
+                pg = r.get("pages")
+                rows.append({"id": str(r.get("id") or "")[:40],
+                             "name": nm[:200] if isinstance(nm, str) and nm else None,
+                             "pages": pg if isinstance(pg, int) and not isinstance(pg, bool) else None})
+        pg = v.get("pages")
+        out[b] = {"pages": pg if isinstance(pg, int) and not isinstance(pg, bool) else None, "books": rows}
+    return out
+
+
+def batches(roots) -> dict:
+    """batch -> its books by name: the shipped file first, else plan.json + books.csv (the Mac)."""
+    for r in roots:
+        f = Path(r) / BATCHES_REL
+        if f.is_file():
+            try:
+                return _clean_batches(json.loads(f.read_text(encoding="utf-8")).get("batches"))
+            except (OSError, ValueError, AttributeError):
+                continue
+    for r in roots:
+        plan, books = Path(r) / PLAN_REL, Path(r) / BOOKS_REL
+        if plan.is_file() and books.is_file():
+            try:
+                import sys
+                w = str(Path(__file__).resolve().parents[1] / "worker")
+                if w not in sys.path:
+                    sys.path.append(w)
+                import booknames as BN
+                return _clean_batches(BN.batch_books(json.loads(plan.read_text(encoding="utf-8"))["batches"],
+                                                     BN.csv_books(books)))
+            except (ImportError, OSError, ValueError, KeyError, TypeError):
+                continue
+    return {}
+
+
 def feed(roots, now: float | None = None) -> dict:
     t = topic(roots)
     if not t:
@@ -100,7 +155,7 @@ def feed(roots, now: float | None = None) -> dict:
             if c["topic"] == t and c["data"] is not None:
                 return {**c["data"], "stale": True, "reason": reason}
             return {"ok": False, "reason": reason}
-        data = {"ok": True, "fetched_at": int(now), "events": events}
+        data = {"ok": True, "fetched_at": int(now), "events": events, "batches": batches(roots)}
         c.update(topic=t, t=now, data=data)
         return dict(data)
 

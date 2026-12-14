@@ -103,3 +103,28 @@ def test_upstream_failure_stale_then_error(tmp_path, monkeypatch, upstream):
     d = P.feed([tmp_path], now=5000)
     assert d["ok"] is False and d["reason"].startswith("upstream") and TOPIC not in json.dumps(d)
 
+
+
+def test_batches_by_book_name(tmp_path, monkeypatch, upstream):
+    """P8.32 (decision 0146): the answer names each batch's books; the shipped file wins."""
+    monkeypatch.setenv("BIBLICA_PIPELINE_TOPIC", TOPIC)
+    plan = tmp_path / P.PLAN_REL
+    plan.parent.mkdir(parents=True)
+    plan.write_text(json.dumps({"batches": {"b003": {"books": ["37175081bd51", "3856856dfa9f"], "pages": 290,
+                                                      "state": "staged"}}}))
+    books = tmp_path / P.BOOKS_REL
+    books.parent.mkdir(parents=True)
+    books.write_text("book_id,file,kind,author,title,year,pages\n"
+                     '37175081bd51,"Trexler, R., The Journey of the Magi (1997).pdf",pdf,"Trexler, R.",'
+                     "The Journey of the Magi. Meanings in History,1997,290\n"
+                     "3856856dfa9f,All.docx,docx,,All,,\n")
+    d = P.feed([tmp_path], now=1000)
+    assert d["batches"] == {"b003": {"pages": 290, "books": [
+        {"id": "37175081bd51", "name": "Trexler, The Journey of the Magi (1997)", "pages": 290}]}}
+    shipped = tmp_path / P.BATCHES_REL
+    shipped.parent.mkdir(parents=True)
+    shipped.write_text(json.dumps({"v": 1, "batches": {"b009": {"pages": 5, "books": [
+        {"id": "x", "name": "<b>A</b>" + "x" * 300, "pages": "7"}]}, "bad": [1]}}))
+    assert P.batches([tmp_path]) == {"b009": {"pages": 5, "books": [{"id": "x", "name": ("<b>A</b>" + "x" * 300)[:200],
+                                                                     "pages": None}]}}
+    assert P.batches([tmp_path / "none"]) == {}

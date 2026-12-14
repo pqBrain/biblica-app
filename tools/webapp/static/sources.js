@@ -163,7 +163,7 @@ export async function Sources(params = {}) {
   <p class="mute small">${STATE.status && STATE.status.books ? `<b>${tr('{n} books in the library', { n: STATE.status.books })}</b> · ` : ''}${tr('Every folder and book of the OneDrive library: its status, OCR progress and priority, in one tree.')}</p>
   <div id="src-map"><div class="card empty"><span class="spinner"></span>${tr('Loading…')}</div></div>
   <div id="pl-sum" class="pl-sum-w"></div>
-  <details class="card pl-det" id="pl-det"${params.pipeline ? ' open' : ''}><summary><b>${tr('OCR pipeline details')}</b> <span class="small mute">${tr('Kaggle batches, the GitHub runner, the Mac, engines, recent events')}</span></summary><div id="pl-detail"></div></details>`);
+  <details class="card pl-det" id="pl-det"${params.pipeline ? ' open' : ''}><summary><b>${tr('OCR pipeline details')}</b> <span class="small mute">${tr('Books on Kaggle, the GitHub runner, the Mac, engines, recent events')}</span></summary><div id="pl-detail"></div></details>`);
   const q = (/** @type {string} */ s) => /** @type {HTMLElement} */ (view.querySelector(s));
   const det = /** @type {HTMLDetailsElement} */ (q('#pl-det'));
   let detOn = false;
