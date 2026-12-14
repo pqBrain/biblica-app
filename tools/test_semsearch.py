@@ -797,7 +797,7 @@ def test_index_without_f32_table(tmp_path, monkeypatch, capsys, side_files_close
     assert drop["dropped_chunks"] == 2 and vq_ids(db) == before
     assert "stale" not in capsys.readouterr().err
     # stale without vec: the exact fp16 KNN over the ids the index still holds, one warning
-    con.execute("detach database vq")
+    assert not S._attached(con)                           # drop_paths detached the .vecq file
     con.execute("delete from chunks where id = ?", (before[-1],))
     con.commit()
     monkeypatch.setattr(S, "_VECQ", {})

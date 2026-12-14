@@ -679,6 +679,7 @@ def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_lo
         rate = len(todo) / (time.perf_counter() - t1) if todo else 0
         log(f"{r}: {len(chunks)} chunks, {len(todo)} embedded ({rate:.1f}/s), "
             f"{len(keep_ids) + len(reuse)} reused, {len(gone)} dropped")
+    vq_detach(con)
     return st
 
 
@@ -700,6 +701,7 @@ def drop_paths(con, paths) -> dict:
     if fresh:
         _vq_restamp(con, n_vq)
     con.commit()
+    vq_detach(con)
     return {"dropped_files": files, "dropped_chunks": n}
 
 
@@ -838,6 +840,15 @@ def vq_attach(con) -> bool:
         con.executemany("insert or replace into vq.meta values (?, ?)", [(k, json.dumps(v)) for k, v in meta.items()])
         con.commit()
     return True
+
+
+def vq_detach(con) -> None:
+    """Detach `vq` after a write, so the caller's connection does not hold the `.vecq` file
+    open: on Windows a held file cannot be replaced (`build_vecq`'s os.replace, WinError 5)."""
+    if _attached(con):
+        if con.in_transaction:
+            con.commit()
+        con.execute("detach database vq")
 
 
 def _vq_meta(con) -> dict:
