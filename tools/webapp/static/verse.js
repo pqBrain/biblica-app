@@ -9,12 +9,12 @@ import { cleanSnippet, cleanWord, genreClass, highlight, lemmaNote, osisLabel, p
 import { narrow } from './workspace.js';
 
 import { setHTML } from './html.js';
-export const VERSION_ORDER = ['sblgnt', 'na1904', 'rp2018', 'lxx_brenton', 'wlc', 'vulgate_clementine', 'kjv', 'asv', 'web_c', 'douay_rheims'];
+export const VERSION_ORDER = ['sblgnt', 'na1904', 'rp2018', 'lxx_brenton', 'wlc', 'vulgate_clementine', 'kjv', 'asv', 'web_c', 'douay_rheims', 'kpa'];
 /** P8.3s: the versions by their names, never by their codes */
 export const VERSION_NAME = /** @type {Record<string, string>} */ ({
   sblgnt: 'SBL Greek New Testament', lxx_brenton: 'Septuagint (Brenton)', wlc: 'Westminster Leningrad Codex',
   vulgate_clementine: 'Clementine Vulgate', kjv: 'King James Version', asv: 'American Standard Version', douay_rheims: 'Douay-Rheims',
-  na1904: 'Nestle 1904', rp2018: 'Robinson-Pierpont 2018 (Byzantine)', web_c: 'World English Bible (Catholic)',
+  na1904: 'Nestle 1904', rp2018: 'Robinson-Pierpont 2018 (Byzantine)', web_c: 'World English Bible (Catholic)', kpa: 'Kinh Thánh CGKPV (KPA)',
 });
 const vname = (/** @type {string} */ v) => VERSION_NAME[v] ? tr(VERSION_NAME[v]) : v;
 export const CMP = { ref: '', ids: [], pins: {} };  // books chosen for Compare (and passages pinned from Positions)

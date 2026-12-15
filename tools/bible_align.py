@@ -123,10 +123,11 @@ def _text(con: sqlite3.Connection, tid: str, r: tuple) -> str:
 
 
 def default_versions(book: str) -> list[str]:
-    """Original and translation: Hebrew, Greek for the deuterocanonical books and the NT."""
+    """Original and translation: Hebrew, Greek for the deuterocanonical books and the NT; then the
+    Vietnamese KPA, the owner's reading language, where it is installed (decision 0150)."""
     if book in NT:
-        return ["sblgnt", "web_c", "kjv"]
-    return (["lxx_brenton"] if book in DEUTERO or book in EXTRA else ["wlc"]) + ["web_c", "kjv"]
+        return ["sblgnt", "kpa", "web_c", "kjv"]
+    return (["lxx_brenton"] if book in DEUTERO or book in EXTRA else ["wlc"]) + ["kpa", "web_c", "kjv"]
 
 
 def chapter(db: Path, book: str, ch: int, versions: list[str] | None = None, numbering: str | None = None) -> dict:

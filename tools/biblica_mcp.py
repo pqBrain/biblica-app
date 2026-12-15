@@ -2246,7 +2246,7 @@ def build_server(host: str = "127.0.0.1", port: int = 8765):
         """Bible text of a verse range from the local open texts: SBL Greek NT (sblgnt),
         Hebrew WLC (wlc), Septuagint (lxx_brenton), Clementine Vulgate (vulgate_clementine),
         KJV (kjv), ASV (asv), Douay-Rheims (douay_rheims), World English Bible Catholic (web_c),
-        Nestle 1904 (na1904), Robinson-Pierpont Byzantine 2018 (rp2018). Returns not_available when no local
+        Nestle 1904 (na1904), Robinson-Pierpont Byzantine 2018 (rp2018), Vietnamese KPA (kpa). Returns not_available when no local
         text exists. Default: Greek/Hebrew, Latin and KJV."""
         return tool_bible_text(ref, versions)
 

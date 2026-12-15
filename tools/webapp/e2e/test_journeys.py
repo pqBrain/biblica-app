@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.request
 from urllib.parse import quote
 
@@ -770,3 +771,22 @@ def test_bible_parallel_chapter(open_page, server):
     page.locator(".bb-row[data-v='1'] a.bb-n").click()
     page.wait_for_selector(".bt-grid", timeout=60000)
     expect(page.locator("#vtitle")).to_have_text(re.compile(r"Mc 2,1"))
+
+
+def test_update_banner_is_a_line_above_the_page(open_page, server):
+    """P8.36b: the notice of an update was a column as tall as the window, with the page beside it."""
+    need_library(server)
+    for w, h in ((1280, 800), (390, 800)):
+        p = open_page({"width": w, "height": h})
+
+        def status(route):
+            r = route.fetch()
+            at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            route.fulfill(response=r, json={**r.json(), "public": False, "update": {
+                "state": "idle", "last": {"at": at, "result": "applied", "message_vi": "Đã cập nhật ứng dụng."}}})
+        p.page.route("**/api/status*", status)
+        page = p.go("#/bible?book=Mark&ch=1")
+        page.wait_for_selector("#update-banner")
+        page.wait_for_selector(".bb-row[data-v='1']", timeout=60000)
+        banner, view = page.locator("#update-banner").bounding_box(), page.locator("#view").bounding_box()
+        assert banner["height"] < 80 and view["x"] == 0 and view["y"] >= banner["y"] + banner["height"]
