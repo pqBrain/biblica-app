@@ -438,3 +438,47 @@ details.pl-det[open] > summary { margin-bottom: 10px }
   .pl-en li { grid-template-columns: minmax(70px, 1fr) 1.2fr auto }
   .pl-en li > :last-child { display: none }
 }
+
+/* ---------- Bible (P8.36): a chapter in parallel columns ---------- */
+.bible { max-width: 1280px; margin: 0 auto }
+.bb-h { margin: 0 0 10px; font-family: var(--serif); font-size: 28px }
+.bb-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px }
+.bb-bar select, .bb-col select { height: 40px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 0 10px; font-size: 14px; max-width: 100% }
+.bb-bar .btn { min-width: 40px; height: 40px; font-size: 20px; justify-content: center; display: inline-flex; align-items: center; text-decoration: none }
+.bb-bar .btn.off { opacity: .35 }
+.bb-note { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: 14px }
+.bb { padding: 0 }
+.bb-row { display: grid; grid-template-columns: 48px repeat(var(--n), minmax(0, 1fr)); border-bottom: 1px solid var(--line2); scroll-margin-top: 80px }
+.bb-row:last-child { border-bottom: 0 }
+.bb-row.on { background: var(--mark) }
+.bb-top { border-bottom-color: var(--line) }
+.bb-col { display: flex; gap: 4px; align-items: center; padding: 8px 10px; min-width: 0 }
+.bb-col select { flex: 1 1 auto; min-width: 0; font-weight: 600 }
+.bb-x { flex: 0 0 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--mute); font-size: 18px }
+.bb-x:hover { background: var(--line2); color: var(--ink) }
+a.bb-n { padding: 10px 4px; text-align: center; font-weight: 700; color: var(--mute); text-decoration: none; line-height: 1.6 }
+a.bb-n:hover { color: var(--acc); text-decoration: underline }
+.bb-c { padding: 10px 14px; font-family: var(--serif); font-size: 17px; line-height: 1.6; min-width: 0; overflow-wrap: anywhere }
+.bb-c.bb-grc { font-size: 18px }
+.bb-c.bb-hbo { font-size: 22px; line-height: 1.75; font-family: "SBL Hebrew", "Ezra SIL", "Noto Serif Hebrew", "Times New Roman", serif }
+.bb-c.none { color: var(--mute) }
+.bb-c .w { cursor: pointer; border-radius: 2px }
+.bb-c .w:hover { background: var(--mark) }
+.bb-own { font-family: var(--sans); font-size: 12px; font-weight: 600; color: var(--mute); line-height: 0; unicode-bidi: isolate }
+.bb-end { margin-top: 12px }
+.bb-foot { margin: 8px 0 32px; color: var(--mute); font-size: 12px; line-height: 1.6 }
+@media (max-width: 767px) {
+  /* a phone: each verse stacks its texts, each with its name */
+  .bb-h { font-size: 24px }
+  .bb-bar #bb-book { flex: 1 1 0; min-width: 0 }
+  .bb-bar #bb-add { flex: 1 1 100% }
+  .bb-row { grid-template-columns: 40px minmax(0, 1fr) }
+  .bb-row > .bb-c, .bb-top > .bb-col { grid-column: 2 }
+  .bb-row > .bb-n { grid-row: 1 / span var(--n) }
+  .bb-c { padding: 8px 12px }
+  .bb-c::before { content: attr(data-name); display: block; font: 600 14px/1.4 var(--sans); color: var(--mute); direction: ltr; text-align: left }
+  .bb-c.none { display: none }
+  .bb-top > .bb-col { padding: 4px 10px }
+  .bb-x { flex-basis: 40px; height: 40px }
+  .bb-own, .bb-foot { font-size: 14px }
+}

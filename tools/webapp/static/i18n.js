@@ -211,6 +211,13 @@ export const VI = {
   'Same name, different size': 'Cùng tên, khác kích thước',
   'Listing stopped once every library book was found ({n} folders listed, commentary folders first); the rest of the folder was not read.': 'Ngừng liệt kê khi đã tìm thấy mọi sách của thư viện ({n} thư mục đã liệt kê, thư mục chú giải trước); phần còn lại của thư mục chưa được đọc.',
 
+  // P8.36 the Bible page
+  'Bible': 'Kinh Thánh', 'Old Testament': 'Cựu Ước', 'New Testament': 'Tân Ước', 'Other books': 'Sách khác', 'Vietnamese': 'Tiếng Việt',
+  'Text of column {n}': 'Bản văn của cột {n}', 'Remove {v}': 'Bỏ bản {v}', 'Add a text': 'Thêm bản', 'Previous chapter': 'Chương trước', 'Next chapter': 'Chương sau',
+  'Book of the Bible': 'Sách Kinh Thánh', 'Chapter': 'Chương', 'Read the whole chapter →': 'Đọc cả chương →',
+  '{v} does not have this book.': '{v} không có sách này.', 'The Bible texts are not on this computer.': 'Máy này chưa có các bản văn Kinh Thánh.',
+  'None of the chosen texts has this chapter. Choose another text above.': 'Không bản nào đang chọn có chương này. Hãy chọn bản khác ở trên.',
+  'The texts order and number the verses of this book differently, and no open table matches them: a row holds verses with the same number, not always the same content.': 'Các bản sắp xếp và đánh số câu của sách này khác nhau, và chưa có bảng đối chiếu mở: mỗi hàng gồm các câu cùng số, không phải lúc nào cũng cùng nội dung.',
   // Verse workspace
   'Type a verse or a pericope (any style: {ex}) to see the Greek, Latin and English texts side by side and every book that discusses it.': 'Gõ một câu hoặc một đoạn Kinh Thánh (cách viết nào cũng được: {ex}) để xem song song bản Hy Lạp, Latinh, Anh và mọi sách bàn về đoạn đó.',
   '{n} books cite or comment it': '{n} sách trích dẫn hoặc chú giải', '(first 200)': '(200 sách đầu)',

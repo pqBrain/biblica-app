@@ -418,7 +418,7 @@
    "name": "passage_map"
   },
   {
-   "description": "Bible text of a verse range from the local open texts: SBL Greek NT (sblgnt),\nHebrew WLC (wlc), Septuagint (lxx_brenton), Clementine Vulgate (vulgate_clementine),\nKJV (kjv), ASV (asv), Douay-Rheims (douay_rheims). Returns not_available when no local\ntext exists. Default: Greek/Hebrew, Latin and KJV.",
+   "description": "Bible text of a verse range from the local open texts: SBL Greek NT (sblgnt),\nHebrew WLC (wlc), Septuagint (lxx_brenton), Clementine Vulgate (vulgate_clementine),\nKJV (kjv), ASV (asv), Douay-Rheims (douay_rheims), World English Bible Catholic (web_c),\nNestle 1904 (na1904), Robinson-Pierpont Byzantine 2018 (rp2018). Returns not_available when no local\ntext exists. Default: Greek/Hebrew, Latin and KJV.",
    "input_schema": {
     "properties": {
      "ref": {

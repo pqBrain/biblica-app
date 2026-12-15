@@ -744,3 +744,29 @@ def test_library_sources_tree_and_filter(open_page, server):
     chip.click()
     expect(page.locator(".src-f[data-st=done]")).to_have_attribute("aria-pressed", "true")
     assert "status=done" in page.url
+
+
+# ---------------------------------------------------------------- the Bible page (P8.36)
+
+def test_bible_parallel_chapter(open_page, server):
+    need_library(server)
+    p = open_page()
+    page = p.go("#/bible?book=Ps&ch=51&v=wlc,vulgate_clementine,kjv")
+    page.wait_for_selector(".bb-row[data-v='3']", timeout=60000)
+    expect(page.locator(".bb-h")).to_have_text("Thánh Vịnh 51")
+    row = page.locator(".bb-row[data-v='3']")
+    expect(row.locator(".bb-la")).to_contain_text("Miserere mei")       # Vulgate 50,3
+    expect(row.locator(".bb-la .bb-own")).to_have_text("50,3")
+    expect(row.locator(".bb-en")).to_contain_text("Have mercy upon me")  # KJV 51,1
+    p.shot("bible-psalm")
+    # the Vulgate first: the same psalm under its own number
+    page.locator("[data-rm='0']").click()
+    expect(page.locator(".bb-h")).to_have_text("Thánh Vịnh 50")
+    page.select_option("#bb-book", "Mark")
+    expect(page.locator(".bb-h")).to_have_text("Marcô 1")
+    page.locator(".bb-next").first.click()
+    expect(page.locator(".bb-h")).to_have_text("Marcô 2")
+    p.shot("bible-mark")
+    page.locator(".bb-row[data-v='1'] a.bb-n").click()
+    page.wait_for_selector(".bt-grid", timeout=60000)
+    expect(page.locator("#vtitle")).to_have_text(re.compile(r"Mc 2,1"))

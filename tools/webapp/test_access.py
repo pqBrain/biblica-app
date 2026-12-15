@@ -295,7 +295,7 @@ PROTECTED = [
 ]
 OPEN = [("GET", "/api/status"), ("GET", "/api/me"), ("GET", "/api/book?book=none"),
         ("GET", "/api/compare"), ("GET", "/api/citations"), ("GET", "/api/search?q="), ("GET", "/api/read?book=none"),
-        ("GET", "/api/cite?book=none"), ("GET", "/api/passage_map?ref=Mk+1"), ("GET", "/api/bible_text?ref=Mk+1"),
+        ("GET", "/api/cite?book=none"), ("GET", "/api/passage_map?ref=Mk+1"), ("GET", "/api/bible_text?ref=Mk+1"), ("GET", "/api/bible_chapter?book=Mark&ch=1"),
         ("GET", "/api/word?w=x"), ("GET", "/api/positions?claim=x"), ("GET", "/api/chat/info"),
         ("GET", "/"), ("POST", "/api/report")]
 

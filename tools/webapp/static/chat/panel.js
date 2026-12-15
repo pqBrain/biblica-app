@@ -4,6 +4,7 @@
    Search (P8.3q: the panel no longer has a preview of its own); from Verse or Settings it goes to
    #/read with the page. */
 /* ---------- panel ---------- */
+import { osisLabel } from '../text.js';
 import { api, apiPost } from '../api.js';
 import { J, bookLabel, clearJourney, docNow, reading, verseNow } from './journey.js';
 import { copyAnswer, md, splitUps } from './markdown.js';
@@ -115,7 +116,10 @@ export function suggestions() {
     const l = bookLabel(r, t('page'));
     return { head: t('ctxRead'), label: l, ask: [[t('sSum'), t('pSum')(l)], [t('sCmp'), t('pCmp')(l)], [t('sMore'), t('pMore')(l, q)]] };
   }
-  if (v) return { head: t('ctxVerse'), label: v, ask: [[t('sViews'), t('pVerse')(v)], [t('sChurch'), t('pVerseChurch')(v), true]] };
+  if (v) {
+    const r = /^[1-4]?[A-Za-z]+\.\d/.test(v) ? osisLabel(v) : v;      // P8.36: "Mc 1", not the code Mark.1
+    return { head: t('ctxVerse'), label: r, ask: [[t('sViews'), t('pVerse')(r)], [t('sChurch'), t('pVerseChurch')(r), true]] };
+  }
   if (q) return { head: t('ctxTopic'), label: `«${q}»`, ask: [[t('sViews'), t('pTopic')(q)], [t('sChurch'), t('pTopicChurch')(q), true]] };
   return { head: '', label: '', ask: [] };
 }

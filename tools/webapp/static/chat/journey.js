@@ -63,7 +63,9 @@ export function docNow() {
 /** the passage open in the Verse view now, or '' */
 export function verseNow() {
   const [path, qs] = String(location.hash || '').split('?');
-  return path === '#/verse' ? (new URLSearchParams(qs || '').get('ref') || '') : '';
+  const q = new URLSearchParams(qs || '');
+  if (path === '#/bible') return `${q.get('book') || 'Mark'}.${q.get('ch') || '1'}`;   // P8.36: the chapter being read
+  return path === '#/verse' ? (q.get('ref') || '') : '';
 }
 /** what the chat sends with a question (null when the user turned it off or there is nothing) */
 export function journeyContext() {

@@ -68,6 +68,7 @@ API (all GET, JSON unless noted)
                                         style chicago (default) or biblicum
     /api/passage_map?ref=               books that discuss a verse range
     /api/bible_text?ref=&versions=      the open Bible texts side by side
+    /api/bible_chapter?book=&ch=&versions=&num=   a chapter in parallel, verses matched (P8.36)
     /api/book?book=                     front matter of one book
     /api/citations?author=|book=&direction=cited_by|cites|work=|ref=&limit=
                                         citation graph (P7.1, MCP citations): who cites a
@@ -123,6 +124,7 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 import biblica_mcp as M  # noqa: E402
+import bible_align as BA  # noqa: E402  (P8.36: the Bible page)
 import libsearch as LS  # noqa: E402
 import oscompat as OSC  # noqa: E402  (P8.5a: Windows, macOS, Linux)
 import gospel_folders as GF  # noqa: E402  (P5.9: the one folder -> Gospel map)
@@ -1229,6 +1231,16 @@ class App:
         v = [x for x in (q.get("versions") or "").split(",") if x] or None
         return M.tool_bible_text(q.get("ref") or "", v)
 
+    def bible_chapter(self, q: dict) -> dict:
+        """A whole chapter in up to 4 texts, the verses matched across numberings (P8.36)."""
+        book, ch = q.get("book") or "Mark", str(q.get("ch") or "1")
+        if book not in BA.ORDER or not ch.isascii() or not ch.isdigit() or len(ch) > 3:
+            return {"error": "give book (OSIS, e.g. Mark) and ch (a number)"}
+        if not M.verses_db().exists():
+            return {"status": "not_available"}
+        v = [x for x in (q.get("versions") or "").split(",") if x] or None
+        return BA.chapter(M.verses_db(), book, int(ch), v, q.get("num") or None)
+
     def report(self, body: dict) -> dict:
         """Save one error report (feature 12) as a JSON line. Only the selected span of book text
         is kept, cut to REPORT_SPAN characters."""
@@ -1448,7 +1460,7 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
     the access key `token` through /login, as under decision 0050."""
     routes = {"/api/status": app.status, "/api/search": app.search, "/api/read": app.read,
               "/api/cite": app.cite, "/api/passage_map": app.passage_map,
-              "/api/bible_text": app.bible_text, "/api/book": app.book, "/api/compare": app.compare,
+              "/api/bible_text": app.bible_text, "/api/bible_chapter": app.bible_chapter, "/api/book": app.book, "/api/compare": app.compare,
               "/api/citations": app.citations,
               "/api/positions": app.positions, "/api/pdf_state": app.pdf_state,
               "/api/settings": app.settings, "/api/word": app.word, "/api/pages": app.pages,

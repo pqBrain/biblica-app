@@ -199,6 +199,7 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
 @media (pointer: coarse) {
   .side.top .brand-v { display: none }
   .pchip { height: 40px; min-width: 40px }
+  .bt-bar a.small { display: inline-flex; align-items: center; min-height: 40px }
   .side.top .side-more { width: 44px; height: 44px }
   .side.top .side-pan .side-lang button { min-height: 40px }
   .side.top .pages a[data-nav] { height: 34px }
@@ -212,7 +213,7 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   .side.top .pages { gap: 0 }
   .side.top .side-more { flex-basis: 40px; width: 40px }
   .side.top .pages { margin-left: 0; padding: 2px }
-  .side.top .pages a[data-nav] { padding: 0 6px }
+  .side.top .pages a[data-nav] { padding: 0 6px; min-width: 40px; justify-content: center }
 }
 @media (max-width: 419px) {
   .side.top .pages .nl { display: none }

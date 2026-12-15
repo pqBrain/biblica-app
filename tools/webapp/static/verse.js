@@ -9,11 +9,12 @@ import { cleanSnippet, cleanWord, genreClass, highlight, lemmaNote, osisLabel, p
 import { narrow } from './workspace.js';
 
 import { setHTML } from './html.js';
-export const VERSION_ORDER = ['sblgnt', 'lxx_brenton', 'wlc', 'vulgate_clementine', 'kjv', 'asv', 'douay_rheims'];
+export const VERSION_ORDER = ['sblgnt', 'na1904', 'rp2018', 'lxx_brenton', 'wlc', 'vulgate_clementine', 'kjv', 'asv', 'web_c', 'douay_rheims'];
 /** P8.3s: the versions by their names, never by their codes */
 export const VERSION_NAME = /** @type {Record<string, string>} */ ({
   sblgnt: 'SBL Greek New Testament', lxx_brenton: 'Septuagint (Brenton)', wlc: 'Westminster Leningrad Codex',
   vulgate_clementine: 'Clementine Vulgate', kjv: 'King James Version', asv: 'American Standard Version', douay_rheims: 'Douay-Rheims',
+  na1904: 'Nestle 1904', rp2018: 'Robinson-Pierpont 2018 (Byzantine)', web_c: 'World English Bible (Catholic)',
 });
 const vname = (/** @type {string} */ v) => VERSION_NAME[v] ? tr(VERSION_NAME[v]) : v;
 export const CMP = { ref: '', ids: [], pins: {} };  // books chosen for Compare (and passages pinned from Positions)
@@ -100,6 +101,11 @@ export async function Verse(p) {
   }
 }
 
+/** P8.36: the whole chapter in parallel texts, at this verse. @param {any} pm */
+function readChapter(pm) {
+  const m = /^([1-4]?[A-Za-z]+)\.(\d+)(?:\.(\d+))?/.exec(pm?.osis || ''); if (!m) return '';
+  return `<a class="small" href="#/bible?${new URLSearchParams({ book: m[1], ch: m[2], ...(m[3] ? { at: m[3] } : {}) })}">${tr('Read the whole chapter →')}</a>`;
+}
 export function bibleGrid(bt, pm, p) {
   if (!bt || bt.error || bt.status === 'not_available' || !bt.texts) return `<div class="card empty small">${esc(bt?.note || bt?.error || tr('Bible text not found for this reference.'))}</div>`;
   const texts = bt.texts;
@@ -116,7 +122,7 @@ export function bibleGrid(bt, pm, p) {
   return `<section class="card bt" aria-label="${tr('Bible texts')}">
   <div class="bt-bar"><div class="vers"><button type="button" class="btn sm vers-b" id="vers-b" aria-haspopup="true" aria-expanded="false" aria-controls="vers-pop"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5c2.5-1 4.8-.8 7 .8 2.2-1.6 4.5-1.8 7-.8v11c-2.5-1-4.8-.8-7 .8-2.2-1.6-4.5-1.8-7-.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>${tr('Versions')} · ${shown.size}<svg class="car" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div class="vers-pop" id="vers-pop" hidden>${vers.map(v => `<label class="ck"><input type="checkbox" data-ver value="${esc(v)}" ${shown.has(v) ? 'checked' : ''}><span>${esc(vname(v))}</span></label>`).join('')}
-      <div class="vers-f"><button type="button" class="btn primary sm" id="vers-ok">${tr('Apply')}</button></div></div></div>${tip}</div>
+      <div class="vers-f"><button type="button" class="btn primary sm" id="vers-ok">${tr('Apply')}</button></div></div></div>${readChapter(pm)}${tip}</div>
   <div class="bt-grid" style="grid-template-columns:44px repeat(${cols}, minmax(140px, 1fr))">
     <div class="h vn"></div>${texts.map(t => `<div class="h">${esc(vname(t.version))}</div>`).join('')}
     ${[...rows.entries()].map(([o, vs]) => `<div class="vn">${esc(o.split('.').slice(-1)[0])}</div>${texts.map(t => `<div class="${isGk(t) ? 'gk' : ''}" lang="${esc(t.lang)}">${isGk(t) ? (vs[t.version] || '').split(/\s+|(?<=־)/).map(w => `<span class="w">${esc(w)}</span>`).join(' ') : esc(vs[t.version] || '')}</div>`).join('')}`).join('')}

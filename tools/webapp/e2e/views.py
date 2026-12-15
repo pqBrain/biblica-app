@@ -131,6 +131,14 @@ def v_verse(page, base):
     page.wait_for_timeout(800)
 
 
+def v_bible(page, base):
+    """P8.36: the parallel chapter."""
+    page.goto(base + "/#/bible?book=Ps&ch=51&v=wlc,web_c,kjv")
+    _ready(page)
+    page.wait_for_selector("#bb-ch")
+    page.wait_for_timeout(300)
+
+
 def v_dock(page, base):
     """Biblica AI beside the results, or its tab on a narrow screen."""
     _results(page, base)

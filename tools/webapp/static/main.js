@@ -1,6 +1,6 @@
 /* Biblica web UI (P8.3a, split into ES modules in P8.3j). The entry point: index.html loads this
    module (no bundler, no build step); every other module is imported from here, directly or not.
-   Routes (hash): #/search?q=…  #/read?book=…&pdf=…&hl=…  #/verse?ref=…  #/ask  #/settings
+   Routes (hash): #/search?q=…  #/read?book=…&pdf=…&hl=…  #/verse?ref=…  #/bible?book=…&ch=…  #/ask  #/settings
 
    Module map (each file says what it holds):
      dom.js        $, $$, esc (the one HTML escape), toast
@@ -16,6 +16,7 @@
      pdfview.js    the PDF strip of the middle pane;  reader.js  its toolbar, drawer, text readers
      pagetext.js   a page's markdown as HTML;  report.js  "report a text error"
      verse.js      the Verse workspace and word study;  compare.js  its Compare view
+     bible.js      the Bible page: a chapter in parallel texts (P8.36)
      settings.js   the PDF source settings
      chat/*.js     Biblica AI: strings, store, markdown, panel, stream */
 import { mountDock } from './chat/panel.js';

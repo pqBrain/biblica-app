@@ -9,15 +9,17 @@ import { ME, STATE, beta, saveScroll } from './state.js';
 import { WS, wsTabs } from './workspace.js';
 
 import { appendHTML, setHTML } from './html.js';
-export const NAV = { search: 'Library', verse: 'Verse', settings: 'Settings' };
+export const NAV = { search: 'Library', bible: 'Bible', verse: 'Verse', settings: 'Settings' };
 /** the pages' names on a narrow phone (below 420 px) */
-export const NAV_SHORT = { search: 'Library', verse: 'Verse' };
+export const NAV_SHORT = { search: 'Library', bible: 'Bible', verse: 'Verse' };
+/** three pages must fit a 320 px bar: "Câu Kinh Thánh" beside "Kinh Thánh" does not (P8.36) */
+const SHORT_VI = /** @type {Record<string, string>} */ ({ verse: 'Câu' });
 export function applyChrome() {
   document.documentElement.lang = UILANG;
   $$('[data-nav]').forEach(a => {
     const l = NAV[a.dataset.nav]; if (!l) return;
     const s = $('.nl', a); if (s) s.textContent = tr(l); else a.textContent = tr(l);
-    const sh = $('.ns', a); if (sh) sh.textContent = tr(NAV_SHORT[a.dataset.nav] || l);
+    const sh = $('.ns', a); if (sh) sh.textContent = (UILANG === 'vi' && SHORT_VI[a.dataset.nav || '']) || tr(NAV_SHORT[a.dataset.nav] || l);
     a.title = tr(l);
   });
   const pn = $('#panes'); if (pn) pn.setAttribute('aria-label', tr('Panes'));

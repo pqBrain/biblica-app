@@ -1,6 +1,7 @@
 /* ---------- router ----------
    search, read and ask are routes of one workspace (workspace.js, P8.3q); verse and settings are
    pages of their own. Biblica AI stays in the right panel on every page. */
+import { Bible } from './bible.js';
 import { enterAsk } from './chat/panel.js';
 import { $, $$ } from './dom.js';
 import { DOCK, MQ, applyLayout, bump, saveUi } from './layout.js';
@@ -21,12 +22,12 @@ export function route() {
     if (ME.role === 'admin') location.replace('/admin#/' + name + (qs ? '?' + qs : '')); else location.replace('#/search');
     return;
   }
-  const ws = !['settings', 'sources', 'pipeline'].includes(name);   // search, read, ask, verse (P8.3s) and unknown routes
+  const ws = !['settings', 'sources', 'pipeline', 'bible'].includes(name);   // search, read, ask, verse (P8.3s) and unknown routes
   // the pages (Verse, Settings); the three panes' switches are set by applyLayout
   // P8.3s: two pages in the top bar, Library (search, read, ask) and Verse workspace
-  const page = name === 'pipeline' ? 'sources' : ['verse', 'settings', 'sources'].includes(name) ? name : 'search';   // P4.40: the pipeline page sits under Library sources
+  const page = name === 'pipeline' ? 'sources' : ['verse', 'bible', 'settings', 'sources'].includes(name) ? name : 'search';   // P4.40: the pipeline page sits under Library sources
   $$('[data-nav]').forEach(a => { a.classList.toggle('on', a.dataset.nav === page); if (a.dataset.nav === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  if (name === 'search' || name === 'verse' || name === 'read') setLast(name, h);
+  if (name === 'search' || name === 'verse' || name === 'read' || name === 'bible') setLast(name, h);
   if (name !== 'ask') { STATE.from = h; SS.set('from', h); }   // where Ask's back link goes
   if ($('#rp-float')) $('#rp-float').hidden = true;
   const sh = $('#shell');
@@ -46,6 +47,7 @@ export function route() {
   window.scrollTo(0, 0);
   document.onkeydown = null;
   applyLayout();
+  if (name === 'bible') { Bible(params); return; }      // unlocks the scroll itself, once drawn
   if (name === 'sources') Sources(params); else Settings(params);
   SCROLL.locked = false;
 }
