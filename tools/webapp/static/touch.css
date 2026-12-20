@@ -223,6 +223,22 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   .side.top .brand-ico { width: 30px; height: 30px }
   .side.top .brand-name { display: none }
 }
+/* owner, 2026-12-16: the top bar steps down until it fits (chrome.js fitTopBar): 1 short page
+   names, 2 the brand's icon alone, 3 narrower pills; a wide screen stays at 0 */
+.side.top:is([data-fit="1"], [data-fit="2"], [data-fit="3"]) .pages .nl { display: none }
+.side.top:is([data-fit="1"], [data-fit="2"], [data-fit="3"]) .pages .ns { display: inline }
+.side.top:is([data-fit="2"], [data-fit="3"]) .brand-name { display: none }
+.side.top:is([data-fit="2"], [data-fit="3"]) .brand { min-width: 44px; min-height: 44px; padding: 0; align-items: center; justify-content: center }
+.side.top[data-fit="3"] .pages { gap: 0; padding: 2px; margin-left: 0 }
+.side.top[data-fit="3"] .pages a[data-nav] { padding: 0 8px; gap: 4px }
+.side.top[data-fit="3"] .pages a[data-nav] svg { display: none }
+/* owner, 2026-12-20: on a phone the pills are low (24 px) with 4 px clear inside the group, and the
+   group (34 px) keeps 9 px clear of the 52 px bar's lines; an invisible ::before keeps a 44 px tap area */
+@media (max-width: 767px) {
+  .side.top .pages, .side.top[data-fit="3"] .pages { padding: 4px }
+  .side.top .pages a[data-nav] { height: 24px; min-height: 0; line-height: 24px; position: relative }
+  .side.top .pages a[data-nav]::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; bottom: -10px }
+}
 /* P8.3s Settings on a touch screen: no text under 14 px */
 @media (pointer: coarse), (max-width: 767px) {
   .settings .ai-now, .settings .ai-rank, .settings .ai-st, .settings .ai-row .btn.sm, .settings .st-foot, .settings .label, .ai-body .note, .ai-body .hint, .ai-body .fld > span, .ai-out { font-size: 14px }

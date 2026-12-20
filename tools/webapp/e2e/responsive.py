@@ -15,7 +15,8 @@
   outside the viewport, sideways for every element, up and down for fixed and sticky ones;
 - `unsafe`: text or controls of a fixed or sticky element inside the emulated safe-area insets
   (status bar and notch, home indicator, landscape side insets);
-- `small_tap`: buttons, links and inputs smaller than 40 x 40 px (`TAP`); links inside running
+- `small_tap`: buttons, links and inputs smaller than 40 x 40 px (`TAP`), counting an absolute
+  `::before` that reaches past the box as tap area; links inside running
   text (`display: inline`) are exempt, as in WCAG 2.5.8;
 - `small_text`: visible text set in less than 14 px (`MIN_TEXT`), page images excluded.
 
@@ -173,8 +174,16 @@ _AUDIT = r"""
       const cs = getComputedStyle(el);
       const inlineText = cs.display === 'inline' || el.closest('.md, .hit-s, .text, .cmp-t, .pv-text, p, li');
       const inLabel = el.matches('input[type=checkbox], input[type=radio]') && el.closest('label');
-      if (!inlineText && !inLabel && (r.width < TAP - 0.5 || r.height < TAP - 0.5))
-        add('small_tap', el, `${r1(r.width)}x${r1(r.height)}`);
+      // an absolutely placed ::before that reaches past the box is part of the tap area (the
+      // phone top bar's 24 px pills keep 44 px this way, touch.css)
+      let tw = r.width, th = r.height;
+      const pb = getComputedStyle(el, '::before');
+      if (pb.content !== 'none' && pb.position === 'absolute') {
+        const px = v => Math.min(0, parseFloat(v) || 0);
+        tw -= px(pb.left) + px(pb.right); th -= px(pb.top) + px(pb.bottom);
+      }
+      if (!inlineText && !inLabel && (tw < TAP - 0.5 || th < TAP - 0.5))
+        add('small_tap', el, `${r1(tw)}x${r1(th)}`);
     }
     if (hasText) {
       const fs = parseFloat(getComputedStyle(el).fontSize);

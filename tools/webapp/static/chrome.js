@@ -34,7 +34,24 @@ export function applyChrome() {
   const dk = $('#dock'); if (dk) dk.setAttribute('aria-label', tr('Biblica AI'));
   sideToggleLabel();
   drawThemeButton();
+  fitTopBar();
 }
+/* owner, 2026-12-16: on a phone the top bar ran off the screen ("Câu Kinh Thán…"): the CSS
+   breakpoints cannot know how wide the labels are in each language and font, so the bar
+   measures itself and steps down until it fits: 1 short page names, 2 the brand's icon alone,
+   3 narrower pills. Re-run on resize and when the web fonts arrive (they are wider). */
+const FIT_MAX = 3;
+export function fitTopBar() {
+  const bar = /** @type {HTMLElement|null} */ (document.querySelector('nav.side.top'));
+  if (!bar) return;
+  let lv = 0;
+  bar.dataset.fit = '0';
+  while (lv < FIT_MAX && bar.scrollWidth > bar.clientWidth + 1) bar.dataset.fit = String(++lv);
+}
+let fitQueued = false;
+const fitSoon = () => { if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitTopBar(); }); };
+window.addEventListener('resize', fitSoon);
+if (document.fonts) { document.fonts.ready.then(fitSoon); document.fonts.addEventListener('loadingdone', fitSoon); }
 /* switch the interface language (the sidebar's VI / EN) */
 export function setUiLang(l) {
   if (l !== 'vi' && l !== 'en') return;
