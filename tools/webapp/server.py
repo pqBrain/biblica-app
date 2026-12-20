@@ -1879,6 +1879,10 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                 v = b"%d" % static_version()
                 body = re.sub(rb'(src|href)="((?:[\w.-]+/)*[\w.-]+\.(?:js|css))"',
                               lambda m: b'%s="%s?v=%s"' % (m[1], m[2], v), body)
+                # the release this page belongs to: update.js reloads an open page when
+                # /api/version reports a newer one (owner, 2026-12-20)
+                body = body.replace(b'<meta name="biblica-app" content="">',
+                                    b'<meta name="biblica-app" content="%s">' % re.sub(r"[^\w.+-]", "", APP_VERSION).encode(), 1)
             elif p.suffix == ".js":
                 v = b"%d" % static_version()
                 body = re.sub(rb'((?:\bfrom|\bimport)\s*\(?\s*)(["\'])(\.{1,2}/[\w./-]+\.js)\2',

@@ -28,6 +28,7 @@ import { tr } from './i18n.js';
 import { DOCK, MQ, applyLayout, dragWidth, followViewport, phoneNav, toggleChat } from './layout.js';
 import { route } from './router.js';
 import { initPlaces } from './state.js';
+import { watchRelease } from './update.js';
 
 /* P8.3o: a stylesheet that failed to load (a connection reset while the server was busy: the
    tab bar of touch.css then showed on a desktop) is fetched again, up to three times. Module
@@ -60,6 +61,8 @@ loadStatus().then(route);
 // the chat panel (built once, kept across pages), and an answer that was coming when the page closed
 mountDock();
 resume();
+// a page left open reloads itself once a newer release is live (update.js)
+watchRelease();
 
 /* P8.24: the service worker makes the site installable (home screen, desktop app) and shows an
    offline page. Its URL carries the front-end version this module was loaded with (?v=, added by
