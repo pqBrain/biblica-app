@@ -598,17 +598,40 @@ def merge(base: Path, stage: Path, todo: list[Package]) -> dict:
     return out
 
 
+# Rows several books share. A package built off the Mac (Kaggle) knows an author or a work only
+# from its own file name, so it must not replace what the catalog already holds (P5.16: 43 authors
+# lost their full name and authority ids); it adds missing rows and fills empty fields.
+SHARED_TABLES = ("works", "people", "person_names", "series")
+
+
 def upsert_catalog(db: Path, todo: list[Package]) -> dict:
     c = sqlite3.connect(db)
     n = 0
     try:
         for pkg in todo:
-            for table, rows in (pkg.meta.get("catalog") or {}).items():
+            cat = pkg.meta.get("catalog") or {}
+            # a work that already has its people keeps them (else one author joins under two ids)
+            peopled = ({r["work_id"] for r in cat.get("work_people") or []
+                        if c.execute("select 1 from work_people where work_id = ?", (r["work_id"],)).fetchone()}
+                       if cat.get("work_people") else set())
+            for table, rows in cat.items():
                 if table not in CATALOG_TABLES or not rows:
                     continue
-                cols = [r[1] for r in c.execute(f"pragma table_info({table})")]
+                if table == "work_people":
+                    rows = [r for r in rows if r["work_id"] not in peopled]
+                info = c.execute(f"pragma table_info({table})").fetchall()
+                cols = [r[1] for r in info]
+                pk = [r[1] for r in info if r[5]]
                 for row in rows:
                     ks = [k for k in row if k in cols]
+                    if table in SHARED_TABLES and pk:
+                        fill = [k for k in ks if k not in pk]
+                        on = (f"do update set {','.join(f'{k} = coalesce({k}, excluded.{k})' for k in fill)}"
+                              if fill else "do nothing")
+                        c.execute(f"insert into {table} ({','.join(ks)}) values ({','.join('?' * len(ks))}) "
+                                  f"on conflict ({','.join(pk)}) {on}", [row[k] for k in ks])
+                        n += 1
+                        continue
                     c.execute(f"insert or replace into {table} ({','.join(ks)}) values ({','.join('?' * len(ks))})",
                               [row[k] for k in ks])
                     n += 1

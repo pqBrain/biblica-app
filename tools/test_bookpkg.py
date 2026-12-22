@@ -413,3 +413,31 @@ def test_build_reuses_fp16_vectors_of_an_index_without_f32(tmp_path, keys):
     have = {h: np.frombuffer(v, dtype=np.float16).astype(np.float32).tobytes()
             for h, (_, v) in vec_rows(db).items()}
     assert got.vectors() and all(have[h] == v for h, v in got.vectors().items())
+
+
+def test_package_does_not_overwrite_shared_catalog_rows(tmp_path):
+    """P5.16: a package built off the Mac knows an author only from its file name."""
+    db = tmp_path / "c.sqlite"
+    c = sqlite3.connect(db)
+    c.execute("create table people (person_id text primary key, display text, given text, viaf text)")
+    c.execute("create table editions (edition_id text primary key, title text)")
+    c.execute("insert into people values ('p_x', 'Robert Alan Smith', 'Robert Alan', null)")
+    c.execute("insert into editions values ('e_1', 'old')")
+    c.execute("create table work_people (work_id text, person_id text, role text, primary key (work_id, person_id, role))")
+    c.execute("insert into work_people values ('w_1', 'p_x', 'author')")
+    c.commit()
+
+    class P:
+        meta = {"catalog": {"people": [{"person_id": "p_x", "display": "R. A. Smith", "given": "R. A.", "viaf": "9"},
+                                       {"person_id": "p_y", "display": "J. New", "given": "J.", "viaf": None}],
+                            "editions": [{"edition_id": "e_1", "title": "new"}],
+                            "work_people": [{"work_id": "w_1", "person_id": "p_y", "role": "author"},
+                                            {"work_id": "w_2", "person_id": "p_y", "role": "author"},
+                                            {"work_id": "w_2", "person_id": "p_x", "role": "author"}]}}
+
+    B.upsert_catalog(db, [P()])
+    assert c.execute("select * from people order by 1").fetchall() == [
+        ("p_x", "Robert Alan Smith", "Robert Alan", "9"), ("p_y", "J. New", "J.", None)]
+    assert c.execute("select title from editions").fetchone() == ("new",)     # the book's own row is replaced
+    assert c.execute("select work_id, person_id from work_people order by 1, 2").fetchall() == [
+        ("w_1", "p_x"), ("w_2", "p_x"), ("w_2", "p_y")]
