@@ -786,7 +786,12 @@ def test_open_link_goes_to_the_reader(fakes):
     try:
         for query, to in [("book=a1&pdf=7", "/#/read?book=a1&pdf=7"),
                           ("book=a1&pdf=x&next=https://example.org", "/#/read?book=a1"),
-                          ("book=%2F%2Fexample.org", "/#/read?book=%2F%2Fexample.org")]:
+                          ("book=%2F%2Fexample.org", "/#/read?book=%2F%2Fexample.org"),
+                          ("book=a1&pdf=177&as=pdf", "/api/pdf?book=a1#page=177"),
+                          ("book=a1%23x&pdf=2%0d&as=pdf", "/api/pdf?book=a1%23x"),
+                          ("book=a1&pdf=%D9%A1&as=pdf", "/api/pdf?book=a1"),
+                          ("book=a1&pdf=7&chunk=%C2%B2&as=pdf", "/api/pdf?book=a1#page=7"),
+                          ("book=a1&pdf=7&chunk=%C2%B2", "/#/read?book=a1&pdf=7")]:
             with pytest.raises(urllib.error.HTTPError) as e:
                 urllib.request.build_opener(Stay).open(f"{base}/open?{query}", timeout=10)
             assert e.value.code == 303 and e.value.headers["Location"] == to
@@ -831,10 +836,18 @@ def test_mcp_page_view(cmp_index, monkeypatch):
         return W.MA.run(name, a, W.M, app, W.passage_words, "https://lib.example.org")
 
     shown = run("show_page", book="aaaa00000001", pdf_page=12, chunk_id=1)
-    assert shown["marked"] and shown["printed_page"] == "10" and "image" not in shown
+    assert shown["marked"] and shown["printed_page"] == "10" and shown["image"] is True
     assert shown["page_link"] == "https://lib.example.org/open?book=aaaa00000001&pdf=12&chunk=1"
     got = run("page_image", book="aaaa00000001", pdf_page=12, chunk_id=1)
     assert got["boxes"] == [[0.1, 0.1, 0.9, 0.2]] and got["prev"] == 11
     assert got["image"].startswith("data:image/jpeg;base64,") and len(got["image"]) < 620_000
     assert run("page_image", book="library/x.md", pdf_page=1)["error"]          # ids only
     assert run("show_page", book="bbbb00000002", pdf_page=1)["error"]           # not a PDF
+
+    def gone(q):
+        raise FileNotFoundError("no source PDF")
+
+    monkeypatch.setattr(app, "page_png", gone)
+    missing = run("show_page", book="aaaa00000001", pdf_page=12, chunk_id=1)
+    assert missing["image"] is False and not missing["marked"] and "not available" in missing["note"]
+    assert missing["page_link"] and "error" not in missing

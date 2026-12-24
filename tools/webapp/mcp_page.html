@@ -7,13 +7,16 @@
 <style>
   :root { --bg:#fff; --fg:#1d1d1f; --mute:#6b6b70; --line:#d9d9de; }
   [data-theme="dark"] { --bg:#1e1e20; --fg:#ececee; --mute:#a0a0a8; --line:#3a3a3f; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.4 system-ui,sans-serif; }
+  html { overflow:hidden; }
+  body { margin:0; display:flex; flex-direction:column; max-height:600px; overflow:hidden; background:var(--bg); color:var(--fg); font:14px/1.4 system-ui,sans-serif; }
+  header, nav, #msg { flex:none; }
+  body.sized { max-height:none; }
   header, nav { display:flex; gap:8px; align-items:center; padding:8px; }
   #cite { flex:1; }
-  nav { justify-content:center; border-top:1px solid var(--line); }
-  button { min-height:36px; padding:0 14px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
+  nav { justify-content:center; flex-wrap:wrap; border-top:1px solid var(--line); }
+  button { min-height:36px; padding:0 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
   button:disabled { opacity:.4; }
-  #scroll { max-height:560px; overflow:auto; border-top:1px solid var(--line); }
+  #scroll { flex:1 1 auto; min-height:0; overflow:auto; border-top:1px solid var(--line); }
   #page { position:relative; }
   #page img { display:block; width:100%; }
   .bb { position:absolute; background:rgba(255,214,0,.28); outline:2px solid rgba(214,150,0,.9); border-radius:2px; }
@@ -24,7 +27,8 @@
 <header><span id="cite">Biblica</span><button id="open" hidden>Mở trong Biblica</button></header>
 <div id="msg">Đang tải trang…</div>
 <div id="scroll"><div id="page"></div></div>
-<nav><button id="prev" disabled>‹ Trang trước</button><span id="num"></span><button id="next" disabled>Trang sau ›</button></nav>
+<nav><button id="prev" disabled aria-label="Trang trước">‹ Trước</button><span id="num"></span><button id="next" disabled aria-label="Trang sau">Sau ›</button>
+<button id="zoom" aria-label="Phóng to">Vừa khung</button><button id="full" hidden>Toàn màn hình</button></nav>
 <script>
 // MCP Apps view: JSON-RPC over postMessage with the host. Book text is never written as markup.
 const $ = id => document.getElementById(id);
@@ -33,7 +37,25 @@ let seq = 0, args = null, cur = null, link = null, busy = false;
 const post = m => window.parent.postMessage({ jsonrpc: '2.0', ...m }, '*');
 const ask = (method, params) => new Promise((ok, no) => { const id = ++seq; pending.set(id, { ok, no }); post({ id, method, params }); });
 const size = () => post({ method: 'ui/notifications/size-changed', params: { width: document.body.scrollWidth, height: document.body.scrollHeight } });
-const theme = c => { if (c && c.theme) document.documentElement.dataset.theme = c.theme; };
+// the host's frame: the card takes the height it is given, one area scrolls, the buttons stay
+let ctx = {}, zoom = 0;
+const ZOOMS = [['Vừa khung', 1], ['150%', 1.5], ['200%', 2]];
+const context = c => {
+  if (!c) return;
+  ctx = { ...ctx, ...c };                           // later messages carry only what changed
+  if (ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+  const d = ctx.containerDimensions || {}, h = d.height || d.maxHeight;
+  document.body.classList.toggle('sized', !!h);
+  document.body.style.height = (h ? Math.floor(h) : 600) + 'px';
+  const full = (ctx.availableDisplayModes || []).includes('fullscreen');
+  $('full').hidden = !full;
+  $('full').textContent = ctx.displayMode === 'fullscreen' ? 'Thu nhỏ' : 'Toàn màn hình';
+};
+const toMark = () => {                              // the first marked box, near the top and in view
+  const s = $('scroll'), first = $('page').querySelector('.bb');
+  s.scrollTop = first ? Math.max(0, first.offsetTop - 60) : 0;
+  s.scrollLeft = first ? Math.max(0, first.offsetLeft - 8) : 0;
+};
 
 async function load(pdf) {
   if (busy) return;
@@ -61,11 +83,7 @@ function show(d) {
   $('msg').hidden = true;
   const img = new Image();
   img.alt = d.cite || '';
-  img.onload = () => {
-    const first = $('page').querySelector('.bb');
-    $('scroll').scrollTop = first ? Math.max(0, first.offsetTop - 60) : 0;
-    size();
-  };
+  img.onload = () => { toMark(); size(); };
   img.src = d.image;
   $('page').replaceChildren(img, ...d.boxes.map(([x0, y0, x1, y1]) => {
     const el = document.createElement('div');
@@ -85,14 +103,23 @@ window.addEventListener('message', e => {
     return m.error ? p.no(new Error(m.error.message)) : p.ok(m.result);
   }
   if (m.method === 'ui/notifications/tool-input') { args = m.params.arguments; load(args.pdf_page); }
-  else if (m.method === 'ui/notifications/host-context-changed') theme(m.params);
+  else if (m.method === 'ui/notifications/host-context-changed') { context(m.params); size(); }
   else if (m.method === 'ui/resource-teardown' || m.method === 'ping') post({ id: m.id, result: {} });
 });
+$('zoom').onclick = () => {
+  zoom = (zoom + 1) % ZOOMS.length;
+  $('zoom').textContent = ZOOMS[zoom][0];
+  $('page').style.width = ZOOMS[zoom][1] * 100 + '%';
+  toMark();
+};
+$('full').onclick = () => ask('ui/request-display-mode', { mode: ctx.displayMode === 'fullscreen' ? 'inline' : 'fullscreen' })
+  .then(r => { context({ displayMode: r.mode }); size(); }).catch(() => {});
+context({});
 $('prev').onclick = () => load(cur.prev);
 $('next').onclick = () => load(cur.next);
 $('open').onclick = () => ask('ui/open-link', { url: link }).catch(() => { $('msg').hidden = false; $('msg').textContent = link; size(); });
-ask('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'biblica-page', version: '1' }, appCapabilities: { availableDisplayModes: ['inline'] } })
-  .then(r => { theme(r && r.hostContext); post({ method: 'ui/notifications/initialized' }); size(); });
+ask('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'biblica-page', version: '1' }, appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] } })
+  .then(r => { context(r && r.hostContext); post({ method: 'ui/notifications/initialized' }); size(); });
 </script>
 </body>
 </html>

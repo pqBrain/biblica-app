@@ -22,14 +22,20 @@ class TurnLock:
         self._people: collections.deque[threading.Event] = collections.deque()
         self._bots: collections.deque[threading.Event] = collections.deque()
 
-    def _acquire(self, queue: collections.deque) -> None:
+    def _acquire(self, queue: collections.deque, timeout: float | None = None) -> bool:
         with self._m:
             if not self._held:                # free means that nobody waits: a release hands over
                 self._held = True
-                return
+                return True
             turn = threading.Event()
             queue.append(turn)
-        turn.wait()
+        if turn.wait(timeout):
+            return True
+        with self._m:
+            if turn.is_set():                 # handed over while the wait ran out
+                return True
+            queue.remove(turn)
+            return False
 
     def _release(self) -> None:
         with self._m:
@@ -57,9 +63,15 @@ class _Bot:
     def __init__(self, lock: TurnLock):
         self._lock = lock
 
+    def acquire(self, timeout: float | None = None) -> bool:
+        return self._lock._acquire(self._lock._bots, timeout)
+
+    def release(self) -> None:
+        self._lock._release()
+
     def __enter__(self) -> "_Bot":
-        self._lock._acquire(self._lock._bots)
+        self.acquire()
         return self
 
     def __exit__(self, *_exc) -> None:
-        self._lock._release()
+        self.release()

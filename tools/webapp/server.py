@@ -839,7 +839,7 @@ class App:
         cold pages (and a broken copy fails here, before the swap)."""
         with M.pinned(st):
             if self.ready.is_set() and not self.preload_error:
-                with SEARCH_LOCK:
+                with SEARCH_LOCK.bot:           # a warm-up gives way to people's searches
                     M.tool_search("regno di Dio", mode="hybrid", k=3)
             else:
                 M.tool_search("regno di Dio", mode="rg", k=3)
@@ -1857,6 +1857,9 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
             if u.path == "/open":               # a link to a page that survives a sign-in (MCP)
                 q = {k: qs[k] for k in ("book", "pdf", "line")
                      if qs.get(k) and (k == "book" or qs[k].isdigit())}
+                if qs.get("as") == "pdf":       # the PDF at a page: a fragment is lost at a sign-in
+                    at = "#page=" + q["pdf"] if re.fullmatch(r"[0-9]{1,9}", q.get("pdf") or "") else ""
+                    return self.redirect("/api/pdf?" + urlencode({"book": q.get("book", "")}) + at)
                 if ok and re.fullmatch(r"[0-9]{1,12}", qs.get("chunk") or ""):      # highlight the cited passage
                     hl = passage_words(q.get("book") or "", int(qs["chunk"]))
                     if hl:
@@ -2299,7 +2302,8 @@ def main(argv=None) -> int:
         CHAT.configure(CHAT.ChatService(CHAT.make_tool_runner(M, SEARCH_LOCK, app.ready),
                                         port=a.port, mcp_instructions=M.INSTRUCTIONS))
         CHAT.SERVICE.files.keep_pruned()          # files go after 7 days even if none is made
-    run_tool = CHAT.make_tool_runner(M, SEARCH_LOCK.bot, app.ready)
+    run_tool = CHAT.make_tool_runner(M, SEARCH_LOCK.bot, app.ready, wait_s=3, busy_s=20,
+                                     caller=MCP.CALLER)
 
     def library(name: str, arguments: dict) -> dict:
         fn, args, kwargs = TOOLS.to_call(name, arguments)

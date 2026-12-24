@@ -21,27 +21,41 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import select
+import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlencode
 
 import mcp_app as A
 import mcp_extra as X
+import applog
+from chat import BUSY, STARTING
 from providers import tools as T
 
 PATH = "/mcp"
 MAX_BODY = 1_000_000                # make_file carries a whole document (UTF-8, escaped)
 MAX_CALLS = 2                       # tool calls at once: the models run on the CPU
 PROTOCOL = "2025-06-18"
-LINK_NOTE = ("\n\nLinks: put a passage's `page_link` next to its citation; give `pdf_link` (the whole "
-             "book) when asked for the file. Copy links exactly, never write one.")
+CALL_WAIT_S = 20                    # for a free slot, before the call answers that it is busy
+LINK_NOTE = ("\n\nLinks: put a passage's `page_link` next to its citation; give its `pdf_link` (the PDF "
+             "at that page) when asked for the file. Copy links exactly, never write one.")
 
 def link_base(public: tuple[str, ...] = (), env=None) -> str | None:
     env = os.environ if env is None else env
     base = env.get("BIBLICA_MCP_LINK_BASE") or next(
         (f"https://{h}" for h in public if "*" not in h), None)
     return base.rstrip("/") if base else None
+
+
+def pdf_link(base: str, book: str, page: int | None) -> str:
+    """The PDF, at `page` when one is cited. `page` goes through /open as a query, which a
+    sign-in keeps, and becomes the viewer's #page= fragment after it."""
+    if page is None:
+        return f"{base}/api/pdf?{urlencode({'book': book})}"
+    return f"{base}/open?{urlencode({'book': book, 'pdf': page, 'as': 'pdf'})}"
 
 
 def add_links(out, base: str | None, books: dict, book=None):
@@ -75,7 +89,7 @@ def add_links(out, base: str | None, books: dict, book=None):
         where["line"] = out["line"]
     res["page_link"] = f"{base}/open?{urlencode(where)}"
     if str(b.meta.get("source") or "").lower().endswith(".pdf"):
-        res["pdf_link"] = f"{base}/api/pdf?{urlencode({'book': book})}"
+        res["pdf_link"] = pdf_link(base, book, pdf if isinstance(pdf, int) else None)
     return res
 
 
@@ -94,6 +108,38 @@ def check(spec: dict, args) -> str | None:
     except jsonschema.ValidationError as e:
         return f"invalid arguments: {e.message[:200]}"
     return None
+
+
+class _Caller(threading.local):
+    """The MCP call this thread serves: how long it may still queue, what it waited, and
+    whether its client is still there."""
+
+    check = None
+    deadline = 0.0
+    lock_s = 0.0
+
+    def left(self) -> float:
+        return max(0.0, self.deadline - time.monotonic())
+
+    def gone(self) -> bool:
+        return bool(self.check and self.check())
+
+    def waited(self, seconds: float) -> None:
+        self.lock_s += seconds
+
+
+CALLER = _Caller()
+GONE = "the client gave up before the call could start"
+
+
+def hung_up(sock) -> bool:
+    """The other end closed the connection (nothing to read but the end of it)."""
+    try:
+        if not select.select([sock], [], [], 0)[0]:
+            return False
+        return sock.recv(1, socket.MSG_PEEK) == b""
+    except (OSError, ValueError):
+        return True
 
 
 def handle(msg: dict, run, extra: list[dict] | None = None) -> dict | None:
@@ -117,7 +163,9 @@ def handle(msg: dict, run, extra: list[dict] | None = None) -> dict | None:
         res = {"tools": [{"name": t["name"], "description": t["description"]
                           + (LINK_NOTE if t["name"] in ("search", "read", "positions") else ""),
                           "inputSchema": t["input_schema"],
-                          "annotations": {"readOnlyHint": t["name"] != "make_file"},
+                          "annotations": {"readOnlyHint": t["name"] != "make_file",
+                                          **({"title": t["title"]} if "title" in t else {})},
+                          **({"title": t["title"]} if "title" in t else {}),
                           **({"_meta": t["_meta"]} if "_meta" in t else {})}
                          for t in listed]}
     elif method == "resources/list":
@@ -157,8 +205,26 @@ def make_handler(token: str, run, extra: list[dict] | None = None):
     def limited(name: str, args: dict):
         if name in X.CHAT_TOOLS + A.TOOLS_APP:      # no models: a slow web page must not hold a search
             return run(name, args)
-        with calls:
-            return run(name, args)
+        t0 = time.monotonic()
+        CALLER.deadline, CALLER.lock_s = t0 + CALL_WAIT_S, 0.0
+        slot_s, out = 0.0, None
+        try:
+            if not calls.acquire(timeout=CALL_WAIT_S):
+                slot_s = time.monotonic() - t0
+                out = {"error": BUSY}
+                return out
+            try:
+                slot_s = time.monotonic() - t0
+                out = {"error": GONE} if CALLER.gone() else run(name, args)
+                return out
+            finally:
+                calls.release()
+        finally:                              # how long calls queue, for the next slow day
+            error = out.get("error") if isinstance(out, dict) else None
+            applog.write("mcp", {"tool": name, "slot_s": round(slot_s, 2), "lock_s": round(CALLER.lock_s, 2),
+                                 "total_s": round(time.monotonic() - t0, 2),
+                                 "end": {None: "ok" if out is not None else "failed", BUSY: "busy",
+                                         STARTING: "starting", GONE: "gone"}.get(error, "error")})
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -201,6 +267,7 @@ def make_handler(token: str, run, extra: list[dict] | None = None):
         def do_POST(self) -> None:
             if not self.allowed():
                 return
+            CALLER.check = lambda: hung_up(self.connection)
             try:
                 n = int(self.headers.get("Content-Length") or -1)
             except ValueError:
@@ -222,6 +289,11 @@ def make_handler(token: str, run, extra: list[dict] | None = None):
     return Handler
 
 
+class Listener(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128          # the default, 5, resets connections that arrive together
+
+
 def start(run, env=None, log=print, extra: list[dict] | None = None) -> ThreadingHTTPServer | None:
     """Start the listener in a background thread when the environment asks for it. A bad or
     missing setting leaves it off and says why; it never stops the web server."""
@@ -233,11 +305,10 @@ def start(run, env=None, log=print, extra: list[dict] | None = None) -> Threadin
         token = Path(file or "").read_text(encoding="utf-8").strip()
         if len(token) < 32:
             raise ValueError("the token is shorter than 32 characters")
-        srv = ThreadingHTTPServer(("127.0.0.1", int(port or "")), make_handler(token, run, extra))
+        srv = Listener(("127.0.0.1", int(port or "")), make_handler(token, run, extra))
     except (OSError, ValueError, OverflowError) as e:     # OverflowError: port > 65535
         log(f"MCP listener is off: {e if isinstance(e, ValueError) else type(e).__name__}")
         return None
-    srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, name="mcp-http", daemon=True).start()
     log(f"MCP: http://127.0.0.1:{srv.server_address[1]}{PATH} (bearer token required)")
     return srv

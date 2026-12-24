@@ -7,6 +7,9 @@
 fakes."""
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
 import sys
 import urllib.error
 from pathlib import Path
@@ -124,3 +127,27 @@ def test_context_hint_is_bounded_and_ignores_bad_ids():
 def test_prompt_has_the_study_companion_sections():
     p = C.system_prompt("MCP")
     assert "Reading journey" in p and "catholic_search" in p and "?> " in p and "Kiến thức chung" in p
+
+
+@pytest.mark.parametrize("url", ["https://127.0.0.1\\.vatican.va/", "https://127.0.0.1%23.vatican.va/",
+                                 "https://a_b.vatican.va/"])
+def test_odd_host_characters_are_refused(url):
+    with pytest.raises(W.Blocked, match="URL form"):
+        W.check_url(url)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_bold_may_hold_italics(tmp_path):
+    """The chat's two emphasis rules, run as written in markdown.js."""
+    src = (HERE / "static" / "chat" / "markdown.js").read_text(encoding="utf-8")
+    rules = [ln.strip().split("   //")[0] for ln in src.splitlines()
+             if ln.strip().startswith(".replace(") and ("<strong>" in ln or "<em>" in ln)]
+    cases = ["**Edwards, *The Gospel according to Mark*, tr. 147**", "**Grasso, *Vangelo di Marco***",
+             "***Mark* 4** and **b**"]
+    (tmp_path / "t.js").write_text(
+        f"console.log(JSON.stringify({json.dumps(cases)}.map(s => s{''.join(rules)})))", encoding="utf-8")
+    done = subprocess.run(["node", str(tmp_path / "t.js")], capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == [
+        "<strong>Edwards, <em>The Gospel according to Mark</em>, tr. 147</strong>",
+        "<strong>Grasso, <em>Vangelo di Marco</em></strong>",
+        "<strong><em>Mark</em> 4</strong> and <strong>b</strong>"]

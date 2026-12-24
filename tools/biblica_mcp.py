@@ -1321,10 +1321,11 @@ def ref_chunks(osis_book: str, a: tuple, z: tuple) -> dict[int, float]:
         k1, k2 = VI.span_keys(osis_book, a, z)
         qw = max(1, k2 - k1 + 1)
         score: dict[int, float] = {}
-        for cid, _, _, r1, r2, *_ in VI.citing(c, k1, k2, explicit_only=False):
+        for cid, r1, r2 in VI.citing_spans(c, k1, k2):
             score[cid] = score.get(cid, 0.0) + (min(r2, k2) - max(r1, k1) + 1) / max(r2 - r1 + 1, qw)
-        for cid, r1, r2 in c.execute("select chunk_id, k1, k2 from passages where k1 <= ? and k2 >= ? "
-                                     "and (k2 - k1) <= ?", (k2, k1, (k2 - k1) + 30)):
+        w = (k2 - k1) + 30
+        for cid, r1, r2 in c.execute("select chunk_id, k1, k2 from passages where k1 between ? and ? and k2 >= ? "
+                                     "and (k2 - k1) <= ?", (k1 - w, k2, k1, w)):
             score[cid] = score.get(cid, 0.0) + (min(r2, k2) - max(r1, k1) + 1) / max(r2 - r1 + 1, qw)
         return score
     finally:
@@ -1662,7 +1663,7 @@ def ref_tiers(osis_book: str, a: tuple, z: tuple) -> dict[int, dict]:
         k1, k2 = VI.span_keys(osis_book, a, z)
         qw = approx_width(k1, k2)
         cites: dict[int, list[str]] = {}
-        for cid, _, _, r1, r2, *_ in VI.citing(c, k1, k2, explicit_only=False):
+        for cid, r1, r2 in VI.citing_spans(c, k1, k2):
             lab = span_label(r1, r2)
             lst = cites.setdefault(cid, [])
             if lab not in lst:

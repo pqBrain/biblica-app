@@ -193,8 +193,15 @@ def update_refs(prev_db: Path, db: Path, d: dict, workers: int = MAX_WORKERS, re
             "chunks_with_passage": con.execute("select count(*) from passages").fetchone()[0],
             "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "updated": {"files": len(live), "dropped_chunks": len(drop), "postings_added": n}}
+        moved = V.make_indexes(con)
+        meta["widest"] = V.width_meta(con, st["chunks"], st["max_id"])
         con.executemany("insert or replace into meta values (?, ?)", [(k, json.dumps(v)) for k, v in meta.items()])
         con.commit()
+        if moved:                                  # once: put the new indexes' pages in order
+            try:
+                con.execute("vacuum")
+            except sqlite3.Error as e:             # e.g. no room; the file is right, only slower
+                print(f"index_update: {f.name} not compacted ({e})", file=sys.stderr)
     except BaseException:
         con.rollback()
         raise

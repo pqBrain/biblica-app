@@ -13,7 +13,7 @@ export function inline(s) {
     return `\u0000${chips.length - 1}\u0000`;
   });
   out = out.replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*\*((?:[^*]|\*[^*\n]+\*)+?)\*\*/g, '<strong>$1</strong>')   // may hold *italics*
     .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
     .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>')
     .replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, '$1<em>$2</em>')

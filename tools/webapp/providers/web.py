@@ -151,6 +151,8 @@ def check_url(url: str, cfg: dict | None = None) -> str:
     host = (u.hostname or "").lower()
     if u.username or u.password or (u.port not in (None, 443)):
         raise Blocked("this URL form is not allowed")
+    if not re.fullmatch(r"[a-z0-9.-]+", host):     # no backslash, percent sign and the like
+        raise Blocked("this URL form is not allowed")
     if not allowed_host(host, cfg):
         raise Blocked(f"{host or 'this host'} is not one of the allowed Catholic sources")
     return urllib.parse.urlunsplit(("https", host, u.path or "/", u.query, ""))

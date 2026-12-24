@@ -115,6 +115,67 @@ def test_incremental_equals_full_rebuild(setup):
     V.open_index(inc).close()
 
 
+def index_names(f: Path) -> set[str]:
+    return {n for (n,) in sqlite3.connect(f).execute("select name from sqlite_master where type = 'index'")
+            if not n.startswith("sqlite_")}
+
+
+def test_update_replaces_the_old_span_indexes(setup):
+    """P8.52: a verse index built before the covering indexes gets them at its next update."""
+    prev, inc, full = setup
+    f = V.refs_path(inc)
+    con = sqlite3.connect(f)
+    con.executescript("drop index verses_span; drop index passages_span;"
+                      "create index verses_k on verses(k1, k2); create index passages_k on passages(k1, k2);"
+                      "delete from meta where k = 'widest';")
+    con.close()
+    U.update(prev, inc, workers=1, lemmas=False)
+    assert index_names(f) == set(V.INDEXES) == index_names(V.refs_path(full))
+    assert refs(f) == refs(V.refs_path(full))
+    c, c2 = V.open_index(inc), V.open_index(full)
+    a, z = V.key("Mark", 1, 1), V.key("Mark", 16, 20)
+    plan = " ".join(r[3] for r in c.execute("explain query plan select chunk_id from verses "
+                                            "where k1 between 1 and 2 and k2 >= 1 and implicit = 0"))
+    assert "COVERING INDEX verses_span" in plan
+    assert V.widest(c) == V.widest(c2) == c.execute("select max(k2 - k1) from verses").fetchone()[0]
+    for lo, hi in ((a, z), (V.key("Mark", 1, 15), V.key("Mark", 1, 15))):
+        want = sorted((r[0], r[3], r[4]) for r in V.citing(c, lo, hi, explicit_only=False))
+        assert sorted(V.citing_spans(c, lo, hi)) == want
+        assert want
+    c.close(), c2.close()
+
+
+def test_reindex_command_converts_a_file_in_place(setup, capsys):
+    prev, _, _ = setup
+    f = V.refs_path(prev)
+    before = refs(f)
+    con = sqlite3.connect(f)
+    con.executescript("drop index verses_span; drop index passages_span;"
+                      "create index verses_k on verses(k1, k2); create index passages_k on passages(k1, k2);"
+                      "delete from meta where k = 'widest';")
+    con.close()
+    assert V.main(["reindex", "--src", str(prev)]) == 0
+    assert index_names(f) == set(V.INDEXES) and refs(f) == before
+    V.open_index(prev).close()
+    stamp = f.stat().st_mtime_ns
+    assert V.main(["reindex", "--src", str(prev)]) == 0
+    assert "already current" in capsys.readouterr().out and f.stat().st_mtime_ns == stamp
+    assert [p.name for p in f.parent.iterdir() if "reindex" in p.name] == []
+
+
+def test_widest_ignores_a_value_from_another_index(setup):
+    prev, _, _ = setup
+    con = sqlite3.connect(V.refs_path(prev))
+    m = json.loads(con.execute("select v from meta where k = 'widest'").fetchone()[0])
+    real = m["verses"]
+    con.execute("update meta set v = ? where k = 'widest'", (json.dumps(m | {"verses": 0, "max_id": -1}),))
+    con.commit()
+    con.close()
+    c = V.open_index(prev)
+    assert V.widest(c) == real
+    c.close()
+
+
 def test_refuses_side_files_of_another_index(setup):
     prev, inc, full = setup
     with pytest.raises(U.NeedsRebuild):

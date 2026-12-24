@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import chat as C  # noqa: E402
 from turns import TurnLock  # noqa: E402
 
 
@@ -104,4 +105,29 @@ def test_one_at_a_time_and_free_after_an_error():
 def test_the_server_gives_the_bots_the_bot_side():
     src = (Path(__file__).resolve().parent / "server.py").read_text(encoding="utf-8")
     assert "SEARCH_LOCK = TurnLock()" in src
-    assert "run_tool = CHAT.make_tool_runner(M, SEARCH_LOCK.bot, app.ready)" in src
+    assert "run_tool = CHAT.make_tool_runner(M, SEARCH_LOCK.bot, app.ready," in src
+
+
+def test_a_bot_that_waits_too_long_gives_up_and_leaves_the_queue():
+    lock = TurnLock()
+    with lock:
+        assert lock.bot.acquire(0.05) is False
+        assert not lock._bots                      # nothing left to hand the lock to
+    assert lock.bot.acquire(0.05) is True          # free again after the person's turn
+    lock.bot.release()
+    assert not lock._held
+
+
+def test_bot_tool_runner_answers_instead_of_hanging():
+    class M:
+        @staticmethod
+        def tool_search():
+            return {"hits": []}
+
+    ready, lock = threading.Event(), TurnLock()
+    run = C.make_tool_runner(M, lock.bot, ready, wait_s=0.05, busy_s=0.05)
+    assert run("tool_search", [], {})["error"] == C.STARTING
+    ready.set()
+    with lock:
+        assert run("tool_search", [], {})["error"] == C.BUSY
+    assert run("tool_search", [], {}) == {"hits": []} and not lock._held

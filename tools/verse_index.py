@@ -61,6 +61,30 @@ create table if not exists verses(chunk_id int, book_id text, osis text, k1 int,
 create table if not exists passages(chunk_id int, book_id text, k1 int, k2 int, source text);
 create table if not exists meta(k text primary key, v text);
 """
+# P8.52: the span indexes hold every column a span lookup needs, so SQLite reads neighbouring index
+# pages only. With (k1, k2) alone each matching reference cost one more read somewhere in the table:
+# 23 to 46 s for the first lookup of a passage on the server's disk.
+OLD_INDEXES = ("verses_k", "passages_k")
+INDEXES = {"verses_span": "verses(k1, k2, implicit, chunk_id)", "verses_chunk": "verses(chunk_id)",
+           "passages_span": "passages(k1, k2, chunk_id)"}
+
+
+def make_indexes(d) -> bool:
+    """Create the missing indexes and drop the ones they replace; True when old ones were dropped."""
+    have = {n for (n,) in d.execute("select name from sqlite_master where type = 'index'")}
+    old = [n for n in OLD_INDEXES if n in have]
+    for n in old:                                  # first, so that their pages are used again
+        d.execute(f"drop index {n}")
+    for n, cols in INDEXES.items():
+        d.execute(f"create index if not exists {n} on {cols}")
+    return bool(old)
+
+
+def width_meta(d, chunks: int, max_id: int) -> dict:
+    """The `widest` meta value. It names the chunk table it was measured on: an updater that does
+    not know this key leaves it behind with another chunk count or largest id, and it is ignored."""
+    w = {t: d.execute(f"select coalesce(max(k2 - k1), 0) from {t}").fetchone()[0] for t in ("verses", "passages")}
+    return w | {"chunks": chunks, "max_id": max_id}
 
 
 def book_numbers() -> dict[str, int]:
@@ -196,13 +220,11 @@ def cmd_build(a) -> int:
             d.executemany("insert into passages values (?,?,?,?,?)", [(r[0], r[1], r[3], r[4], r[6][8:]) for r in rows if r[5] == -1])
             n += sum(1 for r in rows if r[5] != -1)
     t1 = time.time()
-    d.execute("create index verses_k on verses(k1, k2)")
-    d.execute("create index verses_chunk on verses(chunk_id)")
-    d.execute("create index passages_k on passages(k1, k2)")
+    make_indexes(d)
     n_ch = d.execute("select count(distinct chunk_id) from verses").fetchone()[0]
     kinds = dict(d.execute("select kind, count(*) from verses group by kind").fetchall())
     meta = {"version": VERSION, "src": str(src), "files": len(paths), "chunks": n_chunks,
-            "max_id": max_id, "postings": n,
+            "max_id": max_id, "postings": n, "widest": width_meta(d, n_chunks, max_id),
             "chunks_with_ref": n_ch, "implicit": d.execute("select sum(implicit) from verses").fetchone()[0],
             "kinds": kinds, "chunks_with_passage": d.execute("select count(*) from passages").fetchone()[0], "parse_s": round(t1 - t0, 1), "index_s": round(time.time() - t1, 1),
             "workers": a.workers}
@@ -259,6 +281,14 @@ def citing(con, a: int, z: int, explicit_only: bool = True, max_extra: int | Non
     return con.execute(sql + " order by book_id, chunk_id", args).fetchall()
 
 
+def citing_spans(con, a: int, z: int, max_extra: int = 30) -> list[tuple[int, int, int]]:
+    """(chunk_id, k1, k2) of the references `citing` gives with explicit_only=False, from the span
+    index alone. A reference at most `w` wide that overlaps [a, z] starts at a - w or later."""
+    w = (z - a) + max_extra
+    return con.execute("select chunk_id, k1, k2 from verses where k1 between ? and ? and k2 >= ? "
+                       "and (k2 - k1) <= ?", (a - w, z, a, w)).fetchall()
+
+
 def ref_span(r) -> tuple[int, int] | None:
     """(first, last) verse key of a parsed reference (its book may come from the context)."""
     if not (r.book and r.chapter):
@@ -283,6 +313,12 @@ def widest(con, table: str = "verses") -> int:
     if got is None or got[0] is not con:
         got = (con, {})
         _WIDTH[id(con)] = got
+    if not got[1]:                                 # stored at build time (P8.52)
+        m = {k: json.loads(v) for k, v in con.execute(
+            "select k, v from meta where k in ('widest', 'chunks', 'max_id')")}
+        w = m.get("widest") or {}
+        if w and (w.get("chunks"), w.get("max_id")) == (m.get("chunks"), m.get("max_id")):
+            got[1].update({t: w[t] for t in ("verses", "passages")})
     if table not in got[1]:
         got[1][table] = con.execute(f"select coalesce(max(k2 - k1), 0) from {table}").fetchone()[0]
     return got[1][table]
@@ -347,6 +383,37 @@ def cmd_lookup(a) -> int:
     return 0
 
 
+def cmd_reindex(a) -> int:
+    """Give an existing verse index the current span indexes: works on a copy, which then takes
+    the file's place, so readers always see a whole file."""
+    import os
+    import shutil
+    f = Path(a.db) if a.db else refs_path(a.src)
+    tmp = f.with_name(f.name + ".reindex")
+    open_index(a.src, f).close()                   # fresh, and built for this index
+    t0, state = time.time(), (f.stat().st_mtime_ns, f.stat().st_size)
+    try:
+        shutil.copy2(f, tmp)
+        d = sqlite3.connect(tmp)
+        m = {k: json.loads(v) for k, v in d.execute("select k, v from meta")}
+        if not make_indexes(d) and "widest" in m:
+            d.close()
+            print("already current")
+            return 0
+        w = width_meta(d, m["chunks"], m["max_id"])
+        d.execute("insert or replace into meta values ('widest', ?)", (json.dumps(w),))
+        d.commit()
+        d.execute("vacuum")
+        d.close()
+        if (f.stat().st_mtime_ns, f.stat().st_size) != state:
+            raise SystemExit(f"{f} changed meanwhile; nothing was replaced")
+        os.replace(tmp, f)
+    finally:
+        tmp.unlink(missing_ok=True)
+    print(f"{f.name}: {f.stat().st_size / 1e6:.1f} MB in {time.time() - t0:.0f} s")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -354,6 +421,9 @@ def main(argv=None) -> int:
     b.add_argument("--src", default=str(SRC))
     b.add_argument("--out", help="default: <src stem>.refs.sqlite next to the index")
     b.add_argument("--workers", type=int, default=8)
+    ri = sub.add_parser("reindex", help="give an existing file the current span indexes (P8.52)")
+    ri.add_argument("--src", default=str(SRC))
+    ri.add_argument("--db", help="default: the index's .refs.sqlite")
     lk = sub.add_parser("lookup")
     lk.add_argument("ref")
     lk.add_argument("--db", help="default: the index's .refs.sqlite")
@@ -361,7 +431,7 @@ def main(argv=None) -> int:
     lk.add_argument("--limit", type=int, default=20)
     lk.add_argument("--passage", action="store_true", help="rank by the chunks' commented passage")
     a = ap.parse_args(argv)
-    return {"build": cmd_build, "lookup": cmd_lookup}[a.cmd](a)
+    return {"build": cmd_build, "lookup": cmd_lookup, "reindex": cmd_reindex}[a.cmd](a)
 
 
 if __name__ == "__main__":

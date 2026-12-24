@@ -24,6 +24,7 @@ URI = "ui://biblica/page.html"
 MIME = "text/html;profile=mcp-app"
 HTML = Path(__file__).resolve().parent / "mcp_page.html"
 TOOLS_APP = ("show_page", "page_image")
+PROBE_S = 25                         # show_page waits this long to learn if there is an image
 MAX_IMAGE = 450_000                  # bytes of JPEG: the host's result limit is about 900 KB
 MAX_WIDTH = 1100
 RATE = 60                            # page images in RATE_WINDOW seconds, all users together
@@ -41,10 +42,13 @@ _PAGE = {"book": {"type": "string", "description": "book_id, from search, read o
          "pdf_page": {"type": "integer", "minimum": 1}}
 SHOW = {
     "name": "show_page",
+    "title": "Trang sách",
     "description": (
-        "Show the user a page of a PDF book inside the chat, with the cited passage marked. Use it "
-        "when they ask to see the page, the original or the source, or for the one passage the "
-        "answer rests on. book: book_id; pdf_page: the hit's pdf_page; chunk_id: the hit's id, to "
+        "Show the user a page of a PDF book inside the chat, with the cited passage marked. Call it "
+        "whenever they ask to see a page, the book, the PDF, the original or the source (in any "
+        "language, e.g. \"cho tôi xem trang sách\", \"cho xem pdf\"): search first if needed, show "
+        "the best passage and list the others as links. Do not say you cannot show files. "
+        "book: book_id; pdf_page: the hit's pdf_page; chunk_id: the hit's id, to "
         "mark that passage. If the chat cannot show pages, give the user `page_link`."),
     "input_schema": {"type": "object",
                      "properties": {**_PAGE, "chunk_id": {"anyOf": [{"type": "integer"}, {"type": "null"}]}},
@@ -53,6 +57,7 @@ SHOW = {
 }
 IMAGE = {
     "name": "page_image",
+    "title": "Ảnh trang sách",
     "description": "The image of one book page and its marked boxes, for the page view.",
     "input_schema": {"type": "object",
                      "properties": {**_PAGE, "chunk_id": {"anyOf": [{"type": "integer"}, {"type": "null"}]}},
@@ -86,6 +91,24 @@ def _take() -> bool:
             return False
         _recent.append(now)
         return True
+
+
+def available(app, book_id: str, pdf: int) -> bool:
+    """The page renders (a small try; a PDF still downloading after PROBE_S counts as not yet)."""
+    if not _take():
+        return True                              # too busy to look: page_image will say
+    got: list[bool] = []
+
+    def probe() -> None:
+        try:
+            app.page_png({"book": book_id, "pdf": str(pdf), "w": "300"})
+            got.append(True)
+        except Exception:  # noqa: BLE001  whatever the reason, there is no image to show
+            got.append(False)
+    t = threading.Thread(target=probe, name="probe-page", daemon=True)
+    t.start()
+    t.join(PROBE_S)
+    return bool(got and got[0])
 
 
 def jpeg(png: bytes, limit: int = MAX_IMAGE) -> bytes:
@@ -125,10 +148,14 @@ def run(name: str, args: dict, M, app, passage_words, base: str | None) -> dict:
            "cite": M.short_cite(b, printed, pdf)}
     if base:
         out["page_link"] = f"{base}/open?{urlencode(link)}"
+        out["pdf_link"] = f"{base}/open?{urlencode({'book': b.book_id, 'pdf': pdf, 'as': 'pdf'})}"
     if name == "show_page":
-        out["marked"] = bool(page.get("hl_blocks"))
-        out["note"] = ("shown in the page view when the chat supports it; still quote the passage "
-                       "and give page_link in your answer")
+        out["image"] = available(app, b.book_id, pdf)
+        out["marked"] = out["image"] and bool(page.get("hl_blocks"))
+        out["note"] = (("shown in the page view when the chat supports it; still quote the passage "
+                        "and give page_link in your answer") if out["image"] else
+                       ("the page image is not available: do not say the page is shown; quote "
+                        "the passage and give page_link"))
         return out
     if not _take():
         return {"error": "too many pages in a minute: wait a little"}

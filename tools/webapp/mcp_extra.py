@@ -10,9 +10,9 @@ its chat can do beyond the seven library tools, for a client such as OpenMausBot
 The web and file tools need the chat service (and follow the admin's web switch); without it
 they are not listed. `make_file` writes one file under the chat's state folder, kept 7 days; its
 link opens only behind the site's sign-in. `BIBLICA_MCP_FILES=0` leaves both file tools off.
-Over MCP, `make_file` is limited for all users together: FILES_AT_ONCE at a time,
-FILES_PER_MIN a minute, FILES_PER_HOUR an hour, and FILES_MAX_BYTES on disk (the web chat's
-own files are not counted and have their own limits).
+Over MCP, `make_file` and the web tools are limited for all users together (FILES and WEB:
+at once, a minute, an hour), and files to FILES_MAX_BYTES on disk (the web chat's own files
+and lookups are not counted and have their own limits).
 """
 from __future__ import annotations
 
@@ -29,15 +29,37 @@ import mcp_app as A
 import libsearch as LS
 
 MAX_BOOKS = 50
-FILES_AT_ONCE = 2
-FILES_PER_MIN = 10
-FILES_PER_HOUR = 60
 FILES_MAX_BYTES = 300_000_000
-_rendering = threading.BoundedSemaphore(FILES_AT_ONCE)
-_made: deque = deque()                  # when each file of the last hour was asked for
-_made_lock = threading.Lock()
-CHAT_TOOLS = (*W.NAMES, CF.NAME, CF.READ_NAME)
 
+
+class Limit:
+    """`at_once` calls running, `per_min` and `per_hour` started, for all users together."""
+
+    def __init__(self, at_once: int, per_min: int, per_hour: int):
+        self.per_min, self.per_hour = per_min, per_hour
+        self.running = threading.BoundedSemaphore(at_once)
+        self.started: deque = deque()
+        self.lock = threading.Lock()
+
+    def run(self, what: str, call) -> dict:
+        if not self.running.acquire(timeout=20):
+            return {"error": f"too many {what} at once: try again in a moment"}
+        try:
+            with self.lock:
+                now = time.monotonic()
+                while self.started and now - self.started[0] > 3600:
+                    self.started.popleft()
+                if len(self.started) >= self.per_hour or sum(now - t < 60 for t in self.started) >= self.per_min:
+                    return {"error": f"too many {what} just now: try again later"}
+                self.started.append(now)
+            return call()
+        finally:
+            self.running.release()
+
+
+FILES = Limit(2, 10, 60)
+WEB = Limit(4, 30, 300)
+CHAT_TOOLS = (*W.NAMES, CF.NAME, CF.READ_NAME)
 
 def _str(d: str) -> dict:
     return {"type": "string", "description": d}
@@ -86,7 +108,9 @@ FILE_DESCRIPTION = (
 # added to the server instructions: how the web app's chat behaves, for another client
 GUIDE = """
 
-Also: find_books (catalog), compare, citations, names, show_page (the page itself). Read
+This chat can show book pages: asked to see a page or the PDF, call show_page for the best
+passage (list others as links); never say you cannot show files.
+Also: find_books (catalog), compare, citations, names. Read
 Scripture in the Catholic tradition (Dei Verbum), present other views fairly, and keep library,
 Church web source and general knowledge apart."""
 
@@ -103,22 +127,11 @@ def specs(service: bool) -> list[dict]:
 
 def make_file(files, args: dict) -> dict:
     """`files.make` within the MCP limits."""
-    if not _rendering.acquire(timeout=20):
-        return {"error": "other files are being made: try again in a moment"}
-    try:
-        with _made_lock:
-            now = time.monotonic()
-            while _made and now - _made[0] > 3600:
-                _made.popleft()
-            if len(_made) >= FILES_PER_HOUR or sum(now - t < 60 for t in _made) >= FILES_PER_MIN:
-                return {"error": "too many files were made just now: try again later"}
-            _made.append(now)
+    def make() -> dict:
         if files.used("mcp") >= FILES_MAX_BYTES:
             return {"error": "the space for files is full: files are removed after 7 days"}
         return files.make(args, via="mcp")
-    finally:
-        _rendering.release()
-
+    return FILES.run("files", make)
 
 def run(name: str, args: dict, M, app, service, library, base: str | None, skip) -> dict:
     """One extra tool call (validated). `library(name, args)` runs one of the seven."""
@@ -140,8 +153,12 @@ def run(name: str, args: dict, M, app, service, library, base: str | None, skip)
                     p["cite"] = M.short_cite(b, p.get("printed_page"), p.get("pdf_page"))
         return out
     if name in CHAT_TOOLS:
-        out = (make_file(service.files, args) if name == CF.NAME
-               else service.tool({"tool": name, "arguments": args}))
+        if name == CF.NAME:
+            out = make_file(service.files, args)
+        elif name in W.NAMES:
+            out = WEB.run("web lookups", lambda: service.tool({"tool": name, "arguments": args}))
+        else:
+            out = service.tool({"tool": name, "arguments": args})
         if name == CF.NAME and base and str(out.get("url") or "").startswith("/"):
             out = {**out, "url": base + out["url"]}
         return out

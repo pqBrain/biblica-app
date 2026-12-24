@@ -984,8 +984,19 @@ class ChatService:
             ADMIN.maybe_export(self.history)          # off unless admin.json export.onedrive
 
 
-def make_tool_runner(M, lock: threading.Lock, ready: threading.Event | None = None, wait_s: float = 60):
-    """run_tool for the internal endpoint: the MCP functions of this process (models warm)."""
+# said to a bot that would otherwise wait past its client's time limit (60 s in OpenMausBot)
+STARTING = ("Thư viện đang khởi động, thử lại sau 2 phút. (The library is starting: tell the user "
+            "to try again in 2 minutes; do not retry now.)")
+BUSY = ("Thư viện đang bận, thử lại sau 1 phút. (The library is busy: tell the user to try again "
+        "in 1 minute; do not retry now.)")
+
+
+def make_tool_runner(M, lock: threading.Lock, ready: threading.Event | None = None, wait_s: float = 60,
+                     busy_s: float | None = None, caller=None):
+    """run_tool for the internal endpoint: the MCP functions of this process (models warm).
+    With `busy_s` (the bots) a call that cannot start in that time says so instead of waiting;
+    `lock` then needs acquire(timeout) and release(). `caller` (mcp_http.CALLER) shortens that
+    time to what the call has left, hears how long it queued, and drops a call nobody awaits."""
 
     def run(name: str, args: list, kwargs: dict) -> dict:
         if name not in TOOL_FUNCS:
@@ -993,9 +1004,23 @@ def make_tool_runner(M, lock: threading.Lock, ready: threading.Event | None = No
         fn = getattr(M, name)
         if name in MODEL_FUNCS:
             if ready is not None and not ready.wait(wait_s):
-                return {"error": "the search models are still loading; try again in 20 s"}
-            with lock:
+                return {"error": STARTING if busy_s is not None else
+                        "the search models are still loading; try again in 20 s"}
+            if busy_s is None:
+                with lock:
+                    return fn(*args, **kwargs)
+            t0 = time.monotonic()
+            got = lock.acquire(min(busy_s, caller.left()) if caller else busy_s)
+            if caller:
+                caller.waited(time.monotonic() - t0)
+            if not got:
+                return {"error": BUSY}
+            try:
+                if caller and caller.gone():
+                    return {"error": "the client gave up before the call could start"}
                 return fn(*args, **kwargs)
+            finally:
+                lock.release()
         return fn(*args, **kwargs)
     return run
 
