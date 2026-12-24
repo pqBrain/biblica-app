@@ -553,6 +553,14 @@ def rel(path: Path, root: Path | None = None) -> str:
 _INDEX_PATH: dict[tuple, str] = {}
 
 
+def index_rel(con, rel_path: str) -> str:
+    """`rel_path` as the index writes it, which can differ in letter case (LS.path_key)."""
+    if con.execute("select 1 from chunks where path = ?", (rel_path,)).fetchone():
+        return rel_path
+    k = LS.path_key(rel_path)
+    return next((p for (p,) in con.execute("select distinct path from chunks") if LS.path_key(p) == k), rel_path)
+
+
 def index_path(con, path: Path, key: tuple | None = None) -> str:
     """The `files.path` of the index for a library file found by rg: relative to the data
     root (P8.5a: a data folder outside the checkout), to the checkout, or absolute, whichever
@@ -562,7 +570,7 @@ def index_path(con, path: Path, key: tuple | None = None) -> str:
         cands = list(dict.fromkeys((rel(path, data_root()), rel(path), Path(os.path.abspath(path)).as_posix(),
                                     str(path))))
         found = next((c for c in cands if con.execute("select 1 from files where path = ?", (c,)).fetchone()),
-                     cands[0])
+                     None) or index_rel(con, cands[0])
         _INDEX_PATH[key] = found
     return _INDEX_PATH[key]
 
@@ -764,7 +772,7 @@ class Filters:
             if not LS.year_ok(yr, self.year):
                 continue
             if self.genre:
-                f = (self.lib_root or data_root()) / p
+                f = LS.lib_path(self.lib_root or data_root(), p)
                 if not f.exists() or not LS.genre_ok(LS.front(f), self.genre):
                     continue
             out.append(p)
@@ -1589,7 +1597,7 @@ def book_names(con, lib_root: Path | None = None) -> list[tuple[str, set[str], s
                 f = a.split(",")[0].strip() if "," in a else (a.split()[-1] if a.split() else "")
                 if len(f) >= 4 and f.lower() not in STOP:
                     fams.add(f)
-            f = (lib_root or data_root()) / p
+            f = LS.lib_path(lib_root or data_root(), p)
             title = LS.front(f).get("title") or "" if f.exists() else ""
             short = re.split(r"[.:(\[]", str(title))[0].strip()
             out.append((p, fams, LS.fold(short) if len(short) >= 12 else ""))

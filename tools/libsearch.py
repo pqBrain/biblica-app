@@ -165,6 +165,27 @@ def lib_files(lib: Path = LIB) -> list[Path]:
                   if p.name != "INDEX.md" and ".greek-folded" not in p.parts)
 
 
+def path_key(p: str) -> str:
+    """A library path compared without letter case or Unicode form: the index can hold
+    `Padre Nostro/…` for a file that sits in the folder `Padre nostro` (two source folders
+    that differ only in case share one folder on macOS)."""
+    return unicodedata.normalize("NFC", p).casefold()
+
+
+_FOLDED: dict[Path, dict[str, Path]] = {}
+
+
+def lib_path(root: Path, rel: str) -> Path:
+    """`root / rel`; on a case-sensitive disk, the file whose path differs only in case."""
+    f = root / rel
+    if f.exists():
+        return f
+    k = path_key(f.as_posix())
+    if k not in _FOLDED.get(root, {}):
+        _FOLDED[root] = {path_key(p.as_posix()): p for p in (root / "library").rglob("*.md")}
+    return _FOLDED[root].get(k, f)
+
+
 def year_bounds(rng: str | None) -> tuple[int, int] | None:
     """`--year` forms: `1980` (that year), `1980-1999`, `1980-` (1980 and later), `-1900`
     (up to 1900); an en or em dash, `..` or `to` work like `-`, spaces are ignored. None when

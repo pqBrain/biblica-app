@@ -972,3 +972,20 @@ def test_names_tool(monkeypatch, tmp_path):
     monkeypatch.setenv("BIBLICA_DATA", str(tmp_path))
     monkeypatch.setattr(B, "data_root", lambda s=None: tmp_path)
     assert "not_available" in B.tool_names("Phao-lô")
+
+
+def test_index_path_in_another_case_still_finds_the_book(lib):
+    """The index can hold `Padre Nostro/…` for a file in the folder `Padre nostro`."""
+    b = next(iter(B.books().values()))
+    other = "library/" + b.rel.removeprefix("library/").swapcase()
+    assert B.resolve(other) is b
+    assert B._by_rel().get(other) is b and other in B._by_rel()
+    assert S.LS.lib_path(B.lib_dir().parent, other).samefile(b.path)
+
+
+def test_index_rel_matches_another_case():
+    c = sqlite3.connect(":memory:")
+    c.execute("create table chunks(path text)")
+    c.execute("insert into chunks values ('library/Padre Nostro/a.pdf.md')")
+    assert S.index_rel(c, "library/Padre nostro/a.pdf.md") == "library/Padre Nostro/a.pdf.md"
+    assert S.index_rel(c, "library/none.md") == "library/none.md"

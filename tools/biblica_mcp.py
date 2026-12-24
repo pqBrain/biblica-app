@@ -599,6 +599,24 @@ def books() -> dict[str, Book]:
         return s.books
 
 
+class ByRel(dict):
+    """path -> Book; a path that matches no key exactly is also tried without letter case
+    (LS.path_key)."""
+
+    def __init__(self, exact: dict[str, Book]):
+        super().__init__(exact)
+        self.folded = {LS.path_key(k): v for k, v in exact.items()}
+
+    def __missing__(self, k: str) -> Book:
+        return self.folded[LS.path_key(k)]
+
+    def get(self, k, default=None):
+        return self[k] if k in self else default
+
+    def __contains__(self, k) -> bool:
+        return super().__contains__(k) or (isinstance(k, str) and LS.path_key(k) in self.folded)
+
+
 def _by_rel() -> dict[str, Book]:
     """`library/…` and absolute path -> Book (an index built outside the checkout stores
     absolute paths)."""
@@ -609,7 +627,7 @@ def _by_rel() -> dict[str, Book]:
             out = {b.rel: b for b in bs}
             out.update({str(b.path): b for b in bs})
             out.update({b.path.as_posix(): b for b in bs})
-            s.by_rel = out
+            s.by_rel = ByRel(out)
         return s.by_rel
 
 

@@ -126,6 +126,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import biblica_mcp as M  # noqa: E402
 import bible_align as BA  # noqa: E402  (P8.36: the Bible page)
 import libsearch as LS  # noqa: E402
+import semsearch as S  # noqa: E402
 import oscompat as OSC  # noqa: E402  (P8.5a: Windows, macOS, Linux)
 import gospel_folders as GF  # noqa: E402  (P5.9: the one folder -> Gospel map)
 from oscompat import ro_uri  # noqa: E402
@@ -601,7 +602,7 @@ def hit_refs(path: str, line: int, pdf: int | None, focus: tuple[int, int] | Non
         if idx is None or refs is None:
             return []
         row = idx.execute("select id from chunks where path = ? and line_start <= ? and line_end >= ? "
-                          "limit 1", (path, line, line)).fetchone()
+                          "limit 1", (S.index_rel(idx, path), line, line)).fetchone()
         if not row:
             return []
         q = "select osis, k1, k2, implicit, line from verses where chunk_id = ?"
@@ -1193,7 +1194,7 @@ class App:
                 out.append({"book_id": bid, "error": str(e), "passages": []})
                 continue
             rows = idx.execute("select id, line_start, line_end, pdf_start, printed_start, text "
-                               "from chunks where path = ?", (b.rel,)).fetchall()
+                               "from chunks where path = ?", (S.index_rel(idx, b.rel),)).fetchall()
             hits = sorted((r for r in rows if r[0] in scores), key=lambda r: (-scores[r[0]], r[1]))
             try:
                 lines, _ = M.load(b.path)

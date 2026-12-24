@@ -45,7 +45,7 @@ export async function Reader(p) {
     [r, pl] = await Promise.all([
       api('/api/read', { book: p.book, pdf: p.pdf, printed: p.printed, line: p.line, hl: p.hl }),
       p.line && !p.pdf ? Promise.resolve(null) : apiCached('/api/pages', { book: p.book }).catch(() => null)]);
-  } catch (e) { if ($('#rd') === pane && WS.rp.book === p.book) setHTML(pane, `${rdHead(null)}<div class="card empty err" style="margin:16px">${esc(e.message)}</div>`); return; }
+  } catch (e) { if ($('#rd') === pane && WS.rp.book === p.book) setHTML(pane, `${rdHead(null)}<div class="card empty err" style="margin:16px">${tr('This book cannot be opened right now. Please choose another result.')}</div>`); console.error(e); return; }
   if ($('#rd') !== pane || JSON.stringify({ ...WS.rp, at: undefined }) !== JSON.stringify({ ...p, at: undefined })) return;   // another book was opened meanwhile
   if (r.pageless) return ReaderPageless(r, p);
   const m = r.meta || r.book;
