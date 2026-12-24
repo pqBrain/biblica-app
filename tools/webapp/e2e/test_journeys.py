@@ -314,6 +314,29 @@ def test_chat_turn_and_citation_opens_pdf(open_page, server):
     expect(page.locator("#chat-preview")).to_have_count(0)
 
 
+def test_chat_answer_after_a_long_lock(open_page, server):
+    """P8.48: the phone was locked for longer than the page used to wait, then the stream was dead."""
+    need_fake(server)
+    p = open_page()
+    page = p.go()
+
+    def cut(route):
+        resp = route.fetch()
+        page.evaluate("() => { const n = Date.now; Date.now = () => n() + 3600e3; }")     # an hour later
+        route.fulfill(response=resp, body=b"\n\n".join(resp.body().split(b"\n\n")[:3]) + b"\n\n")
+        page.unroute("**/api/chat", cut)
+    page.route("**/api/chat", cut)
+    ask(page, "slow question one")
+    expect(page.locator(".msg.asst [data-copy]")).to_be_visible(timeout=60000)
+    expect(page.locator(".msg.asst .msg-err")).to_have_count(0)
+    # an answer an older page gave up on: fetched from the server at the next visit
+    page.evaluate("""() => { const k = 'biblica.chat.v1', s = JSON.parse(localStorage.getItem(k)), a = s.messages.at(-1);
+        Object.assign(a, { error: 'Fetch is aborted', done: false, text: '' }); localStorage.setItem(k, JSON.stringify(s)); }""")
+    page.reload()
+    expect(page.locator(".msg.asst .md")).to_contain_text("segreto del regno", timeout=15000)
+    expect(page.locator(".msg.asst .msg-err")).to_have_count(0)
+
+
 def test_chat_reconnect_after_dropped_stream(open_page, server):
     need_fake(server)
     p = open_page()

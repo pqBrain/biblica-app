@@ -574,8 +574,7 @@ class ChatService:
         return out
 
     def info(self) -> dict:
-        with self.lock:
-            active = sum(1 for t in self.turns.values() if not t.done)
+        active = self.active()
         cfg = self.config()
         st = self.provider_status(cfg)
         first = next((s for s in st if s["ok"]), None)
@@ -637,6 +636,25 @@ class ChatService:
                     if t.cid == conversation and t.cmid == cmid:
                         return t
         return None
+
+    def active(self) -> int:
+        """Answers being written now, whether or not a browser listens."""
+        with self.lock:
+            return sum(1 for t in self.turns.values() if not t.done)
+
+    def saved_turn(self, turn: str, after: int = 0) -> Turn | None:
+        """A finished answer from the history (P8.48): the turn is no longer in memory because the server restarted or
+        the phone came back after TURN_KEEP_S. The id is the browser's own (random, never listed to readers)."""
+        row = self.history.answer(turn) if self.history is not None and turn else None
+        if row is None:
+            return None
+        t = Turn(turn, row["conv"])
+        # numbered after what the browser already has, so that it does not skip them as repeats
+        t.events = [(after + 1, {"event": "answer", "text": row["answer"]}),
+                    (after + 2, {"event": "done", "model": row["model"], "provider": row["provider"],
+                                 "seconds": row["latency_s"], "turn": turn, "saved": True})]
+        t.finish()
+        return t
 
     def conversation(self, cid: str) -> list[dict]:
         """The kept turns of a conversation (oldest first), for a page that reopens."""
@@ -1078,14 +1096,16 @@ def handle_get(h, path: str, qs: dict | None = None) -> bool:
         else:
             h.jsend(200, {"conversation": cid, "turns": SERVICE.conversation(cid)})
     else:
-        t = SERVICE.find(qs.get("turn"), qs.get("conversation"), qs.get("cmid"))
-        if t is None:
-            h.jsend(404, {"error": "this answer is no longer on the server", "code": "gone"})
-            return True
         try:
             after = max(0, int(qs.get("after") or 0))
         except ValueError:
             after = 0
+        t = None if qs.get("saved") else SERVICE.find(qs.get("turn"), qs.get("conversation"), qs.get("cmid"))
+        if t is None and (t := SERVICE.saved_turn(str(qs.get("turn") or ""), after)) is not None:
+            after = 0                                  # its two events are all new to this browser
+        if t is None:
+            h.jsend(404, {"error": "this answer is no longer on the server", "code": "gone"})
+            return True
         stream_turn(h, t, after)
     return True
 

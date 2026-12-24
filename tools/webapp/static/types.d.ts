@@ -155,6 +155,8 @@ export interface ChatMessage {
   status?: string;
   steps?: { name: string; detail?: string; res?: string }[];
   cmid?: string;
+  /** an answer that failed here and is not saved on the server either */
+  lost?: boolean;
   seq?: number;
   q?: string;
   t0?: number;

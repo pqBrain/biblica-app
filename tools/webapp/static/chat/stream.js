@@ -26,7 +26,10 @@ const setupError = code => (code === 'no_provider' && STATE.status && STATE.stat
 const UI_VERSION = (() => { try { return new URL(import.meta.url).searchParams.get('v') || ''; } catch { return ''; } })();
 
 export const rid = n => { const b = new Uint8Array(n); crypto.getRandomValues(b); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
-export const STALL_MS = 20000, GIVE_UP_MS = 8 * 60 * 1000;
+export const STALL_MS = 20000;
+/* tries in a row without a byte before the page gives up (about 8 minutes of trying). Not the clock: a phone that
+   was locked for an hour must still fetch the answer the server finished meanwhile. */
+export const GIVE_UP_TRIES = 35;
 export let live = null;            // the running stream: { a, ctrl, last, stopped }
 export let wake = null;            // resolves the backoff wait early (page visible again, online)
 export const nap = ms => new Promise(res => { const id = setTimeout(() => { wake = null; res(); }, ms); wake = () => { clearTimeout(id); wake = null; res(); }; });
@@ -99,7 +102,7 @@ export async function run(a, post) {
     } catch (e) {
       if (cur.stopped) { if (!a.error) a.error = t('stopped'); break; }
       if (e.http && e.http < 500 && e.http !== 429) { a.error = `${t('failed')}: ${e.message}`; break; }
-      if (Date.now() - (a.t0 || Date.now()) > GIVE_UP_MS) { a.error = `${t('failed')}: ${e.message}`; break; }
+      if (attempt >= GIVE_UP_TRIES) { a.error = `${t('failed')}: ${e.message}`; break; }
       attempt++;
       post = false;
       a.status = t('reconnecting'); renderMsg(a);
@@ -164,6 +167,8 @@ export function onEvent(a, ev, d) {
   } else if (ev === 'delta') {
     if (a.ttft == null) a.ttft = Math.round((Date.now() - (a.t0 || Date.now())) / 100) / 10;
     a.text += d.text; a.status = t('writing');
+  } else if (ev === 'answer') {               // the saved answer, whole: replaces what had arrived
+    a.text = d.text; a.error = '';
   } else if (ev === 'done') {
     a.done = true; a.model = d.model || a.model; a.seconds = d.seconds; a.ttft = d.ttft_s ?? a.ttft;
     a.saved = !!d.saved; a.provider = d.provider; if (d.turn) a.turn = d.turn;
@@ -223,4 +228,20 @@ export function resume() {
   if (a) { a.pending = false; a.live = false; if (!a.text) a.error = t('gone'); }
   const next = S.messages.find(m => m.role === 'user' && m.queued);
   if (next) begin(next);
+  else recover();
+}
+
+/* an answer this page gave up on may have been finished and saved on the server: get it */
+async function recover() {
+  const conv = S.conv;
+  const lost = S.messages.filter(m => m.role === 'asst' && m.turn && m.error && !m.done && !m.lost && m.error !== t('stopped')).slice(-3);
+  for (const a of lost) {
+    try {
+      const r = await fetch('/api/chat/stream?' + new URLSearchParams({ turn: String(a.turn), after: '0', saved: '1' }), { cache: 'no-store', headers: { Accept: 'text/event-stream' } });
+      if (r.status === 404) { a.lost = true; persist(); continue; }
+      if (!r.ok || !r.body || S.conv !== conv) return;
+      await readStream(r, Object.assign(a, { seq: 0 }), { last: 0 }, () => {});
+      persist();
+    } catch { return; }
+  }
 }

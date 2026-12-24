@@ -2079,6 +2079,12 @@ class Running:
 RUNNING = Running()
 
 
+def chat_active() -> int:
+    """AI answers being written; one goes on while the phone that asked is locked (no request open)."""
+    svc = getattr(CHAT, "SERVICE", None)
+    return svc.active() if svc is not None and hasattr(svc, "active") else 0
+
+
 def drain_seconds() -> float:
     """BIBLICA_DRAIN_S: how long a stop waits for running requests (default 0: stop at once)."""
     try:
@@ -2103,9 +2109,9 @@ class Server(ThreadingHTTPServer):
         with contextlib.suppress(Exception):
             self.server_close()
         end = time.monotonic() + seconds
-        while RUNNING.n and time.monotonic() < end:
+        while (left := RUNNING.n + chat_active()) and time.monotonic() < end:
             time.sleep(0.1)
-        return RUNNING.n
+        return left
 
     def server_bind(self):
         import socket

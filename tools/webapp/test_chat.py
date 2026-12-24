@@ -533,6 +533,30 @@ def test_reload_mid_answer_finds_the_turn_by_conversation(web, monkeypatch):
     assert e.value.code == 404 and json.loads(e.value.read())["code"] == "gone"
 
 
+def test_an_answer_no_longer_in_memory_comes_from_the_history(web, tmp_path):
+    """P8.48: a phone that comes back after 30 minutes, or after a restart, still gets its finished answer."""
+    import history as H
+    base, svc, _, _ = web
+    svc.history = H.History(tmp_path / "hist.sqlite")
+    conn, resp = sse_open(base, "/api/chat", {"message": "q", "cmid": "m-saved-0001"})
+    evs = read_events(resp)
+    conn.close()
+    turn, text = evs[0][2]["turn"], "".join(d["text"] for _, e, d in evs if e == "delta")
+    deadline = time.time() + 5
+    while svc.active() and time.time() < deadline:             # it is saved just after its last event
+        time.sleep(0.05)
+    assert text and svc.active() == 0
+    svc.turns.clear()                                          # as after a restart
+    conn, resp = sse_open(base, f"/api/chat/stream?turn={turn}&after=7")
+    got = read_events(resp)
+    conn.close()
+    assert [(s, e) for s, e, _ in got] == [(8, "answer"), (9, "done")] and got[0][2]["text"] == text
+    svc.history.add_turn("f" * 32, "c", "q", "half an ans", error="stopped")      # not a finished answer
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(f"{base}/api/chat/stream?turn={'f' * 32}", timeout=5)
+    assert e.value.code == 404
+
+
 def test_message_during_a_running_turn_waits_then_resumes(web, monkeypatch):
     base, svc, _, rec = web
     monkeypatch.setenv("FAKE_MODE", "slow")

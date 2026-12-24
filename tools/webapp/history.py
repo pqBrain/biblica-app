@@ -65,6 +65,13 @@ class History:
         with self.lock:
             return self.db.execute("SELECT 1 FROM turns WHERE turn=?", (turn,)).fetchone() is not None
 
+    def answer(self, turn: str) -> dict | None:
+        """The finished answer of one turn, for a browser that lost the stream."""
+        with self.lock:
+            r = self.db.execute("SELECT conv, answer, provider, model, latency_s FROM turns"
+                                " WHERE turn=? AND error IS NULL AND answer != ''", (turn,)).fetchone()
+        return dict(r) if r else None
+
     def feedback(self, turn: str, rating: int, comment: str = "") -> None:
         with self.lock:
             self.db.execute("INSERT OR REPLACE INTO feedback (turn, rating, comment, t) VALUES (?,?,?,?)",
