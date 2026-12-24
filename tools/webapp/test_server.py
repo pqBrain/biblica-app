@@ -775,3 +775,20 @@ def test_book_json_fetched_on_demand(monkeypatch, tmp_path):
     assert W.book_json(book)["pages"][3] and len(calls) == n      # from the disk cache
     W._json_cache.clear()
     W.M.reset()
+
+
+def test_open_link_goes_to_the_reader(fakes):
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a):
+            return None
+
+    srv, base = serve(W.App(preload=False))
+    try:
+        for query, to in [("book=a1&pdf=7", "/#/read?book=a1&pdf=7"),
+                          ("book=a1&pdf=x&next=https://example.org", "/#/read?book=a1"),
+                          ("book=%2F%2Fexample.org", "/#/read?book=%2F%2Fexample.org")]:
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.build_opener(Stay).open(f"{base}/open?{query}", timeout=10)
+            assert e.value.code == 303 and e.value.headers["Location"] == to
+    finally:
+        srv.shutdown()

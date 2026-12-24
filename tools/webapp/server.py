@@ -117,7 +117,7 @@ from collections import OrderedDict
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -142,6 +142,7 @@ import admin as ADMIN  # noqa: E402  (P8.3l /admin: providers, keys, logs, histo
 import access as ACCESS  # noqa: E402  (P8.16 roles: Cloudflare Access JWT, admin / reader; off by default)
 import applog  # noqa: E402  (P8.3l structured logs)
 import mcp_http as MCP  # noqa: E402
+from turns import TurnLock  # noqa: E402
 from providers import tools as TOOLS  # noqa: E402
 
 STATIC = HERE / "static"
@@ -533,7 +534,7 @@ def render_range(b: M.Book, index: int, width: int) -> tuple[bytes, float, float
         out = RENDER.render(SOURCE.range_spec(b.book_id), index, width, key=f"range:{b.book_id}")
     SOURCE.after_range(b.book_id, b.meta.get("sha256"))
     return out
-SEARCH_LOCK = threading.Lock()
+SEARCH_LOCK = TurnLock()             # one search at a time; `.bot` lets waiting people go first
 MAX_COMPARE = 4
 COMPARE_CHARS = 1800                # characters of each compared passage
 REPORT_KINDS = ("wrong_word", "missing_verse_number", "wrong_order", "wrong_type", "other")
@@ -1815,6 +1816,10 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                 if not ok:
                     return self.jsend(401, {"error": "token required (BIBLICA_WEB_TOKEN)"})
                 return CHAT.handle_get(self, u.path, qs) or self.jsend(405, {"error": "use POST"})
+            if u.path == "/open":               # a link to a page that survives a sign-in (MCP)
+                q = {k: qs[k] for k in ("book", "pdf", "line")
+                     if qs.get(k) and (k == "book" or qs[k].isdigit())}
+                return self.redirect("/#/read?" + urlencode(q))
             if u.path == "/api/me":             # P8.16: who am I (works with the roles off too)
                 if not ok:
                     return self.jsend(401, {"error": "token required (BIBLICA_WEB_TOKEN)"})
@@ -2251,12 +2256,13 @@ def main(argv=None) -> int:
     if not a.no_chat:
         CHAT.configure(CHAT.ChatService(CHAT.make_tool_runner(M, SEARCH_LOCK, app.ready),
                                         port=a.port, mcp_instructions=M.INSTRUCTIONS))
-    run_tool = CHAT.make_tool_runner(M, SEARCH_LOCK, app.ready)
+    run_tool = CHAT.make_tool_runner(M, SEARCH_LOCK.bot, app.ready)
 
     def mcp_tool(name: str, arguments: dict) -> dict:       # MCP for OpenMausBot: mcp_http.py
         fn, args, kwargs = TOOLS.to_call(name, arguments)
         with M.pinned():
-            return run_tool(fn, args, kwargs)
+            return MCP.add_links(run_tool(fn, args, kwargs), links, M.books())
+    links = MCP.link_base(public)
     MCP.start(mcp_tool, log=log)
     handler = make_handler(app, token, public, require_key)
     handler.do_GET, handler.do_POST = RUNNING.count(handler.do_GET), RUNNING.count(handler.do_POST)

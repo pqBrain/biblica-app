@@ -5,8 +5,12 @@ server already holds the models, so this adds a second listener instead of a sec
 loopback only, its own port (never the one behind the tunnel), and a bearer token on every
 request. Off unless both are set:
 
-    BIBLICA_MCP_HTTP_PORT=8771
+    BIBLICA_MCP_HTTP_PORT=8772           # on the VM 8771 is where new versions are tried
     BIBLICA_MCP_TOKEN_FILE=/path/to/token     # at least 32 characters, readable by the server
+
+Passages in a result carry links into the web app (`add_links`): `page_link` opens the Reader at
+the page (through /open, because a sign-in page drops what follows `#`), `pdf_link` the whole PDF. Both need the site's own sign-in. The base address is
+BIBLICA_MCP_LINK_BASE, else https:// and the first public host; without either, no links.
 
 Only the seven read-only library tools are listed and run (no web tools, no file tools). Each
 POST carries one JSON-RPC message and gets a JSON reply; there is no session and no SSE stream.
@@ -19,6 +23,7 @@ import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlencode
 
 from providers import tools as T
 
@@ -26,6 +31,49 @@ PATH = "/mcp"
 MAX_BODY = 100_000
 MAX_CALLS = 2                       # tool calls at once: the models run on the CPU
 PROTOCOL = "2025-06-18"
+LINK_NOTE = ("\n\nLinks: when a passage you use has `page_link`, put that link next to its citation "
+             "in your answer, so the reader can open the page; give `pdf_link` (the whole book) "
+             "when the user asks for the file. Copy links exactly; never write one yourself. "
+             "Without a link in the result, give none.")
+
+
+def link_base(public: tuple[str, ...] = (), env=None) -> str | None:
+    env = os.environ if env is None else env
+    base = env.get("BIBLICA_MCP_LINK_BASE") or next(
+        (f"https://{h}" for h in public if "*" not in h), None)
+    return base.rstrip("/") if base else None
+
+
+def add_links(out, base: str | None, books: dict, book=None):
+    """A copy of a tool result with links added to every passage or book in it. A nested entry
+    without its own `book_id` belongs to the book above it. A book that is not a PDF (EPUB, DOCX,
+    open texts) gets the Reader link only."""
+    if not base:
+        return out
+    if isinstance(out, list):
+        return [add_links(x, base, books, book) for x in out]
+    if not isinstance(out, dict):
+        return out
+    inner = out.get("book")
+    own = out.get("book_id") or (inner.get("book_id") if isinstance(inner, dict) else None)
+    book = own or book
+    res = {k: add_links(v, base, books, book) if k != "book" else v for k, v in out.items()}
+    b = books.get(book) if isinstance(book, str) else None
+    if b is None or not ("book_id" in out or "pdf_page" in out or "pdf_pages" in out):
+        return res
+    pdf = out.get("pdf_page", out.get("pdf_pages"))     # a chunk read whole: 7 or "7-8"
+    pdf = pdf[0] if isinstance(pdf, list) and pdf else pdf
+    if isinstance(pdf, str) and pdf.split("-")[0].isdigit():
+        pdf = int(pdf.split("-")[0])
+    where = {"book": book}
+    if isinstance(pdf, int):
+        where["pdf"] = pdf
+    elif isinstance(out.get("line"), int):
+        where["line"] = out["line"]
+    res["page_link"] = f"{base}/open?{urlencode(where)}"
+    if str(b.meta.get("source") or "").lower().endswith(".pdf"):
+        res["pdf_link"] = f"{base}/api/pdf?{urlencode({'book': book})}"
+    return res
 
 
 def handle(msg: dict, run) -> dict | None:
@@ -39,11 +87,12 @@ def handle(msg: dict, run) -> dict | None:
         res = {"protocolVersion": params.get("protocolVersion") or PROTOCOL,
                "capabilities": {"tools": {"listChanged": False}},
                "serverInfo": {"name": "biblica", "version": "1"},
-               "instructions": T.instructions()}
+               "instructions": T.instructions() + LINK_NOTE}
     elif method == "ping":
         res = {}
     elif method == "tools/list":
-        res = {"tools": [{"name": t["name"], "description": t["description"],
+        res = {"tools": [{"name": t["name"], "description": t["description"]
+                          + (LINK_NOTE if t["name"] in ("search", "read", "positions") else ""),
                           "inputSchema": t["input_schema"],
                           "annotations": {"readOnlyHint": True}}
                          for t in T.tools(web=False) if t["name"] in T.NAMES]}
@@ -143,7 +192,7 @@ def start(run, env=None, log=print) -> ThreadingHTTPServer | None:
         if len(token) < 32:
             raise ValueError("the token is shorter than 32 characters")
         srv = ThreadingHTTPServer(("127.0.0.1", int(port or "")), make_handler(token, run))
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, OverflowError) as e:     # OverflowError: port > 65535
         log(f"MCP listener is off: {e if isinstance(e, ValueError) else type(e).__name__}")
         return None
     srv.daemon_threads = True
