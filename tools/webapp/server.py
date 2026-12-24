@@ -2059,6 +2059,34 @@ def check_public_token(token: str | None) -> str | None:
     return None
 
 
+class Running:
+    """How many requests are being answered now."""
+    def __init__(self):
+        self.n, self._lock = 0, threading.Lock()
+
+    def count(self, method):
+        def run(handler):
+            with self._lock:
+                self.n += 1
+            try:
+                return method(handler)
+            finally:
+                with self._lock:
+                    self.n -= 1
+        return run
+
+
+RUNNING = Running()
+
+
+def drain_seconds() -> float:
+    """BIBLICA_DRAIN_S: how long a stop waits for running requests (default 0: stop at once)."""
+    try:
+        return min(300.0, max(0.0, float(os.environ.get("BIBLICA_DRAIN_S") or 0)))
+    except ValueError:
+        return 0.0
+
+
 class Server(ThreadingHTTPServer):
     """ThreadingHTTPServer that cannot share its port: on Windows SO_REUSEADDR lets a second
     process bind the same port (both would get requests), so it uses SO_EXCLUSIVEADDRUSE."""
@@ -2068,6 +2096,16 @@ class Server(ThreadingHTTPServer):
     # once, and when the accept loop is slow (a busy machine) macOS resets the overflow
     # (ERR_CONNECTION_RESET on static files, seen by the parallel e2e run of P8.5m)
     request_queue_size = 128
+
+    def drain(self, seconds: float) -> int:
+        """P8.48: take no new connection and give running requests up to `seconds` to finish, so that a restart
+        does not cut off a search. Idle keep-alive connections do not count. Returns how many were still running."""
+        with contextlib.suppress(Exception):
+            self.server_close()
+        end = time.monotonic() + seconds
+        while RUNNING.n and time.monotonic() < end:
+            time.sleep(0.1)
+        return RUNNING.n
 
     def server_bind(self):
         import socket
@@ -2204,7 +2242,9 @@ def main(argv=None) -> int:
     if not a.no_chat:
         CHAT.configure(CHAT.ChatService(CHAT.make_tool_runner(M, SEARCH_LOCK, app.ready),
                                         port=a.port, mcp_instructions=M.INSTRUCTIONS))
-    srv = Server((a.host, a.port), make_handler(app, token, public, require_key))
+    handler = make_handler(app, token, public, require_key)
+    handler.do_GET, handler.do_POST = RUNNING.count(handler.do_GET), RUNNING.count(handler.do_POST)
+    srv = Server((a.host, a.port), handler)
     print(f"Biblica: http://{a.host}:{a.port}/" + ("  (token on)" if token else "")
           + (f"  public hosts: {', '.join(public)} "
              + ("(sign-in required there)" if require_key else "(open, no key: decision 0051)") if public else ""),
@@ -2212,7 +2252,8 @@ def main(argv=None) -> int:
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        pass
+        if (wait := drain_seconds()) and (left := srv.drain(wait)):
+            log(f"stopping with {left} requests still running after {wait:.0f} s")
     finally:
         shutdown()
         with contextlib.suppress(Exception):

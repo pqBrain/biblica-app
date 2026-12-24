@@ -20,6 +20,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -146,3 +147,52 @@ def test_server_stops_when_its_parent_pid_is_gone(tmp_path):
     finally:
         if p.poll() is None:
             os.killpg(p.pid, signal.SIGKILL)
+
+
+def test_a_stop_lets_the_running_request_finish(monkeypatch):
+    """P8.48: a restart from admin waits for a running search, not for idle connections, and not for ever."""
+    import server as S
+    from http.server import BaseHTTPRequestHandler
+    import http.client
+    started, go = threading.Event(), threading.Event()
+
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if self.path == "/slow":
+                started.set()
+                go.wait(10)
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+    monkeypatch.setattr(S, "RUNNING", S.Running())
+    H.do_GET = S.RUNNING.count(H.do_GET)
+    srv = S.Server(("127.0.0.1", 0), H)
+    loop = threading.Thread(target=srv.serve_forever, daemon=True)
+    loop.start()
+    idle = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=10)
+    idle.request("GET", "/fast")
+    assert idle.getresponse().read() == b"ok"                     # stays open, does nothing
+    out = []
+
+    def ask():
+        c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=10)
+        c.request("GET", "/slow")
+        out.append(c.getresponse().read())
+    t = threading.Thread(target=ask, daemon=True)
+    t.start()
+    assert started.wait(5)
+    srv.shutdown()
+    assert srv.drain(0.3) == 1                                    # still running: the limit holds
+    threading.Timer(0.3, go.set).start()
+    assert srv.drain(5) == 0
+    t.join(5)
+    assert out == [b"ok"]
+    idle.close()
+    monkeypatch.setenv("BIBLICA_DRAIN_S", "nonsense")
+    assert S.drain_seconds() == 0.0
