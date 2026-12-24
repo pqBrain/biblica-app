@@ -141,6 +141,8 @@ import chat as CHAT  # noqa: E402  (P8.3d Ask chatbot: chat.py)
 import admin as ADMIN  # noqa: E402  (P8.3l /admin: providers, keys, logs, history)
 import access as ACCESS  # noqa: E402  (P8.16 roles: Cloudflare Access JWT, admin / reader; off by default)
 import applog  # noqa: E402  (P8.3l structured logs)
+import mcp_http as MCP  # noqa: E402
+from providers import tools as TOOLS  # noqa: E402
 
 STATIC = HERE / "static"
 BOOK_DIRS = GF.ALL   # P5.9: tools/gospel_folders.py (P5.12: multi-Gospel folders too)
@@ -2249,6 +2251,13 @@ def main(argv=None) -> int:
     if not a.no_chat:
         CHAT.configure(CHAT.ChatService(CHAT.make_tool_runner(M, SEARCH_LOCK, app.ready),
                                         port=a.port, mcp_instructions=M.INSTRUCTIONS))
+    run_tool = CHAT.make_tool_runner(M, SEARCH_LOCK, app.ready)
+
+    def mcp_tool(name: str, arguments: dict) -> dict:       # MCP for OpenMausBot: mcp_http.py
+        fn, args, kwargs = TOOLS.to_call(name, arguments)
+        with M.pinned():
+            return run_tool(fn, args, kwargs)
+    MCP.start(mcp_tool, log=log)
     handler = make_handler(app, token, public, require_key)
     handler.do_GET, handler.do_POST = RUNNING.count(handler.do_GET), RUNNING.count(handler.do_POST)
     srv = Server((a.host, a.port), handler)
