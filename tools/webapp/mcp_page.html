@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biblica</title>
+<style>
+  :root { --bg:#fff; --fg:#1d1d1f; --mute:#6b6b70; --line:#d9d9de; }
+  [data-theme="dark"] { --bg:#1e1e20; --fg:#ececee; --mute:#a0a0a8; --line:#3a3a3f; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.4 system-ui,sans-serif; }
+  header, nav { display:flex; gap:8px; align-items:center; padding:8px; }
+  #cite { flex:1; }
+  nav { justify-content:center; border-top:1px solid var(--line); }
+  button { min-height:36px; padding:0 14px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
+  button:disabled { opacity:.4; }
+  #scroll { max-height:560px; overflow:auto; border-top:1px solid var(--line); }
+  #page { position:relative; }
+  #page img { display:block; width:100%; }
+  .bb { position:absolute; background:rgba(255,214,0,.28); outline:2px solid rgba(214,150,0,.9); border-radius:2px; }
+  #msg { padding:8px; color:var(--mute); }
+</style>
+</head>
+<body>
+<header><span id="cite">Biblica</span><button id="open" hidden>Mở trong Biblica</button></header>
+<div id="msg">Đang tải trang…</div>
+<div id="scroll"><div id="page"></div></div>
+<nav><button id="prev" disabled>‹ Trang trước</button><span id="num"></span><button id="next" disabled>Trang sau ›</button></nav>
+<script>
+// MCP Apps view: JSON-RPC over postMessage with the host. Book text is never written as markup.
+const $ = id => document.getElementById(id);
+const pending = new Map();
+let seq = 0, args = null, cur = null, link = null, busy = false;
+const post = m => window.parent.postMessage({ jsonrpc: '2.0', ...m }, '*');
+const ask = (method, params) => new Promise((ok, no) => { const id = ++seq; pending.set(id, { ok, no }); post({ id, method, params }); });
+const size = () => post({ method: 'ui/notifications/size-changed', params: { width: document.body.scrollWidth, height: document.body.scrollHeight } });
+const theme = c => { if (c && c.theme) document.documentElement.dataset.theme = c.theme; };
+
+async function load(pdf) {
+  if (busy) return;
+  busy = true; $('prev').disabled = $('next').disabled = true; $('msg').textContent = 'Đang tải trang…'; $('msg').hidden = false;
+  try {
+    const a = { book: args.book, pdf_page: pdf };
+    if (pdf === args.pdf_page && args.chunk_id != null) a.chunk_id = args.chunk_id;
+    const r = await ask('tools/call', { name: 'page_image', arguments: a });
+    const d = r.structuredContent || JSON.parse(r.content[0].text);
+    if (d.error) throw new Error(d.error);
+    show(d);
+  } catch (e) {
+    $('msg').textContent = 'Không mở được trang: ' + (e.message || e);
+  }
+  busy = false;
+  $('prev').disabled = !(cur && cur.prev); $('next').disabled = !(cur && cur.next);
+  size();
+}
+
+function show(d) {
+  cur = d; link = d.page_link || null;
+  $('cite').textContent = d.cite || '';
+  $('num').textContent = d.printed_page ? 'tr. ' + d.printed_page : 'pdf ' + d.pdf_page;
+  $('open').hidden = !link;
+  $('msg').hidden = true;
+  const img = new Image();
+  img.alt = d.cite || '';
+  img.onload = () => {
+    const first = $('page').querySelector('.bb');
+    $('scroll').scrollTop = first ? Math.max(0, first.offsetTop - 60) : 0;
+    size();
+  };
+  img.src = d.image;
+  $('page').replaceChildren(img, ...d.boxes.map(([x0, y0, x1, y1]) => {
+    const el = document.createElement('div');
+    el.className = 'bb';
+    Object.assign(el.style, { left: x0 * 100 + '%', top: y0 * 100 + '%', width: (x1 - x0) * 100 + '%', height: (y1 - y0) * 100 + '%' });
+    return el;
+  }));
+}
+
+window.addEventListener('message', e => {
+  const m = e.data;
+  if (e.source !== window.parent || !m || m.jsonrpc !== '2.0') return;
+  if (m.method === undefined) {                       // an answer to us
+    const p = pending.get(m.id);
+    if (!p) return;
+    pending.delete(m.id);
+    return m.error ? p.no(new Error(m.error.message)) : p.ok(m.result);
+  }
+  if (m.method === 'ui/notifications/tool-input') { args = m.params.arguments; load(args.pdf_page); }
+  else if (m.method === 'ui/notifications/host-context-changed') theme(m.params);
+  else if (m.method === 'ui/resource-teardown' || m.method === 'ping') post({ id: m.id, result: {} });
+});
+$('prev').onclick = () => load(cur.prev);
+$('next').onclick = () => load(cur.next);
+$('open').onclick = () => ask('ui/open-link', { url: link }).catch(() => { $('msg').hidden = false; $('msg').textContent = link; size(); });
+ask('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'biblica-page', version: '1' }, appCapabilities: { availableDisplayModes: ['inline'] } })
+  .then(r => { theme(r && r.hostContext); post({ method: 'ui/notifications/initialized' }); size(); });
+</script>
+</body>
+</html>

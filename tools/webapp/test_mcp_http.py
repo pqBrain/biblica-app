@@ -60,12 +60,13 @@ def test_token_origin_and_method(server):
     assert not seen
 
 
-def test_only_read_only_tools(server):
+def test_only_listed_tools(server):
     port, seen = server
     assert call(port, rpc("initialize"))[1]["result"]["serverInfo"]["name"] == "biblica"
     assert call(port, {"jsonrpc": "2.0", "method": "notifications/initialized"})[0] == 202
     names = [t["name"] for t in call(port, rpc("tools/list"))[1]["result"]["tools"]]
-    assert sorted(names) == sorted(H.T.NAMES)
+    assert names == [t["name"] for t in H.T.tools(web=False) if t["name"] in H.T.NAMES] + [
+        "names", "citations", "find_books", "compare", "show_page", "page_image"]      # no chat service: no web, no files
     for bad in ("make_file", "web_read", "catholic_search"):
         res = call(port, rpc("tools/call", {"name": bad, "arguments": {}}))[1]["result"]
         assert res["isError"]
@@ -107,3 +108,123 @@ def test_links_on_passages():
     chunk = H.add_links({"book": {"book_id": "a1"}, "chunks": [{"pdf_pages": "4-5"}]}, base, books)
     assert chunk["chunks"][0]["page_link"].endswith("book=a1&pdf=4")
     assert H.add_links({"book_id": "a1"}, None, books) == {"book_id": "a1"}
+
+
+def test_extra_tools_are_checked():
+    seen = []
+
+    def run(name, args):
+        seen.append(name)
+        return {"ok": True}
+
+    def call_(name, args, service=True):
+        msg = rpc("tools/call", {"name": name, "arguments": args})
+        return H.handle(msg, run, H.X.specs(service))["result"]
+
+    assert call_("compare", {"ref": "Mk 1,1"})["isError"]
+    assert call_("find_books", {"nope": 1})["isError"]
+    assert call_("web_read", {"url": "https://www.vatican.va/x"}, service=False)["isError"]
+    assert not seen
+    assert not call_("find_books", {"author": "marcus"})["isError"]
+    assert not call_("make_file", {"format": "pdf", "title": "t", "content": "c"})["isError"]
+    assert seen == ["find_books", "make_file"]
+    listed = H.handle(rpc("tools/list"), run, H.X.specs(True))["result"]["tools"]
+    assert {t["name"] for t in listed} >= set(H.X.CHAT_TOOLS)
+    assert [t["name"] for t in listed if not t["annotations"]["readOnlyHint"]] == ["make_file"]
+
+
+class Meta(Book):
+    def __init__(self, bid, author, **meta):
+        self.meta, self.authors, self.book_id = {"source": "x/a.pdf", **meta}, [author], bid
+
+    def brief(self):
+        return {"book_id": self.book_id, "author": self.authors[0], "title": self.meta.get("title"),
+                "path": "library/x.md", "source": self.meta["source"]}
+
+
+def test_find_books_and_file_link():
+    books = [Meta("a", "Marcus, Joel", title="Mark 1-8", year=2000, lang="en", gospel=["Mark"]),
+             Meta("b", "Légasse, Simon", title="Marco", year="1997", lang="it", gospel=["Mark"]),
+             Meta("t", "KJV", title="Bible", genre=["bible text"])]
+
+    class M:
+        @staticmethod
+        def books():
+            return {b.book_id: b for b in books}
+
+    skip = lambda m: "bible text" in (m.get("genre") or [])      # noqa: E731
+    out = H.X.find_books(M, {}, skip)
+    assert out["total"] == 2 and out["langs"] == {"it": 1, "en": 1} and "path" not in out["books"][0]
+    assert [b["book_id"] for b in H.X.find_books(M, {"author": "legasse"}, skip)["books"]] == ["b"]
+    assert H.X.find_books(M, {"year_from": 1999, "gospel": "mark"}, skip)["total"] == 1
+
+    class Files:
+        def used(self, via):
+            return 0
+
+        def make(self, args, via=None):
+            return {"url": "/api/chat/file?id=" + "a" * 22, "name": "x.pdf"}
+
+    class Service:
+        files = Files()
+
+    out = H.X.run("make_file", {}, M, None, Service(), None, "https://lib.example.org", skip)
+    assert out["url"].startswith("https://lib.example.org/api/chat/file?id=")
+
+
+def test_instructions_fit_the_host():
+    text = H.handle(rpc("initialize"), None)["result"]["instructions"]
+    assert len(text) <= 4096, len(text)
+    assert all(len(t["description"]) <= 16384
+               for t in H.handle(rpc("tools/list"), None, H.X.specs(True))["result"]["tools"])
+
+
+def test_page_view(monkeypatch):
+    tools = {t["name"]: t for t in H.handle(rpc("tools/list"), None)["result"]["tools"]}
+    assert tools["show_page"]["_meta"]["ui"]["resourceUri"] == H.A.URI
+    assert tools["page_image"]["_meta"]["ui"]["visibility"] == ["app"]
+    listed = H.handle(rpc("resources/list"), None)["result"]["resources"]
+    assert [r["mimeType"] for r in listed] == ["text/html;profile=mcp-app"]
+    got = H.handle(rpc("resources/read", {"uri": H.A.URI}), None)["result"]["contents"][0]
+    assert "ui/initialize" in got["text"] and "innerHTML" not in got["text"]
+    assert "error" in H.handle(rpc("resources/read", {"uri": "file:///etc/passwd"}), None)
+
+    def call_(run):
+        msg = rpc("tools/call", {"name": "page_image", "arguments": {"book": "a", "pdf_page": 1}})
+        return H.handle(msg, run)["result"]
+
+    res = call_(lambda n, a: {"image": "data:image/jpeg;base64,AAAA"})
+    assert res["content"][0]["text"] == "page image" and res["structuredContent"]["image"]
+    monkeypatch.setenv("BIBLICA_MCP_PAGE_VIEW", "0")       # switched off on its own
+    assert H.handle(rpc("resources/list"), None)["result"]["resources"] == []
+    assert call_(lambda n, a: {})["isError"]
+    assert "find_books" in [t["name"] for t in H.handle(rpc("tools/list"), None)["result"]["tools"]]
+
+
+def test_file_limits_and_switch(monkeypatch):
+    class Files:
+        size, made = 0, 0
+
+        def used(self, via):
+            return self.size
+
+        def make(self, args, via=None):
+            assert via == "mcp"
+            self.made += 1
+            return {"url": "/x"}
+
+    files = Files()
+    monkeypatch.setattr(H.X, "_made", H.X.deque())
+    for _ in range(H.X.FILES_PER_MIN):
+        assert "url" in H.X.make_file(files, {})
+    assert "too many" in H.X.make_file(files, {})["error"] and files.made == H.X.FILES_PER_MIN
+    monkeypatch.setattr(H.X, "_made", H.X.deque())
+    files.size = H.X.FILES_MAX_BYTES
+    assert "full" in H.X.make_file(files, {})["error"]
+    monkeypatch.setattr(H.X, "_rendering", H.X.threading.BoundedSemaphore(1))
+    assert H.X._rendering.acquire(blocking=False)
+    monkeypatch.setattr(H.X._rendering, "acquire", lambda timeout=None: False)
+    assert "being made" in H.X.make_file(files, {})["error"]
+    monkeypatch.setenv("BIBLICA_MCP_FILES", "0")
+    names = [t["name"] for t in H.X.specs(True)]
+    assert "make_file" not in names and "file_content" not in names and "web_read" in names

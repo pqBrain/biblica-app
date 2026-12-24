@@ -117,7 +117,7 @@ from collections import OrderedDict
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse, quote
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -138,6 +138,8 @@ import pipeline_feed as PIPE  # noqa: E402  (P4.40 live OCR pipeline status)
 import pdf_source as PS  # noqa: E402
 import lazy_books as LB  # noqa: E402  (P8.33 book JSON fetched on demand)
 import chat as CHAT  # noqa: E402  (P8.3d Ask chatbot: chat.py)
+import mcp_app as MA  # noqa: E402  (the page view in the chat, decision 0164)
+import mcp_extra as MX  # noqa: E402  (the MCP-only tools, decision 0164)
 import admin as ADMIN  # noqa: E402  (P8.3l /admin: providers, keys, logs, history)
 import access as ACCESS  # noqa: E402  (P8.16 roles: Cloudflare Access JWT, admin / reader; off by default)
 import applog  # noqa: E402  (P8.3l structured logs)
@@ -344,6 +346,39 @@ def overlap(a: list[str], b: set[str]) -> float:
     if not sa or not b:
         return 0.0
     return len(sa & b) / (len(sa) * len(b)) ** 0.5
+
+
+PASSAGE_HL_MIN = 30                  # wanted words from which `hl` is a passage, not a snippet
+PASSAGE_HL_CHARS = 4000              # of the URL-encoded passage words /open puts in a link
+
+
+def inside(block: list[str], want: set[str]) -> bool:
+    """Most of a block's words are among the wanted ones."""
+    sa = set(block)
+    return len(sa) >= 6 and len(sa & want) >= 0.8 * len(sa)
+
+
+def passage_words(book: str, chunk_id: int) -> str:
+    """The words of one indexed passage of `book`, short enough for a URL; "" when the chunk is
+    gone or belongs to another book (the index was rebuilt since the link was made)."""
+    try:
+        with M.pinned():
+            bk, idx = M.resolve(book), _con("idx", M.index_db())
+            row = idx.execute("select text from chunks where id = ? and path = ?",
+                              (chunk_id, S.index_rel(idx, bk.rel))).fetchone()
+    except (ValueError, OSError, sqlite3.Error, AttributeError):    # AttributeError: no index
+        return ""
+    if not row:
+        return ""
+    text = row[0] or ""
+    text = re.sub(r"<!--.*?-->|\[\^[^\]]*\]:?", " ", text, flags=re.S)
+    out, size = [], 0
+    for w in words(text):
+        size += len(quote(w)) + 1
+        if size > PASSAGE_HL_CHARS:
+            break
+        out.append(w)
+    return " ".join(out)
 
 
 def block_kind(lines: list[str], line: int) -> str:
@@ -1013,6 +1048,9 @@ class App:
                 best = sorted(((overlap(words(full[x["id"]]), want), x["id"])
                                for x in blocks if x["bbox"]), reverse=True)
                 res["hl_blocks"] = [bid for sc, bid in best[:1] if sc >= 0.2]
+                if len(want) >= PASSAGE_HL_MIN:     # a whole passage: every block that is part of it
+                    res["hl_blocks"] += [x["id"] for x in blocks if x["bbox"] and x["id"] not in res["hl_blocks"]
+                                         and inside(words(full[x["id"]]), want)]
         return res
 
     def pages(self, q: dict) -> dict:
@@ -1819,6 +1857,10 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
             if u.path == "/open":               # a link to a page that survives a sign-in (MCP)
                 q = {k: qs[k] for k in ("book", "pdf", "line")
                      if qs.get(k) and (k == "book" or qs[k].isdigit())}
+                if ok and re.fullmatch(r"[0-9]{1,12}", qs.get("chunk") or ""):      # highlight the cited passage
+                    hl = passage_words(q.get("book") or "", int(qs["chunk"]))
+                    if hl:
+                        q["hl"] = hl
                 return self.redirect("/#/read?" + urlencode(q))
             if u.path == "/api/me":             # P8.16: who am I (works with the roles off too)
                 if not ok:
@@ -2256,14 +2298,21 @@ def main(argv=None) -> int:
     if not a.no_chat:
         CHAT.configure(CHAT.ChatService(CHAT.make_tool_runner(M, SEARCH_LOCK, app.ready),
                                         port=a.port, mcp_instructions=M.INSTRUCTIONS))
+        CHAT.SERVICE.files.keep_pruned()          # files go after 7 days even if none is made
     run_tool = CHAT.make_tool_runner(M, SEARCH_LOCK.bot, app.ready)
 
-    def mcp_tool(name: str, arguments: dict) -> dict:       # MCP for OpenMausBot: mcp_http.py
+    def library(name: str, arguments: dict) -> dict:
         fn, args, kwargs = TOOLS.to_call(name, arguments)
+        return run_tool(fn, args, kwargs)
+
+    def mcp_tool(name: str, arguments: dict) -> dict:       # MCP for OpenMausBot: mcp_http.py
         with M.pinned():
-            return MCP.add_links(run_tool(fn, args, kwargs), links, M.books())
+            if name in MA.TOOLS_APP:                        # the page view (mcp_app.py)
+                return MA.run(name, arguments, M, app, passage_words, links)
+            out = MX.run(name, arguments, M, app, CHAT.SERVICE, library, links, is_bible_text)
+            return MCP.add_links(out, links, M.books())
     links = MCP.link_base(public)
-    MCP.start(mcp_tool, log=log)
+    MCP.start(mcp_tool, log=log, extra=MX.specs(CHAT.SERVICE is not None))
     handler = make_handler(app, token, public, require_key)
     handler.do_GET, handler.do_POST = RUNNING.count(handler.do_GET), RUNNING.count(handler.do_POST)
     srv = Server((a.host, a.port), handler)

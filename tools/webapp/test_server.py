@@ -792,3 +792,49 @@ def test_open_link_goes_to_the_reader(fakes):
             assert e.value.code == 303 and e.value.headers["Location"] == to
     finally:
         srv.shutdown()
+
+
+# ---------------------------------------------------------------- MCP: highlight and compare
+
+def test_passage_link_highlights(cmp_index):
+    assert W.passage_words("aaaa00000001", 1).split()[:2] == W.words("Il seme cresce da sé")[:2]
+    assert W.passage_words("bbbb00000002", 1) == ""             # the chunk of another book
+    assert W.passage_words("aaaa00000001", 999) == "" and W.passage_words("", 1) == ""
+    want = set(W.words("uno due tre quattro cinque sei sette"))
+    assert W.inside(W.words("uno due tre quattro cinque sei"), want)
+    assert not W.inside(W.words("uno due tre"), want)           # too short to tell
+    assert not W.inside(W.words("uno due tre nove dieci undici"), want)
+
+
+def test_mcp_compare(cmp_index):
+    out = W.MX.run("compare", {"ref": "Mk 4,26-29", "books": ["aaaa00000001"]}, W.M, W.App(preload=False),
+                   None, None, None, W.is_bible_text)
+    assert out["books"][0]["passages"][0]["cite"] and "source" not in out["books"][0]
+    linked = W.MCP.add_links(out, "https://lib.example.org", W.M.books())
+    assert linked["books"][0]["passages"][0]["page_link"].endswith("book=aaaa00000001&chunk=1&pdf=12")
+
+
+def test_mcp_page_view(cmp_index, monkeypatch):
+    import io
+
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.effect_noise((900, 1300), 90).convert("RGB").save(buf, "PNG")
+    app = W.App(preload=False)
+    monkeypatch.setattr(app, "page_png", lambda q: (buf.getvalue(), {}))
+    monkeypatch.setattr(app, "read", lambda q: {
+        "pages": [{"printed_page": "10"}], "geometry": {"width": 100, "height": 200}, "prev": 11, "next": 13,
+        "blocks": [{"id": "x", "bbox": [10, 20, 90, 40]}, {"id": "y", "bbox": [0, 0, 1, 1]}],
+        "hl_blocks": ["x"] if q.get("hl") else []})
+
+    def run(name, **a):
+        return W.MA.run(name, a, W.M, app, W.passage_words, "https://lib.example.org")
+
+    shown = run("show_page", book="aaaa00000001", pdf_page=12, chunk_id=1)
+    assert shown["marked"] and shown["printed_page"] == "10" and "image" not in shown
+    assert shown["page_link"] == "https://lib.example.org/open?book=aaaa00000001&pdf=12&chunk=1"
+    got = run("page_image", book="aaaa00000001", pdf_page=12, chunk_id=1)
+    assert got["boxes"] == [[0.1, 0.1, 0.9, 0.2]] and got["prev"] == 11
+    assert got["image"].startswith("data:image/jpeg;base64,") and len(got["image"]) < 620_000
+    assert run("page_image", book="library/x.md", pdf_page=1)["error"]          # ids only
+    assert run("show_page", book="bbbb00000002", pdf_page=1)["error"]           # not a PDF

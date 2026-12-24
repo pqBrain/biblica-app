@@ -17,6 +17,7 @@ from pathlib import Path
 import filemaker as FM
 
 KEEP_S = 7 * 86400
+PRUNE_EVERY_S = 3600
 MAX_TITLE = 200
 ID_RX = re.compile(r"[A-Za-z0-9_-]{22}")
 NAME = "make_file"
@@ -88,7 +89,7 @@ class ChatFiles:
     def __init__(self, root: Path):
         self.root, self.lock = root, threading.Lock()
 
-    def make(self, args: dict) -> dict:
+    def make(self, args: dict, via: str | None = None) -> dict:
         bad = validate(args)
         if bad:
             return {"error": bad}
@@ -107,7 +108,7 @@ class ChatFiles:
             (d / "content.md").write_text(args["content"], encoding="utf-8")
             (d / "meta.json").write_text(json.dumps({
                 "name": name, "mime": mime, "t": time.time(), "format": args["format"],
-                "title": args["title"].strip(), "version": version,
+                "title": args["title"].strip(), "version": version, "via": via,
                 "replaces": args.get("replaces") if prev else None}), encoding="utf-8")
         return {"url": f"/api/chat/file?id={fid}", "file_id": fid, "name": name,
                 "format": args["format"], "size": len(data), "version": version,
@@ -233,6 +234,35 @@ class ChatFiles:
             return buf.getvalue()
         finally:
             doc.close()
+
+    def used(self, via: str) -> int:
+        """Bytes on disk of the files made through `via`."""
+        total = 0
+        with self.lock:
+            for d in self.root.iterdir() if self.root.is_dir() else []:
+                try:
+                    if json.loads((d / "meta.json").read_text(encoding="utf-8")).get("via") == via:
+                        total += sum(f.stat().st_size for f in d.iterdir())
+                except (OSError, ValueError):
+                    continue
+        return total
+
+    def keep_pruned(self, every: float = PRUNE_EVERY_S) -> threading.Event:
+        """Remove old files now and then every `every` seconds, whether or not anyone makes
+        one; set the returned event to stop."""
+        stop = threading.Event()
+
+        def loop() -> None:
+            while True:
+                try:
+                    with self.lock:
+                        self.prune()
+                except OSError:
+                    pass
+                if stop.wait(every):
+                    return
+        threading.Thread(target=loop, name="prune-files", daemon=True).start()
+        return stop
 
     def prune(self) -> None:
         now = time.time()

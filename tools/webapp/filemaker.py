@@ -33,6 +33,7 @@ from pathlib import Path
 FORMATS = ("pdf", "docx", "xlsx", "pptx", "html")
 MAX_CONTENT = 200_000  # characters
 MAX_TITLE = 200  # characters
+MAX_INLINE = 8_000  # characters of one paragraph read for marks at a time
 
 MIME = {
     "pdf": "application/pdf",
@@ -118,6 +119,14 @@ def _safe_href(url: str) -> str | None:
 
 def inline(text: str, bold: bool = False, italic: bool = False, href: str | None = None) -> list[Run]:
     """Split one line of inline markdown into styled runs."""
+    if len(text) > MAX_INLINE:  # an unclosed mark is searched to the end of the text: keep that short
+        cut = text.rfind(" ", MAX_INLINE // 2, MAX_INLINE) + 1 or MAX_INLINE
+        runs = []
+        while text:
+            runs += inline(text[:cut], bold, italic, href)
+            text = text[cut:]
+            cut = text.rfind(" ", MAX_INLINE // 2, MAX_INLINE) + 1 or MAX_INLINE
+        return runs
     runs: list[Run] = []
     pos = 0
     for m in _INLINE.finditer(text):

@@ -252,3 +252,34 @@ def test_reader_preview_of_each_format(tmp_path):
     assert files.preview(ids["pptx"]) == {"kind": "slides"}
     assert files.preview(ids["html"]) == {"kind": "none"}
     assert files.preview("x" * 22) is None
+
+
+def test_used_space_and_pruning_without_a_new_file(tmp_path, monkeypatch):
+    import time
+
+    import chat_files as CF
+    files = CF.ChatFiles(tmp_path / "files")
+    fid = files.make({"format": "html", "title": "t", "content": "c"}, via="mcp")["file_id"]
+    files.make({"format": "html", "title": "t", "content": "c"})
+    one = files.used("mcp")
+    assert 0 < one == sum(f.stat().st_size for f in (files.root / fid).iterdir())
+    monkeypatch.setattr(CF, "KEEP_S", -1)
+    stop = files.keep_pruned(every=0.05)
+    for _ in range(100):
+        if not any(files.root.iterdir()):
+            break
+        time.sleep(0.05)
+    stop.set()
+    assert not any(files.root.iterdir())
+
+
+def test_long_text_with_unclosed_marks_is_quick():
+    import time
+
+    import filemaker as FM
+    text = "word *a " * 24_000
+    t = time.perf_counter()
+    runs = FM.inline(text)
+    assert time.perf_counter() - t < 15 and "".join(r.text for r in runs) == text
+    long = "x " * 6_000 + "**bold** end"
+    assert [r.text for r in FM.inline(long) if r.bold] == ["bold"]

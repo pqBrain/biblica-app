@@ -25,7 +25,9 @@ export function renderPage(md, hl, r) {
   if (want.size) blocks.forEach((b, i) => { const sc = overlap(words(b.text), want); if (sc > bestSc) { bestSc = sc; best = i; } });
   if (bestSc < 0.2) best = -1;
   const q = STATE.search?.r?.text_query || '';
-  return blocks.map((b, i) => blockHtml(b, i === best, q)).join('');
+  // a whole passage (an MCP link): every block that is part of it (server.py inside())
+  const part = b => { const s = new Set(words(b.text)); return want.size >= 30 && s.size >= 6 && [...s].filter(w => want.has(w)).length >= 0.8 * s.size; };
+  return blocks.map((b, i) => blockHtml(b, i === best || part(b), q)).join('');
 }
 
 export function inline(s, q) {

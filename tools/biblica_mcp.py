@@ -104,8 +104,9 @@ NT_BOOKS = set("Matt Mark Luke John Acts Rom 1Cor 2Cor Gal Eph Phil Col 1Thess 2
                "Titus Phlm Heb Jas 1Pet 2Pet 1John 2John 3John Jude Rev".split())
 
 INSTRUCTIONS = """\
-Biblica is a private library of Bible commentaries (about 520 books on Mark and Matthew, mostly
-in English, Italian, French and German, some Spanish, Latin and others) plus open Bible texts.
+Biblica is a private library of Bible commentaries and studies (mostly on the Gospels, in
+English, Italian, French and German, also Spanish, Latin, Vietnamese and others) plus open Bible
+texts.
 Answer research questions from it, the way a careful exegete would.
 
 Search (tool `search`):

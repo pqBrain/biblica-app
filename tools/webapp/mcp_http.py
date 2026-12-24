@@ -12,7 +12,8 @@ Passages in a result carry links into the web app (`add_links`): `page_link` ope
 the page (through /open, because a sign-in page drops what follows `#`), `pdf_link` the whole PDF. Both need the site's own sign-in. The base address is
 BIBLICA_MCP_LINK_BASE, else https:// and the first public host; without either, no links.
 
-Only the seven read-only library tools are listed and run (no web tools, no file tools). Each
+The seven library tools, plus those of mcp_extra.py (names, citations, catalog, compare, the
+allowlisted Catholic web sources and files; decision 0164). Each
 POST carries one JSON-RPC message and gets a JSON reply; there is no session and no SSE stream.
 """
 from __future__ import annotations
@@ -25,17 +26,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlencode
 
+import mcp_app as A
+import mcp_extra as X
 from providers import tools as T
 
 PATH = "/mcp"
-MAX_BODY = 100_000
+MAX_BODY = 1_000_000                # make_file carries a whole document (UTF-8, escaped)
 MAX_CALLS = 2                       # tool calls at once: the models run on the CPU
 PROTOCOL = "2025-06-18"
-LINK_NOTE = ("\n\nLinks: when a passage you use has `page_link`, put that link next to its citation "
-             "in your answer, so the reader can open the page; give `pdf_link` (the whole book) "
-             "when the user asks for the file. Copy links exactly; never write one yourself. "
-             "Without a link in the result, give none.")
-
+LINK_NOTE = ("\n\nLinks: put a passage's `page_link` next to its citation; give `pdf_link` (the whole "
+             "book) when asked for the file. Copy links exactly, never write one.")
 
 def link_base(public: tuple[str, ...] = (), env=None) -> str | None:
     env = os.environ if env is None else env
@@ -66,6 +66,9 @@ def add_links(out, base: str | None, books: dict, book=None):
     if isinstance(pdf, str) and pdf.split("-")[0].isdigit():
         pdf = int(pdf.split("-")[0])
     where = {"book": book}
+    cid = out.get("chunk_id", out.get("id"))             # the passage: /open highlights it
+    if isinstance(cid, int) and ("pdf_page" in out or "pdf_pages" in out):
+        where["chunk"] = cid
     if isinstance(pdf, int):
         where["pdf"] = pdf
     elif isinstance(out.get("line"), int):
@@ -76,45 +79,84 @@ def add_links(out, base: str | None, books: dict, book=None):
     return res
 
 
-def handle(msg: dict, run) -> dict | None:
+def check(spec: dict, args) -> str | None:
+    """None when `args` fit the schema of an extra tool, else a short reason."""
+    if not isinstance(args, dict):
+        return "arguments must be an object"
+    if unknown := set(args) - set(spec["input_schema"].get("properties", {})):
+        return f"unknown arguments: {', '.join(sorted(unknown))}"
+    try:
+        import jsonschema
+    except ImportError:                      # pragma: no cover  (a dependency of server.py)
+        return None
+    try:
+        jsonschema.validate(args, spec["input_schema"])
+    except jsonschema.ValidationError as e:
+        return f"invalid arguments: {e.message[:200]}"
+    return None
+
+
+def handle(msg: dict, run, extra: list[dict] | None = None) -> dict | None:
     """The reply to one JSON-RPC message (None for a notification). `run(name, args)` answers a
     validated tool call."""
     mid, method, params = msg.get("id"), msg.get("method"), msg.get("params")
+    extra = X.specs(False) if extra is None else extra
+    by = {t["name"]: t for t in extra}
+    listed = [t for t in T.tools(web=False) if t["name"] in T.NAMES] + extra
     params = params if isinstance(params, dict) else {}
     if mid is None:
         return None
     if method == "initialize":
         res = {"protocolVersion": params.get("protocolVersion") or PROTOCOL,
-               "capabilities": {"tools": {"listChanged": False}},
+               "capabilities": {"tools": {"listChanged": False}, "resources": {"listChanged": False}},
                "serverInfo": {"name": "biblica", "version": "1"},
-               "instructions": T.instructions() + LINK_NOTE}
+               "instructions": T.instructions() + LINK_NOTE + X.GUIDE}
     elif method == "ping":
         res = {}
     elif method == "tools/list":
         res = {"tools": [{"name": t["name"], "description": t["description"]
                           + (LINK_NOTE if t["name"] in ("search", "read", "positions") else ""),
                           "inputSchema": t["input_schema"],
-                          "annotations": {"readOnlyHint": True}}
-                         for t in T.tools(web=False) if t["name"] in T.NAMES]}
+                          "annotations": {"readOnlyHint": t["name"] != "make_file"},
+                          **({"_meta": t["_meta"]} if "_meta" in t else {})}
+                         for t in listed]}
+    elif method == "resources/list":
+        res = {"resources": A.resources()}
+    elif method == "resources/read":
+        res = A.read_resource(str(params.get("uri") or ""))
+        if res is None:
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32002, "message": "no such resource"}}
     elif method == "tools/call":
         name, args = str(params.get("name") or ""), params.get("arguments") or {}
-        bad = T.validate(name, args) if name in T.NAMES else f"unknown tool {name!r}"
+        if name in T.NAMES or (name in X.CHAT_TOOLS and name in by):
+            bad = T.validate(name, args)
+        else:
+            bad = check(by[name], args) if name in by else f"unknown tool {name!r}"
         try:
             out = {"error": bad} if bad else run(name, args)
         except Exception as e:  # noqa: BLE001  the model sees that the call failed
             out = {"error": f"the library could not answer: {type(e).__name__}"}
-        res = {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}],
-               "isError": bool(isinstance(out, dict) and out.get("error"))}
+        failed = bool(isinstance(out, dict) and out.get("error"))
+        if name == "page_image" and not failed:       # the image goes to the view, not into text
+            res = {"content": [{"type": "text", "text": "page image"}], "structuredContent": out,
+                   "isError": False}
+        else:
+            res = {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}],
+                   "isError": failed}
+            if name == "show_page" and not failed:
+                res["structuredContent"] = out
     else:
         return {"jsonrpc": "2.0", "id": mid,
                 "error": {"code": -32601, "message": f"no method {method}"}}
     return {"jsonrpc": "2.0", "id": mid, "result": res}
 
 
-def make_handler(token: str, run):
+def make_handler(token: str, run, extra: list[dict] | None = None):
     calls = threading.BoundedSemaphore(MAX_CALLS)
 
     def limited(name: str, args: dict):
+        if name in X.CHAT_TOOLS + A.TOOLS_APP:      # no models: a slow web page must not hold a search
+            return run(name, args)
         with calls:
             return run(name, args)
 
@@ -172,7 +214,7 @@ def make_handler(token: str, run):
             if not isinstance(msg, dict):
                 return self.reply(400, {"jsonrpc": "2.0", "id": None,
                                         "error": {"code": -32700, "message": "parse error"}})
-            out = handle(msg, limited)
+            out = handle(msg, limited, extra)
             if out is None:
                 return self.reply(202)
             self.reply(200, out)
@@ -180,7 +222,7 @@ def make_handler(token: str, run):
     return Handler
 
 
-def start(run, env=None, log=print) -> ThreadingHTTPServer | None:
+def start(run, env=None, log=print, extra: list[dict] | None = None) -> ThreadingHTTPServer | None:
     """Start the listener in a background thread when the environment asks for it. A bad or
     missing setting leaves it off and says why; it never stops the web server."""
     env = os.environ if env is None else env
@@ -191,7 +233,7 @@ def start(run, env=None, log=print) -> ThreadingHTTPServer | None:
         token = Path(file or "").read_text(encoding="utf-8").strip()
         if len(token) < 32:
             raise ValueError("the token is shorter than 32 characters")
-        srv = ThreadingHTTPServer(("127.0.0.1", int(port or "")), make_handler(token, run))
+        srv = ThreadingHTTPServer(("127.0.0.1", int(port or "")), make_handler(token, run, extra))
     except (OSError, ValueError, OverflowError) as e:     # OverflowError: port > 65535
         log(f"MCP listener is off: {e if isinstance(e, ValueError) else type(e).__name__}")
         return None
