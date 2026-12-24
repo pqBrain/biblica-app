@@ -39,6 +39,40 @@ def ro_uri(path: str | Path, mode: str = "ro") -> str:
     return f"file:{quote(s, safe='/:')}?mode={mode}"
 
 
+_COUNTS: dict[str, tuple] = {}
+
+
+def _db_state(path: str) -> tuple | None:
+    """What changes with every commit to a SQLite file: size, modification time and the file
+    change counter of its header (bytes 24-27). None when it cannot tell: no file, or a WAL file
+    with content (commits then do not touch the header)."""
+    try:
+        wal = path + "-wal"
+        if os.path.exists(wal) and os.path.getsize(wal):
+            return None
+        st = os.stat(path)
+        with open(path, "rb") as f:
+            return st.st_ino, st.st_size, st.st_mtime_ns, f.read(28)[24:]
+    except OSError:
+        return None
+
+
+def chunk_counts(con, schema: str = "main") -> tuple[int, int]:
+    """(number of chunks, largest id) of `schema`.chunks, counted once per state of the file.
+    The count scans a whole index (about 0.3 s for 3.6 million chunks on the cloud server) and
+    one search asks for it 9 to 16 times. Never from the cache inside a transaction or for an
+    in-memory index."""
+    path = next((r[2] for r in con.execute("pragma database_list") if r[1] == schema), "") or ""
+    state = _db_state(path) if path and not con.in_transaction else None
+    got = _COUNTS.get(path)
+    if state and got and got[0] == state:
+        return got[1]
+    n = tuple(con.execute(f"select count(*), coalesce(max(id), 0) from {schema}.chunks").fetchone())
+    if state and state == _db_state(path):               # nobody wrote while it counted
+        _COUNTS[path] = (state, n)
+    return n
+
+
 def pick_device(torch=None, prefer: str = "auto") -> tuple[str, bool]:
     """(device, fp16): MPS, then CUDA, then CPU (fp32). `prefer` other than "auto" is kept
     (fp16 only on a GPU). BIBLICA_DEVICE overrides "auto"."""

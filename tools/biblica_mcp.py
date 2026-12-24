@@ -90,7 +90,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 import libsearch as LS  # noqa: E402
-from oscompat import ro_uri, torch_threads  # noqa: E402
+from oscompat import chunk_counts, ro_uri, torch_threads  # noqa: E402
 
 SNIPPET = 400
 MAX_K = 50
@@ -314,7 +314,7 @@ def _index_counts(idx: Path) -> tuple[int, int, int]:
     """(chunks, largest chunk id, files) of an index, read-only, without sqlite-vec."""
     c = sqlite3.connect(ro_uri(idx), uri=True)
     try:
-        n, mx = c.execute("select count(*), coalesce(max(id), 0) from chunks").fetchone()
+        n, mx = chunk_counts(c)
         nf = c.execute("select count(*) from files").fetchone()[0]
         return n, mx, nf
     finally:

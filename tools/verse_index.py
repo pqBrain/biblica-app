@@ -43,7 +43,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-from oscompat import ro_uri  # noqa: E402
+from oscompat import chunk_counts, ro_uri  # noqa: E402
 import bibleref as BR  # noqa: E402
 from libsearch import MARKER_RE  # noqa: E402
 
@@ -230,7 +230,7 @@ def open_index(src: Path | str, path: Path | str | None = None) -> sqlite3.Conne
     c = sqlite3.connect(ro_uri(f), uri=True, check_same_thread=False)
     meta = {k: json.loads(v) for k, v in c.execute("select k, v from meta")}
     s = sqlite3.connect(ro_uri(src), uri=True)
-    n, mx = s.execute("select count(*), coalesce(max(id), 0) from chunks").fetchone()
+    n, mx = chunk_counts(s)
     s.close()
     if meta.get("version") != VERSION or meta.get("chunks") != n or meta.get("max_id") != mx:
         c.close()

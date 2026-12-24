@@ -99,7 +99,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import libsearch as LS  # noqa: E402
-from oscompat import pick_device, ro_uri, torch_threads  # noqa: E402
+from oscompat import chunk_counts, pick_device, ro_uri, torch_threads  # noqa: E402
 from chunk import est_tokens  # noqa: E402
 
 CHUNKER = "md-1"
@@ -792,6 +792,7 @@ class Filters:
 
 KNN_DEFAULT = os.environ.get("BIBLICA_KNN", "bin")
 KNN_CAND = 4000
+KNN_READERS = 8                    # threads reading the candidates' vectors
 VECQ_VERSION = "vecq-1"
 _VECQ: dict[str, tuple] = {}
 _VECQ_WARNED: set[str] = set()
@@ -1143,15 +1144,24 @@ def knn_bin(con, vq, qv, k: int, paths: list[str] | None) -> list[tuple[int, flo
         cand = ids[np.argpartition(dist, c - 1)[:c]] if c < len(ids) else ids
     if not len(cand):
         return []
-    # a connection per query (under a ms), never cached: an open file stays locked on Windows
-    fc = sqlite3.connect(ro_uri(fpath), uri=True)
-    got, cl = [], [int(x) for x in cand]
-    try:
-        for i in range(0, len(cl), 900):                   # SQLite's variable limit
-            part = cl[i:i + 900]
-            got += fc.execute(f"select id, v from f16 where id in ({','.join('?' * len(part))})", part).fetchall()
-    finally:
-        fc.close()
+    # Several readers: on a network disk each small read waits, so one reader is slow (P8.49).
+    # A connection per part (under a ms), never cached: an open file stays locked on Windows.
+    cl = sorted(int(x) for x in cand)
+    size = min(900, max(1, -(-len(cl) // KNN_READERS)))     # 900: SQLite's variable limit
+
+    def read(part: list[int]) -> list:
+        fc = sqlite3.connect(ro_uri(fpath), uri=True)
+        try:
+            return fc.execute(f"select id, v from f16 where id in ({','.join('?' * len(part))})", part).fetchall()
+        finally:
+            fc.close()
+    parts = [cl[i:i + size] for i in range(0, len(cl), size)]
+    if len(parts) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(KNN_READERS) as ex:
+            got = [r for rows in ex.map(read, parts) for r in rows]
+    else:
+        got = read(parts[0])
     rid = np.array([r for r, _ in got], dtype=np.int64)
     m = np.frombuffer(b"".join(v for _, v in got), dtype=np.float16).reshape(len(got), DIM)
     sc = m.astype(np.float32) @ np.asarray(qv, dtype=np.float32)
@@ -1379,7 +1389,7 @@ def chunk_sample(con) -> dict:
     depends only on the chunk texts, not on row ids: an incremental reindex that appends new
     ids no longer swaps the sample (P6.0i, case df-sample-tied-to-chunk-ids). A chunk whose
     text did not change stays in or out of the sample."""
-    n, mx = con.execute("select count(*), coalesce(max(id), 0) from chunks").fetchone()
+    n, mx = chunk_counts(con)
     db = next((r[2] for r in con.execute("pragma database_list") if r[1] == "main"), "")
     key = (db or id(con), n, mx)
     if key not in _SAMPLES:
@@ -1810,8 +1820,8 @@ def fts_path(db: Path | str) -> Path:
     return db.with_name(db.stem + ".fts5.sqlite")
 
 
-def _index_stamp(con) -> dict:
-    n, mx = con.execute("select count(*), coalesce(max(id), 0) from chunks").fetchone()
+def _index_stamp(con, schema: str = "main") -> dict:
+    n, mx = chunk_counts(con, schema)
     return {"chunks": n, "max_id": mx}
 
 
@@ -1951,22 +1961,12 @@ def fts_connect(db_file: str) -> sqlite3.Connection:
     c = sqlite3.connect(ro_uri(f), uri=True, check_same_thread=False)
     c.execute("attach database ? as m", (ro_uri(db_file),))
     meta = {k: json.loads(v) for k, v in c.execute("select k, v from meta")}
-    now = _index_stamp(_AttachedChunks(c))
+    now = _index_stamp(c, "m")
     if meta.get("version") not in FTS_VERSIONS or any(meta.get(k) != now[k] for k in now):
         c.close()
         raise FtsMissing(f"FTS table {f} is stale ({ {k: meta.get(k) for k in now} } vs {now}); "
                          f"rebuild it with `semsearch.py fts-index --db {db_file}`")
     return c
-
-
-class _AttachedChunks:
-    """`_index_stamp` over the attached index (`m.chunks`)."""
-
-    def __init__(self, c):
-        self.c = c
-
-    def execute(self, sql, *a):
-        return self.c.execute(sql.replace(" from chunks", " from m.chunks"), *a)
 
 
 # ---------------------------------------------------------------- Greek/Hebrew lemmas (P7.3)

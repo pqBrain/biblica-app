@@ -216,3 +216,28 @@ def test_stop_group_ends_the_leader_and_its_orphaned_children(tmp_path):
         time.sleep(0.1)
     else:
         raise AssertionError(f"child {child} survived stop_group")
+
+
+def test_chunk_counts_follow_every_commit(tmp_path):
+    """P8.49: the cached count is dropped by any commit, never used inside a transaction, and
+    works on an attached schema."""
+    import sqlite3
+    f = tmp_path / "i.sqlite"
+    w = sqlite3.connect(f)
+    w.execute("create table chunks(id integer primary key, t text)")
+    w.execute("insert into chunks values (5, 'a')")
+    w.commit()
+    r = sqlite3.connect(f)
+    assert OSC.chunk_counts(r) == OSC.chunk_counts(r) == (1, 5)
+    for i in range(6, 40):                       # quick commits, same file size
+        w.execute("insert into chunks values (?, 'b')", (i,))
+        assert OSC.chunk_counts(w) == (i - 4, i)   # its own uncommitted row
+        w.commit()
+        assert OSC.chunk_counts(r) == (i - 4, i)
+    m = sqlite3.connect(":memory:")
+    m.execute("attach database ? as m", (str(f),))
+    assert OSC.chunk_counts(m, "m") == (35, 39)
+    seen = []
+    r.set_trace_callback(seen.append)
+    OSC.chunk_counts(r)
+    assert not any("count(" in s for s in seen)
