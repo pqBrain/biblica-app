@@ -654,8 +654,8 @@ def test_chat_history_opt_out(open_page, server):
 def test_admin_page_on_localhost(open_page, server):
     p = open_page()
     page = p.page
-    page.goto(p.base + "/admin")
-    expect(page.locator("h1")).to_contain_text("Admin")
+    page.goto(p.base + "/#/admin/ai")
+    expect(page.locator("#adm-back")).to_be_visible(timeout=15000)
     expect(page.locator("#who")).to_have_text("local")
     expect(page.locator("#order li")).to_have_count(5)          # P8.3p: + openai, gemini, openai_compat
     key = "sk-ant-api03-" + "e2eTEST" * 8 + "wxyz"

@@ -109,7 +109,7 @@ def test_without_the_worker_the_tree_shows_the_map_alone(open_page):
     calls = []
     page.on("request", lambda r: "/admin/api/" in r.url and calls.append(r.url))
     routes(page, [])
-    page.goto(p.base + "/admin#/sources")
+    page.goto(p.base + "/#/admin/sources")
     expect(page.locator(".card.src")).to_be_visible(timeout=15000)
     expect(page.locator(".ot-note")).to_contain_text("Cloudflare")
     expect(page.locator(".sr-dir")).to_have_count(2)
@@ -122,7 +122,7 @@ def test_one_tree_with_ocr_state_and_priority(open_page):
     page.add_init_script("localStorage.setItem('biblica.workerApi', '1'); localStorage.setItem('biblica.chat.lang', '\"vi\"')")
     posted = []
     routes(page, posted)
-    page.goto(p.base + "/admin#/sources")
+    page.goto(p.base + "/#/admin/sources")
     card = page.locator(".card.src")
     expect(card.locator(".sr-dir")).to_have_count(2, timeout=15000)
     # one card, one legend: no separate OCR queue section any more
@@ -157,7 +157,7 @@ def test_one_tree_with_ocr_state_and_priority(open_page):
     # the legend filters the rows; search finds a book in the folders below
     page.click('.src-legend [data-st="done"]')
     expect(card.locator(".sr-file")).to_have_count(1)
-    page.goto(p.base + "/admin#/sources")
+    page.goto(p.base + "/#/admin/sources")
     # wait for the root redraw (a hash change only): typing into the old view's box would be lost
     expect(card.locator(".sr-dir")).to_have_count(2)
     expect(card.locator(".src-f.on")).to_have_count(0)
@@ -174,7 +174,7 @@ def test_a_folder_or_file_not_in_the_queue_can_be_asked_for(open_page):
     page.add_init_script("localStorage.setItem('biblica.workerApi', '1'); localStorage.setItem('biblica.chat.lang', '\"vi\"')")
     posted = []
     routes(page, posted)
-    page.goto(p.base + "/admin#/sources")
+    page.goto(p.base + "/#/admin/sources")
     card = page.locator(".card.src")
     f = card.locator(".sr-file").first
     sel = f.locator("select[data-prio]")

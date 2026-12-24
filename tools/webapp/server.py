@@ -831,6 +831,11 @@ class App:
                 "data_version": (dv := M.data_version()), "data_release": data_release(dv),
                 "generation": M.state().gen, "update": self.update_brief()}
 
+    def machine(self) -> dict:
+        """P8.48, GET /api/admin/machine: this server, for the admin area's Servers tab."""
+        dv = M.data_version()
+        return {"app_version": APP_VERSION, "data_version": dv, "data_release": data_release(dv), "started": round(self.t0)}
+
     def update_brief(self) -> dict | None:
         """The updater's state for the UI banner (P8.5e): state, the last event, when."""
         try:
@@ -1458,6 +1463,7 @@ CLIENT_GONE = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)
 def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = (), require_key: bool = False):
     """`require_key` (opt-in, decision 0051 makes the public site open): public requests need
     the access key `token` through /login, as under decision 0050."""
+    ADMIN.MACHINE = app.machine
     routes = {"/api/status": app.status, "/api/search": app.search, "/api/read": app.read,
               "/api/cite": app.cite, "/api/passage_map": app.passage_map,
               "/api/bible_text": app.bible_text, "/api/bible_chapter": app.bible_chapter, "/api/book": app.book, "/api/compare": app.compare,

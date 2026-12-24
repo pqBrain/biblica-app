@@ -3,7 +3,7 @@
    pages of their own. Biblica AI stays in the right panel on every page. */
 import { Bible } from './bible.js';
 import { enterAsk } from './chat/panel.js';
-import { $, $$ } from './dom.js';
+import { $, $$, toast } from './dom.js';
 import { DOCK, MQ, applyLayout, bump, saveUi } from './layout.js';
 import { Settings } from './settings.js';
 import { Sources } from './sources.js';
@@ -19,9 +19,17 @@ export function route() {
   if (name === 'pipeline') { location.replace('#/sources?pipeline=1'); return; }
   // P8.16: with the roles on, Library sources, the pipeline and Settings are tabs of /admin; a reader goes to Library
   if (ME.enforce && ['settings', 'sources', 'pipeline'].includes(name)) {
-    if (ME.role === 'admin') location.replace('/admin#/' + name + (qs ? '?' + qs : '')); else location.replace('#/search');
+    location.replace(ME.role === 'admin' ? '#/admin/' + name + (qs ? '?' + qs : '') : '#/search');
     return;
   }
+  // P8.48: the admin area is part of the app, in the same tab
+  const adm = name === 'admin' || name.startsWith('admin/');
+  if (adm && ME.role !== 'admin') { location.replace('#/search'); return; }
+  $('#shell').classList.toggle('adm-mode', adm);
+  $('.side .brand').setAttribute('href', adm ? SS.get('appHash') || '#/search' : '#/search');
+  if (adm) { openAdmin(name, params); return; }
+  if (MANAGE) MANAGE.leaveAdmin();
+  SS.set('appHash', h);
   const ws = !['settings', 'sources', 'pipeline', 'bible'].includes(name);   // search, read, ask, verse (P8.3s) and unknown routes
   // the pages (Verse, Settings); the three panes' switches are set by applyLayout
   // P8.3s: two pages in the top bar, Library (search, read, ask) and Verse workspace
@@ -50,6 +58,26 @@ export function route() {
   if (name === 'bible') { Bible(params); return; }      // unlocks the scroll itself, once drawn
   if (name === 'sources') Sources(params); else Settings(params);
   SCROLL.locked = false;
+}
+/** the admin module, loaded the first time an administrator opens the admin area: a reader's browser never asks for it
+ * @type {typeof import('./manage.js') | null} */
+let MANAGE = null;
+/** @param {string} name @param {Record<string, string>} params */
+async function openAdmin(name, params) {
+  $$('[data-nav]').forEach(a => { const on = a.dataset.nav === 'admin'; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  if ($('#rp-float')) $('#rp-float').hidden = true;
+  DOCK.over = false;
+  leaveWorkspace();
+  document.onkeydown = null;
+  SCROLL.locked = true;
+  window.scrollTo(0, 0);
+  if ($('#ws')) $('#ws').remove();
+  applyLayout();
+  SCROLL.locked = false;
+  const at = location.hash;
+  try { MANAGE = MANAGE || await import('./manage.js'); }
+  catch (e) { toast(e.message); return; }
+  if (location.hash === at) MANAGE.Admin(name, params);
 }
 window.addEventListener('hashchange', e => {
   // keep the scroll of the page we leave (the debounced save may not have run yet)

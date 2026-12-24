@@ -1,0 +1,99 @@
+/* The admin area inside the app (P8.48). Loaded with the app's own stylesheets and drawn with their colours,
+   type and dark theme; everything here is under .adm (the tabs drawn by manage.js) or the strip #adm-bar. */
+.adm {
+  --err-bg: color-mix(in srgb, var(--err) 12%, var(--panel));
+  max-width: 1100px; margin: 0 auto; font: 15px/1.5 var(--sans); overflow-wrap: anywhere;
+}
+.adm .grow { flex: 1 }
+.adm section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px }
+.adm section.card h2 { margin: 0 0 8px; font-size: 16px }
+.adm .small { font-size: 14px } .adm .mute { color: var(--mute) }
+.adm .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 }
+.adm label.f { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--ink2); min-width: 0 }
+.adm input, .adm select, .adm textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink) }
+.adm input:focus, .adm select:focus, .adm textarea:focus { outline: 2px solid var(--acc-bg); border-color: var(--acc) }
+.adm input.key { width: min(520px, 100%); font-family: ui-monospace, Menlo, monospace }
+.adm .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; cursor: pointer }
+.adm .btn:hover { border-color: var(--mute) } .adm .btn.sm { height: 28px; padding: 0 8px; font-size: 14px }
+.adm .btn.primary { background: var(--acc-solid, var(--acc)); border-color: var(--acc-solid, var(--acc)); color: #fff }
+.adm .btn.danger { color: var(--err); border-color: #E7B7B2 }
+.adm .btn:disabled { opacity: .5; cursor: default }
+.adm .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 14px; background: var(--line2); color: var(--ink2) }
+.adm .pill.ok { background: var(--ok-bg); color: var(--ok) } .adm .pill.err { background: var(--err-bg); color: var(--err) }
+.adm .pill.warn { background: var(--warn-bg); color: var(--warn) }
+.adm table { width: 100%; border-collapse: collapse; font-size: 14px }
+.adm th, .adm td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line2); vertical-align: top }
+.adm th { color: var(--mute); font-weight: 600 } .adm td.num, .adm th.num { text-align: right; font-variant-numeric: tabular-nums }
+.adm .scroll { overflow-x: auto }
+.adm ol.order { list-style: none; margin: 0; padding: 0 } .adm ol.order li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line2) }
+.adm ol.order li b { min-width: 120px } .adm ol.order .acts { display: flex; gap: 6px; margin-left: auto }
+.adm .bar { height: 8px; background: var(--acc); border-radius: 4px; min-width: 1px }
+.adm .stats { display: flex; flex-wrap: wrap; gap: 12px } .adm .stat { padding: 10px 14px; border: 1px solid var(--line2); border-radius: 10px; min-width: 140px }
+.adm .stat b { display: block; font-size: 20px }
+.adm .conv { white-space: pre-wrap; padding: 8px 10px; border-radius: 8px; background: var(--bg); margin: 4px 0 }
+.adm .conv.q { background: var(--acc-bg) }
+.adm .result { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bg); font-size: 13px }
+.adm code { font-size: 14px; overflow-wrap: anywhere; word-break: break-word }
+.adm .conv { overflow-wrap: anywhere }
+@media (max-width: 640px) {
+  .adm ol.order .acts { margin-left: 0; flex-basis: 100% }
+  .adm section.card { padding: 12px }
+  .adm .row > .grow { display: none }
+  .adm .bar { max-width: 100% }
+}
+@media (pointer: coarse) {
+  .adm .btn, .adm .btn.sm, .adm .subtabs button { min-height: 40px; height: auto; min-width: 40px }
+  .adm input, .adm select, .adm textarea { font-size: 16px; min-height: 40px }
+  .adm select { -webkit-appearance: none; appearance: none; height: 40px; padding: 0 32px 0 10px;
+    background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%235F6877' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 10px center }
+  .adm label.row input[type=checkbox] { width: 20px; height: 20px }
+  .adm label.row { min-height: 40px }
+}
+.adm .kname { min-width: 90px } .adm .btn.end { align-self: flex-end } .adm td.barcell { width: 120px }
+@media (max-width: 640px) { .adm td.barcell { width: 100% } }
+@media (max-width: 900px) {
+  .adm table.cards, .adm table.cards tbody, .adm table.cards tr, .adm table.cards td { display: block; width: 100% }
+  .adm table.cards tr.h { display: none }
+  .adm table.cards tr { padding: 8px 0; border-bottom: 1px solid var(--line) }
+  .adm table.cards td { border: 0; padding: 2px 0; text-align: left }
+  .adm table.cards td[data-l]::before { content: attr(data-l) ": "; color: var(--mute) }
+  .adm table.cards td.num { text-align: left }
+  .adm td.barcell { width: 100% }
+}
+.adm .subtabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px }
+.adm .subtabs button { border: 1px solid var(--line); background: var(--panel); padding: 5px 12px; border-radius: 999px; font: inherit; font-size: 14px; color: var(--ink2); cursor: pointer }
+.adm .subtabs button[aria-selected="true"] { background: var(--acc-bg); color: var(--acc); border-color: var(--acc); font-weight: 600 }
+.adm .srv-dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 8px 0 12px } .adm .srv-dl dt { color: var(--mute) } .adm .srv-dl dd { margin: 0 }
+.adm .proc { padding: 8px 0; border-top: 1px solid var(--line2) } .adm .proc p { margin: 2px 0 }
+.adm #srv-cmd .pill { border-radius: 8px }
+#toast.bad { background: var(--err) }
+
+/* the strip under the top bar: back to the app, the tabs */
+#adm-bar { flex: 0 0 100%; box-sizing: border-box; position: sticky; top: calc(var(--sa-t, 0px) + var(--top-h)); z-index: 26; display: flex; align-items: center; gap: 12px;
+  padding: 6px 28px; background: var(--panel); border-bottom: 1px solid var(--line); font: 15px/1.5 var(--sans) }
+#adm-bar a { text-decoration: none; white-space: nowrap }
+.adm-back { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--acc-ink); font-weight: 600 }
+.adm-back:hover { background: var(--acc-bg) }
+.adm-tabs { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none }
+.adm-tabs::-webkit-scrollbar { display: none }
+.adm-tabs a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 10px; border-radius: 8px; color: var(--ink2) }
+.adm-tabs a:hover { background: var(--line2) }
+.adm-tabs a[aria-selected="true"] { background: var(--acc-bg); color: var(--acc-ink) }
+.adm-who { margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+/* the reader's panes are not part of the admin area */
+#shell.adm-mode .dock, #shell.adm-mode .panes, #shell.adm-mode .rail { display: none !important }
+.adm-mode + .tabbar { display: none !important }
+@media (max-width: 900px) { .adm-who { display: none } }
+@media (max-width: 720px) {
+  #adm-bar { position: static; flex-wrap: wrap; gap: 6px; padding: 6px 10px }
+  .adm-tabs { flex: 1 1 100%; flex-wrap: wrap; overflow: visible }
+}
+@media (max-height: 480px) { #adm-bar { position: static } }
+@media (pointer: coarse) { .adm-back, .adm-tabs a { min-height: 40px } .adm-tabs a { min-width: 40px; justify-content: center } }
+/* the views of the main app on a phone: the text and the tap targets of the admin audit (14 px, 40 px) */
+@media (max-width: 899px), (pointer: coarse) {
+  #shell.adm-mode main#view :is(th, td, td a, .pl-k, .pl-v, .pl-s, .pl-src, .pl-fresh, .src-crumbs span, .src-crumbs a, .src-f, .src-f .tab, .src-fn, .chip, .small, .mute, label, summary, li, dd, dt, .st-foot, .st-desc, p, a.pl-more) { font-size: 14px }
+  #shell.adm-mode main#view :is(a.src-f, a.pl-more, .src-crumbs a, td a) { display: inline-flex; align-items: center; min-height: 40px }
+}
+.adm-mode #view > .page-h { max-width: none; margin-inline: 0 }

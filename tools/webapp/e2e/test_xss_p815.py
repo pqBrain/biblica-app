@@ -177,12 +177,12 @@ def test_hostile_sources_and_admin_rows_render_as_text(pg):
     assert SHOWN in page.locator(".card.src").inner_text()
     assert_inert(page)
     assert violations(page) == []
-    # the admin page (its own CSP, the same policy name)
+    # the admin page 
     rows = {"rows": [{"t": 1700000000, "provider": HOSTILE, "model_id": HOSTILE, "tools": [HOSTILE], "error": HOSTILE,
                       "lang": HOSTILE, "ip_hash": HOSTILE, "tokens": {"input": 1, "output": 2}, "billed": True, "cost_usd": 0.1,
                       "kind": HOSTILE, "test": True}]}
     page.route("**/api/admin/logs?*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(rows)))
-    page.goto(pg.base + "/admin#logs")
+    page.goto(pg.base + "/#/admin/logs")
     page.wait_for_selector("#lrows table")
     assert SHOWN in page.locator("#lrows").inner_text()
     assert_inert(page)
@@ -228,7 +228,7 @@ def test_every_view_loads_without_trusted_types_violations(pg):
         page.wait_for_selector("#side-status .dot", state="attached")
         page.wait_for_timeout(400)
         assert violations(page) == [], (v, violations(page))
-    page.goto(pg.base + "/admin")
+    page.goto(pg.base + "/#/admin")
     page.wait_for_selector("#tabs a[data-tab]")
     for tab in ("sources", "settings", "logs", "users", "ai"):
         page.click(f'#tabs [data-tab="{tab}"]')

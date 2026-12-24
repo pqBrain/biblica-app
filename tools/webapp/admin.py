@@ -12,7 +12,8 @@ with the switch `access.enforce` on, access.py decides: the role admin):
 - everything else gets 403.
 Team, AUD and emails live in the local admin.json (next to web.json), never in the repo.
 
-    GET  /admin                         the page (static/admin.html, admin.js, admin.css)
+    GET  /admin                         P8.48: sends old links to the admin area of the app (/#/admin)
+    GET  /api/admin/machine             P8.48: this server (version, data, start) and what the processing machines delivered
     GET  /api/admin/state               config, masked keys, providers, today's spend
     POST /api/admin/config              {order, model, effort, cap_usd_day, ip_per_hour, export,
                                          provider_cfg: {provider, model?, effort?, base_url?}}
@@ -472,6 +473,27 @@ def state(chat_service) -> dict:
             "prices": _prices(), "history": bool(chat_service and chat_service.history)}
 
 
+# P8.48: set by server.py: () -> {"app_version", "data_version", "data_release", "started"}
+MACHINE = None
+
+
+def deliveries() -> list[dict]:
+    """What the book-processing machines sent to this server, newest first: one JSON file per machine in
+    BIBLICA_DELIVERIES, {"books": <epoch>, "small": <epoch>}, written by the push (never by this server)."""
+    d = os.environ.get("BIBLICA_DELIVERIES")
+    out = []
+    for f in sorted(Path(d).glob("*.json"))[:50] if d else []:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,39}", f.stem):
+            continue
+        try:
+            j = json.loads(f.read_text(encoding="utf-8")[:4000])
+            out += [{"machine": f.stem, "what": k, "at": int(j[k])} for k in ("books", "small")
+                    if isinstance(j.get(k), (int, float))]
+        except (OSError, ValueError, AttributeError):
+            continue
+    return sorted(out, key=lambda x: -x["at"])
+
+
 def _prices() -> dict:
     from providers.base import prices
     return prices()
@@ -490,6 +512,8 @@ def handle_get(h, path: str, qs: dict, chat_service) -> bool:
     hist = chat_service.history if chat_service else None
     if path == "/api/admin/state":
         h.jsend(200, {**state(chat_service), "user": user})
+    elif path == "/api/admin/machine":
+        h.jsend(200, {**(MACHINE() if MACHINE else {}), "deliveries": deliveries()})
     elif path == "/api/admin/users":
         import access
         h.jsend(200, {**access.users_state(), "me": user})

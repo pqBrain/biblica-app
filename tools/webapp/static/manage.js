@@ -1,22 +1,23 @@
-/* Biblica admin page (P8.3l, P8.16, P8.20): one page for everything an administrator does. The menu
-   is the one admin menu shared with the always-on Worker's pages (tools/admin-worker/src/nav.ts; same
-   items, order, markup and CSS, test_admin_nav.py): Máy chủ (the Worker's page, so only when this page
-   is reached through it as /admin/server), Library sources (the main app's view: the OCR tree with
-   priorities, the pipeline, the OneDrive map; the old Pipeline tab and the Worker's queue and progress
-   tabs open it), AI (providers, keys, limits), Logs (questions, events, the access log, usage, history
-   and feedback), Settings (the main app's view) and Users (who is an administrator, with the change
-   history). Vietnamese and English. Talks to /api/admin/*
-   and the views' own endpoints (403 without Cloudflare Access, or for a reader). A key is sent
-   once on Save and never shown again: only its mask. */
+/* The admin area of the app (P8.48; before that a page of its own, P8.3l): Servers, Library sources, AI
+   (providers, keys, limits), Logs (questions, events, the access log, usage, history and feedback), Settings and Users.
+   Routes #/admin/<tab>[/<sub>] of the one page, in the same tab as the reader. The strip under the top bar
+   (#adm-bar) holds "Back to the app" and the tabs; the tabs draw in #view.
+   Loaded by router.js only for an administrator. That is not the protection: the server checks the role on every
+   /api/admin/* request (access.py) and the Worker on every /admin/api/* request, also for a page already open.
+   The files are not called admin.*: on the site every path that starts with /admin belongs to the Worker.
+   A key is sent once on Save and never shown again: only its mask. */
 import { escapeHtml as esc, setHTML } from './html.js';
-import { UILANG, setLang } from './i18n.js';
+import { view } from './dom.js';
+import { UILANG } from './i18n.js';
+import { drawServers } from './servers.js';
 import { Settings } from './settings.js';
 import { Sources } from './sources.js';
+import { ME, SS } from './state.js';
 
 const L = {
   vi: {
+    back: 'Trở về app', nav: 'Quản trị', gone: 'Bạn không còn quyền quản trị. Đang trở về app…',
     tabs: { servers: 'Máy chủ', sources: 'Nguồn sách', ai: 'AI', logs: 'Nhật ký', settings: 'Cài đặt', users: 'Người dùng' },
-    viaWorker: 'Chỉ có khi mở trang quản trị qua site (Cloudflare Worker luôn bật)',
     subs: { chat: 'Câu hỏi', events: 'Sự kiện', access: 'Truy cập', usage: 'Sử dụng', hist: 'Lịch sử và góp ý' },
     users: 'Người dùng và vai trò', usersHelp: 'Ai đăng nhập được do chính sách Cloudflare Access quyết định. Ở đây chỉ đặt ai là quản trị viên; mọi email hợp lệ khác là người đọc.',
     enforceOff: 'Công tắc phân quyền đang TẮT (access.enforce trong web.json): trang vẫn mở như trước, vai trò chưa có hiệu lực.', enforceOn: 'Phân quyền đang BẬT.',
@@ -40,12 +41,12 @@ const L = {
     kind: 'Loại', chat: 'Câu hỏi', events: 'Sự kiện và lỗi máy chủ', daysN: 'Số ngày', onlyErr: 'Chỉ lỗi', search: 'Tìm', refresh: 'Làm mới',
     time: 'Giờ', lat: 'Thời gian', ttft: 'Chữ đầu', tools: 'Công cụ', err: 'Lỗi', lang: 'Ngôn ngữ',
     allRatings: 'Mọi góp ý', upOnly: 'Chỉ 👍', downOnly: 'Chỉ 👎', anyRating: 'Có góp ý', exportBtn: 'Tải JSONL (có góp ý)', exportAll: 'Tải JSONL (tất cả)',
-    first: 'Câu hỏi đầu', last: 'Lần cuối', view: 'Xem', back: '‹ Danh sách', histOff: 'Lịch sử đang tắt trên máy chủ này.',
+    first: 'Câu hỏi đầu', last: 'Lần cuối', view: 'Xem', list: '‹ Danh sách', histOff: 'Lịch sử đang tắt trên máy chủ này.',
     convs: 'cuộc trò chuyện', comment: 'Góp ý', q: 'Hỏi', a: 'Đáp', cited: 'Trích dẫn', noRows: 'Không có dòng nào.', more: 'Thêm',
   },
   en: {
+    back: 'Back to the app', nav: 'Admin', gone: 'You are no longer an administrator. Going back to the app…',
     tabs: { servers: 'Servers', sources: 'Library sources', ai: 'AI', logs: 'Logs', settings: 'Settings', users: 'Users' },
-    viaWorker: 'Only when the admin is opened through the site (the always-on Cloudflare Worker)',
     subs: { chat: 'Questions', events: 'Events', access: 'Access', usage: 'Usage', hist: 'History and feedback' },
     users: 'Users and roles', usersHelp: 'Who can sign in is decided by the Cloudflare Access policy. Here you only choose who is an administrator; any other valid email is a reader.',
     enforceOff: 'The roles switch is OFF (access.enforce in web.json): the site is open as before and roles have no effect yet.', enforceOn: 'Roles are ON.',
@@ -69,86 +70,103 @@ const L = {
     kind: 'Kind', chat: 'Questions', events: 'Events and server errors', daysN: 'Days', onlyErr: 'Errors only', search: 'Search', refresh: 'Refresh',
     time: 'Time', lat: 'Latency', ttft: 'First token', tools: 'Tools', err: 'Error', lang: 'Language',
     allRatings: 'All feedback', upOnly: '👍 only', downOnly: '👎 only', anyRating: 'With feedback', exportBtn: 'Download JSONL (with feedback)', exportAll: 'Download JSONL (all)',
-    first: 'First question', last: 'Last', view: 'View', back: '‹ List', histOff: 'History is off on this server.',
+    first: 'First question', last: 'Last', view: 'View', list: '‹ List', histOff: 'History is off on this server.',
     convs: 'conversations', comment: 'Comment', q: 'Q', a: 'A', cited: 'Cited', noRows: 'No rows.', more: 'More',
   },
 };
-let LANG = UILANG;                  // P8.16: one language for the main app and /admin (the views mounted here follow it)
-const t = k => (L[LANG] || L.vi)[k] ?? k;
+const t = k => (L[UILANG] || L.vi)[k] ?? k;
 const fmt = (s, o) => String(s).replace(/\{(\w+)\}/g, (_, k) => o[k] ?? '');
 const $ = (s, r = document) => /** @type {HTMLElement} */ (r.querySelector(s));
-const main = $('#main');
-const APP_TABS = ['sources', 'settings'];                 // views of the main app, mounted in #view
-const NATIVE_TABS = ['ai', 'logs', 'users'];
+/** the box the native tabs draw in (Library sources and Settings draw in #view themselves) */
+let main = /** @type {HTMLElement} */ (view);
+export const TABS = ['servers', 'sources', 'ai', 'logs', 'settings', 'users'];
 const SUBS = ['chat', 'events', 'access', 'usage', 'hist'];
-/** the hash `#/sources?path=a`, `#ai`, `#logs/usage` (and the old `#usage`, `#hist`) -> {tab, sub, params} */
-function parseHash() {
-  const [p, q] = (location.hash || '#ai').slice(1).split('?');
-  const [a, b] = p.replace(/^\//, '').split('/');
-  const params = Object.fromEntries(new URLSearchParams(q || ''));
-  if (a === 'usage' || a === 'hist') return { tab: 'logs', sub: a, params };
-  const tab = [...APP_TABS, ...NATIVE_TABS].includes(a) ? a : 'sources';   // P8.20: Library sources is the first page
-  return { tab, sub: tab === 'logs' && SUBS.includes(b) ? b : 'chat', params };
+/** `admin/logs/usage` -> [tab, sub]; an unknown tab is the first one @param {string} name */
+function parse(name) {
+  const [, a = '', b = ''] = name.split('/');
+  const tab = TABS.includes(a) ? a : TABS[0];
+  return { tab, sub: tab === 'logs' && SUBS.includes(b) ? b : 'chat' };
 }
-let { tab: TAB, sub: SUB, params: PARAMS } = parseHash();
+let TAB = TABS[0], SUB = 'chat';
+/** @type {Record<string, any>} */
+let PARAMS = {};
+/** one number per drawing: an answer that arrives after the reader moved on is dropped */
+let GEN = 0;
 /** where the native tabs and sub-tabs draw (the main area, or the body under the Logs sub-tabs) */
 let OUT = main;
 /** @type {any} */
 let ST = null;
 
 async function api(path, body) {
+  const gen = GEN;
   const r = await fetch(path, body === undefined ? { cache: 'no-store' }
     : { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: `${r.status} ${r.statusText}` }));
+  if (body === undefined && gen !== GEN) return new Promise(() => {});      // another tab, or the reader, is on screen now
+  if (r.status === 401 || r.status === 403) lostRole();
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
+}
+/** the server refused: an administrator whose role was taken away while the tab was open goes back to the app */
+async function lostRole() {
+  try {
+    const me = await (await fetch('/api/me', { cache: 'no-store' })).json();
+    if (!me.enforce || me.role === 'admin') return;
+    Object.assign(ME, me);
+  } catch { return; }
+  document.querySelector('#nav-admin')?.remove();
+  toast(t('gone'));
+  location.replace(appHash());
 }
 function toast(msg) {
   const el = $('#toast'); el.textContent = msg; el.classList.add('on');
   clearTimeout(/** @type {any} */ (toast).id); /** @type {any} */ (toast).id = setTimeout(() => { el.classList.remove('on'); }, 3500);
 }
 const usd = v => (v == null ? '–' : Number(v).toFixed(v < 1 ? 4 : 2));
-const when = s => { const d = typeof s === 'number' ? new Date(s * 1000) : new Date(s); return isNaN(+d) ? String(s || '') : d.toLocaleString(LANG === 'vi' ? 'vi-VN' : 'en-GB'); };
+const when = s => { const d = typeof s === 'number' ? new Date(s * 1000) : new Date(s); return isNaN(+d) ? String(s || '') : d.toLocaleString(UILANG === 'vi' ? 'vi-VN' : 'en-GB'); };
 
-/** reached through the always-on Worker (the site's /admin/server), which owns Máy chủ */
-const VIA_WORKER = location.pathname.startsWith('/admin/server');
-document.querySelector('.wk-bar')?.remove();   // an older Worker still injects its own strip: the menu below has it all
-/** the menu is in admin.html (the same markup as the Worker's pages); this marks the current item and sets the labels */
-function tabs() {
-  const labels = t('tabs');
-  document.querySelectorAll('#tabs a[data-tab]').forEach(el => {
-    const a = /** @type {HTMLAnchorElement} */ (el), k = a.dataset.tab;
-    a.textContent = labels[k] || k;
-    a.setAttribute('aria-selected', String(k === TAB));
-    if (k !== 'servers') { a.setAttribute('href', APP_TABS.includes(k) ? '#/' + k : '#' + k); return; }
-    if (VIA_WORKER) { a.setAttribute('href', '/admin#/servers'); a.removeAttribute('aria-disabled'); a.removeAttribute('title'); return; }
-    a.removeAttribute('href'); a.setAttribute('aria-disabled', 'true'); a.title = t('viaWorker');   // the same place, nothing to open here
-  });
-  $('#lang').textContent = LANG === 'vi' ? 'EN' : 'VI';
-  document.documentElement.lang = LANG;
+/** where "Back to the app" and the logo go: the page of the app the administrator came from */
+export const appHash = () => SS.get('appHash') || '#/search';
+
+/** the strip under the top bar; built once, kept while the admin area is open */
+function bar() {
+  let el = document.getElementById('adm-bar');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'adm-bar';
+    /** @type {HTMLElement} */ (view).before(el);
+  }
+  setHTML(el, `<a class="adm-back" id="adm-back" href="${esc(appHash())}"><span aria-hidden="true">‹</span> ${esc(t('back'))}</a>
+    <nav class="adm-tabs" id="tabs" aria-label="${esc(t('nav'))}">${TABS.map(k => `<a data-tab="${k}" href="#/admin/${k}" aria-selected="${k === TAB}"${k === TAB ? ' aria-current="page"' : ''}>${esc(t('tabs')[k])}</a>`).join('')}</nav>
+    <span class="adm-who small mute" id="who">${esc(ME.email || (ST && ST.user) || '')}</span>`);
 }
-/** the old hashes of the pages folded into Library sources: the Pipeline tab, the Worker's queue and progress tabs */
-function legacy() {
-  const m = /^#\/?(pipeline|queue|progress)(?:[/?]|$)/.exec(location.hash);
-  if (m) location.replace(m[1] === 'pipeline' ? '#/sources?pipeline=1' : '#/sources');
-  return !!m;
+
+/** Draw `#/admin/...`. @param {string} name the route without its leading slash @param {Record<string, any>} params */
+export async function Admin(name, params) {
+  GEN++;
+  ({ tab: TAB, sub: SUB } = parse(name)); PARAMS = params;
+  bar();
+  if (TAB === 'sources') return Sources(PARAMS);
+  if (TAB === 'settings') return Settings(PARAMS);
+  return render();
 }
-$('#lang').onclick = () => { LANG = LANG === 'vi' ? 'en' : 'vi'; setLang(LANG); render(); };
-const spa = $('#view');
+/** the admin area is left: its strip goes, late answers are dropped */
+export function leaveAdmin() { GEN++; document.getElementById('adm-bar')?.remove(); }
 
 async function render() {
-  tabs();
-  const app = APP_TABS.includes(TAB);
-  main.hidden = app; spa.hidden = !app;
+  if (!main.isConnected || main.id !== 'main') {
+    setHTML(view, '<div id="main" class="adm" aria-live="polite"></div>');
+    main = $('#main');
+  }
+  setHTML(main, '<p class="mute">…</p>');
   try {
+    if (TAB === 'servers') return await drawServers(main, api, toast);
     ST = await api('/api/admin/state');
     $('#who').textContent = ST.user;
     OUT = main;
-    if (app) return await (TAB === 'sources' ? Sources(PARAMS) : Settings(PARAMS));
     if (TAB === 'logs') return await renderLogsTab();
     if (TAB === 'users') return await renderUsers();
     return renderAi();
-  } catch (e) { main.hidden = false; setHTML(main, `<section class="card"><p class="pill err">${esc(e.message)}</p></section>`); }
+  } catch (e) { setHTML(main, `<section class="card"><p class="pill err">${esc(e.message)}</p></section>`); }
 }
 
 /* ---------- AI and keys ---------- */
@@ -179,7 +197,7 @@ function renderAi() {
     <div class="row"><button type="button" class="btn primary" id="save-order">${esc(t('saveOrder'))}</button></div></section>
   <section class="card"><h2>${esc(t('keys'))}</h2><p class="small mute">${esc(fmt(t('keyHelp'), { ks: ST.keystore }))}</p>
     ${['anthropic', 'openai', 'gemini', 'openai_compat'].map(keyRow).join('')}
-    <p class="small mute"><a href="#/settings">${esc(t('moreAi'))}</a></p>
+    <p class="small mute"><a href="#/admin/settings">${esc(t('moreAi'))}</a></p>
     <div class="row"><label class="f">${esc(t('model'))}<select id="model">${ST.models.map(m => `<option${m === a.model ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
     <label class="f">${esc(t('effort'))}<select id="effort">${['low', 'medium', 'high'].map(m => `<option${m === (a.effort || 'medium') ? ' selected' : ''}>${m}</option>`).join('')}</select></label>
     <button type="button" class="btn end" id="save-model">${esc(t('save'))}</button></div></section>
@@ -241,7 +259,7 @@ async function renderLogsTab() {
   if (SUB === 'hist') return renderHist();
   return renderLogs();
 }
-main.addEventListener('click', e => { const b = /** @type {HTMLElement} */ (e.target).closest('[data-sub]'); if (b) location.hash = '#logs/' + /** @type {HTMLElement} */ (b).dataset.sub; });
+view.addEventListener('click', e => { const b = /** @type {HTMLElement} */ (e.target).closest('#main [data-sub]'); if (b) location.hash = '#/admin/logs/' + /** @type {HTMLElement} */ (b).dataset.sub; });
 
 /* ---------- usage ---------- */
 async function renderUsage() {
@@ -300,7 +318,7 @@ async function renderHist(conv) {
   if (!ST.history) { setHTML(OUT, `<section class="card"><p class="mute">${esc(t('histOff'))}</p></section>`); return; }
   if (conv) {
     const r = await api('/api/admin/conversation?id=' + encodeURIComponent(conv));
-    setHTML(OUT, `<section class="card"><div class="row"><button type="button" class="btn" id="hback">${esc(t('back'))}</button><code>${esc(conv)}</code></div>
+    setHTML(OUT, `<section class="card"><div class="row"><button type="button" class="btn" id="hback">${esc(t('list'))}</button><code>${esc(conv)}</code></div>
       ${r.turns.map(x => `<div class="conv q"><b>${esc(t('q'))}</b> <span class="small mute">${esc(when(x.t))} · ${esc(x.provider || '')} ${esc(x.model || '')} · ${x.latency_s ?? ''} s${x.cost_usd ? ' · ' + usd(x.cost_usd) + ' USD' : ''}</span>\n${esc(x.question)}</div>
         <div class="conv"><b>${esc(t('a'))}</b>${x.error ? ` <span class="pill err">${esc(x.error)}</span>` : ''}\n${esc(x.answer)}</div>
         <p class="small">${x.rating ? (x.rating > 0 ? '👍' : '👎') : ''} ${x.comment ? `<b>${esc(t('comment'))}:</b> ${esc(x.comment)}` : ''} ${x.cited && x.cited.length ? `<span class="mute">${esc(t('cited'))}: ${esc(x.cited.join(', '))}</span>` : ''}</p>`).join('')}</section>`);
@@ -367,6 +385,3 @@ if (window.visualViewport) {
     else if (r.top < vv.offsetTop + 60) window.scrollBy(0, r.top - vv.offsetTop - 60);
   });
 }
-
-window.addEventListener('hashchange', () => { if (legacy()) return; ({ tab: TAB, sub: SUB, params: PARAMS } = parseHash()); render(); });
-if (!legacy()) render();

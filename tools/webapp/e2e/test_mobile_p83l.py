@@ -113,15 +113,15 @@ def test_phone_feedback_and_opt_out(pw, p83l_browsers, server, dev):
         ctx.close()
 
 
-TABS = ["sources", "ai", "logs", "settings", "users"]      # P8.16, P8.20 (Máy chủ only through the Worker)
+TABS = ["servers", "sources", "ai", "logs", "settings", "users"]
 
 
 @pytest.mark.parametrize("dev", PHONES + ["iphone-15-land"])
 def test_phone_admin_every_tab(pw, p83l_browsers, server, dev):
     ctx, page, errors = _open(pw, p83l_browsers, dev)
     try:
-        page.goto(server["base"] + "/admin")
-        expect(page.locator("#who")).to_have_text("local")
+        page.goto(server["base"] + "/#/admin")
+        expect(page.locator("#adm-back")).to_be_visible(timeout=15000)
         for tab in TABS:
             page.locator(f"[data-tab={tab}]").tap()
             expect(page.locator(f"[data-tab={tab}][aria-selected=true]")).to_be_visible()

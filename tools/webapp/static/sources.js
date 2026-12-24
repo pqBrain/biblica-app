@@ -6,7 +6,7 @@
    - The tree is build/sources/onedrive_map.json of the data release (tools/corpus/onedrive_map.py),
      read through /api/sources (one folder) and /api/sources?index=1 (where each queued book sits).
    - The OCR state is the always-on admin's (ocrtree.js: GET /admin/api/books, POST /admin/api/priority),
-     only when this page is opened as /admin/server on the site; elsewhere the tree shows the map alone.
+     only on the site, where the Worker answers /admin/api; elsewhere the tree shows the map alone.
    - The live OCR pipeline (pipeline.js) follows: summary card, detail folded at the end (#/pipeline opens it).
    Every value from an API goes through esc(). */
 import { api } from './api.js';
@@ -45,7 +45,7 @@ function href(path, status) {
   if (path) q.set('path', path);
   if (status) q.set('status', status);
   const s = q.toString();
-  return '#/sources' + (s ? '?' + s : '');
+  return (location.hash.startsWith('#/admin/') ? '#/admin/sources' : '#/sources') + (s ? '?' + s : '');
 }
 
 /** a stacked bar of legend counts @param {Record<string, number>} st */

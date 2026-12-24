@@ -79,6 +79,15 @@ def local_version(url: str, timeout: float = 3.0) -> str | None:
         return None
 
 
+def local_started(url: str, timeout: float = 3.0) -> str | None:
+    """`started_at` of the local server's /api/version: another value = another process."""
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return str(json.load(r).get("started_at") or "") or None
+    except (OSError, ValueError):
+        return None
+
+
 TUNNEL_RX = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 HEALTH_RX = re.compile(r"https://[a-z0-9.-]+/api/version|http://127\.0\.0\.1:\d{2,5}/api/version")
 
@@ -183,6 +192,9 @@ def post(url: str, secret: str, payload: dict, timeout: float = TIMEOUT_S) -> tu
 
 LAUNCHD = {"tunnel": "com.biblica.tunnel", "web": "com.biblica.web"}                      # tools/tunnel.sh, mac_site.py
 WIN_TASKS = {"tunnel": "Biblica Tunnel", "web": "Biblica Server"}                          # install.ps1, TaskPath \Biblica\
+# P8.48: a Linux server (systemd). The heartbeat has no right to restart anything: it leaves an empty file in this
+# folder, and a root path unit restarts the one service the file stands for (Biblica's web server or its tunnel).
+LINUX_REQUESTS = Path("/run/biblica-restart")
 DOWN_STATUSES = {502, 503, 504} | set(range(520, 531))                                      # = src/route.ts originDown
 
 
@@ -196,6 +208,8 @@ def restart_command(service: str, platform: str | None = None, uid: int | None =
         ps = (f"Stop-ScheduledTask -TaskPath '\\Biblica\\' -TaskName '{t}' -ErrorAction SilentlyContinue; Start-Sleep 2; "
               f"Start-ScheduledTask -TaskPath '\\Biblica\\' -TaskName '{t}'")
         return ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps]
+    if platform == "linux" and LINUX_REQUESTS.is_dir():
+        return ["/usr/bin/touch", str(LINUX_REQUESTS / service)]
     return None
 
 
@@ -266,14 +280,18 @@ def do_restart(probe: Probe, run=run_command, platform: str | None = None, sleep
     """Restart the tunnel, and the web server first when it does not answer. (ok, a short report in plain Vietnamese)."""
     tcmd, wcmd = restart_command("tunnel", platform), restart_command("web", platform)
     if not tcmd or not wcmd:
-        return False, "Máy này không tự khởi động lại được (chỉ hỗ trợ Mac và Windows)."
+        return False, "Máy này không tự khởi động lại được."
     notes = []
     web_was = probe.server_ok()
     if force_web or web_was is False:
+        vurl = getattr(probe, "version_url", None)
+        before = local_started(vurl) if vurl else None
         ok, why = run(wcmd)
         if not ok:
             return False, f"Không khởi động lại được chương trình web ({why or 'lỗi'})."
-        if not wait_for(probe.server_ok, 120, sleep=sleep, clock=clock):
+        # the old process may still answer for a moment: wait for one that started later
+        if not wait_for(lambda: probe.server_ok() and (before is None or local_started(vurl) != before), 180,
+                        sleep=sleep, clock=clock):
             return False, "Đã khởi động lại chương trình web nhưng nó chưa chạy lại được."
         notes.append("Chương trình web đã được khởi động lại.")
     ok, why = run(tcmd)
@@ -328,8 +346,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tunnel-ready-url", metavar="URL", help="cloudflared metrics /ready (http://127.0.0.1:20241/ready)")
     ap.add_argument("--secret-file")
     ap.add_argument("--no-restart", action="store_true",
-                    help="P8.25: ignore 'Khởi động lại' from /admin and never restart by itself (kind server on Mac or Windows only)")
+                    help="P8.25: ignore 'Khởi động lại' from /admin and never restart by itself (kind server only)")
     ap.add_argument("--no-self-heal", action="store_true", help="take restarts from /admin, but never restart by itself")
+    ap.add_argument("--restart-web", action="store_true",
+                    help="P8.48: a restart asked from /admin always restarts the web server, not only when it is down")
     ap.add_argument("--site-url", help="the public https://<host>/api/version the self-heal checks (default: from --url)")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--once", action="store_true", help="send one heartbeat (default)")
@@ -379,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
         if cmd and cmd.get("action") == "restart" and isinstance(cmd.get("id"), int):
             if can_restart:
                 print(f"heartbeat: restart {cmd['id']} asked from /admin", file=sys.stderr)
-                ok, detail = do_restart(probe)
+                ok, detail = do_restart(probe, force_web=a.restart_web)
                 if healer:
                     healer.done(ok)
             else:

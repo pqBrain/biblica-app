@@ -118,16 +118,16 @@ export function drawUpdateBanner(s) {
 export async function loadMe() {
   try { Object.assign(ME, await api('/api/me')); } catch { /* an older server: the open site */ }
 }
-/** P8.16: with the roles on, Library sources and Settings live in /admin, and only an administrator
-    sees the way there; the beta feature `whoami` shows the signed-in email in the status. */
+/** P8.16: with the roles on, Library sources and Settings live in the admin area, and only an administrator
+    sees the way there (P8.48: the same tab, #/admin); the beta feature `whoami` shows the signed-in email in the status. */
 export function drawRoles() {
   if (!ME.enforce) return;
   document.querySelectorAll('[data-nav="sources"], [data-nav="settings"]').forEach(a => { /** @type {HTMLElement} */ (a).hidden = true; });
   const pan = $('#side-pan');
   if (ME.role === 'admin' && pan && !$('#nav-admin')) {
     // P8.20: one plain menu item like its neighbours (data-nav gives it their size; without it the icon had no size
-    // and filled the menu), opening the admin's Library sources in a new tab
-    appendHTML(pan, `<a href="/admin#/sources" id="nav-admin" data-nav="admin" target="_blank" rel="noopener"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5l6 2.3v4.4c0 4-2.6 6.6-6 8.3-3.4-1.7-6-4.3-6-8.3V4.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="nl">${esc(tr('Admin'))}</span></a>`);
+    // and filled the menu)
+    appendHTML(pan, `<a href="#/admin" id="nav-admin" data-nav="admin"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5l6 2.3v4.4c0 4-2.6 6.6-6 8.3-3.4-1.7-6-4.3-6-8.3V4.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="nl">${esc(tr('Admin'))}</span></a>`);
     const a = $('#nav-admin'); if (a) pan.insertBefore(a, pan.firstChild);
   }
   if (beta('whoami') && ME.email) {

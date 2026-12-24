@@ -2,7 +2,7 @@
 import { api, apiPost } from './api.js';
 import { $, esc, toast, view } from './dom.js';
 import { tr } from './i18n.js';
-import { STATE } from './state.js';
+import { ME, STATE } from './state.js';
 import { mb } from './text.js';
 import { drawAi } from './settings_ai.js';
 import { LS_NOSAVE, S as CHAT, save } from './chat/store.js';
@@ -10,20 +10,22 @@ import { LS_NOSAVE, S as CHAT, save } from './chat/store.js';
 import { setHTML } from './html.js';
 export async function Settings(params = {}) {
   setHTML(view, `<div class="card empty"><span class="spinner"></span>${tr('Loading settings…')}</div>`);
-  if (STATE.status && STATE.status.public) { setHTML(view, `<h1 class="page-h">${tr('Settings')}</h1>${historyCard()}<div class="card empty">${tr('The other settings are available only on the Mac that runs Biblica.')}</div>`); wireHistory(); return; }
+  if (STATE.status && STATE.status.public && !(ME.enforce && ME.role === 'admin')) { setHTML(view, `<h1 class="page-h">${tr('Settings')}</h1>${historyCard()}<div class="card empty">${tr('The other settings are available only to an administrator.')}</div>`); wireHistory(); return; }
   let s;
-  try { s = await api('/api/settings'); } catch (e) { setHTML(view, `<div class="card empty err">${esc(e.message)}</div>`); return; }
+  const at = location.hash;
+  try { s = await api('/api/settings'); } catch (e) { if (location.hash !== at) return; setHTML(view, `<div class="card empty err">${esc(e.message)}</div>`); return; }
+  if (location.hash !== at) return;                          // another page is on screen by now: do not draw over it
   const c = s.cache;
   setHTML(view, `
   <h1 class="page-h">${tr('Settings')}</h1>
   <section class="card settings" id="st-ai"><h2>${tr('AI')}</h2><div class="small mute"><span class="spinner"></span>${tr('Loading…')}</div></section>
   <section class="card settings">
     <h2>${tr('PDF source')}</h2>
-    <p class="st-desc">${tr("The Reader shows the original PDF page. It reads the PDF from the local book folders when they are on this Mac{found}{off}, otherwise from <b>one shared OneDrive or SharePoint folder</b>. Paste the folder's link, shared as <i>Anyone with the link can view</i>. A book is fetched only when you open it.", { found: s.local_folders.length ? ` (${tr('found:')} ${s.local_folders.map(esc).join(', ')})` : ` (${tr('none found')})`, off: s.local_disabled ? `, <b>${tr('switched off by BIBLICA_NO_LOCAL_PDFS')}</b>` : '' })}</p>
+    <p class="st-desc">${tr("The Reader shows the original PDF page. It reads the PDF from the local book folders when they are on this server{found}{off}, otherwise from <b>one shared OneDrive or SharePoint folder</b>. Paste the folder's link, shared as <i>Anyone with the link can view</i>. A book is fetched only when you open it.", { found: s.local_folders.length ? ` (${tr('found:')} ${s.local_folders.map(esc).join(', ')})` : ` (${tr('none found')})`, off: s.local_disabled ? `, <b>${tr('switched off by BIBLICA_NO_LOCAL_PDFS')}</b>` : '' })}</p>
     <label class="label" for="st-link">${tr('Folder link')}</label>
     <div class="row"><input type="text" id="st-link" autocomplete="off" spellcheck="false" placeholder="${s.link_set ? tr('Saved: {l} (paste a new link to replace it)', { l: esc(s.link_masked) }) : 'https://<tenant>-my.sharepoint.com/:f:/g/personal/…'}">
       <button class="btn" id="st-test">${tr('Test')}</button><button class="btn primary" id="st-save">${tr('Save')}</button>${s.link_set ? `<button class="btn" id="st-clear">${tr('Remove link')}</button>` : ''}</div>
-    <div class="st-foot">${tr('The link gives access to the folder: it is kept only in {f} on this Mac, never in the repo or the logs.', { f: esc(s.config) })}</div>
+    <div class="st-foot">${tr('The link gives access to the folder: it is kept only in {f} on this server, never in the repo or the logs.', { f: esc(s.config) })}</div>
     <label class="label" for="st-mode">${tr('Use')}</label>
     <select id="st-mode">
       <option value="auto" ${s.mode === 'auto' ? 'selected' : ''}>${tr('Local book folders first, then the shared folder')}</option>

@@ -22,7 +22,7 @@ export function reportCard() {
       <label class="small mute" for="rp-note">${tr('Note (optional)')}</label>
       <textarea id="rp-note" rows="2" maxlength="500"></textarea>
       <div class="row"><button class="btn danger" type="submit" id="rp-send">${tr('Send report')}</button><button class="btn" type="button" id="rp-cancel">${tr('Cancel')}</button></div>
-      <p class="small mute" style="margin:0">${tr('Saved on this Mac in {f}, with at most 200 characters of the selected text.', { f: '<code>feedback/user-reports.jsonl</code>' })}</p>
+      <p class="small mute" style="margin:0">${tr('Saved on the server in {f}, with at most 200 characters of the selected text.', { f: '<code>feedback/user-reports.jsonl</code>' })}</p>
     </form>
     <button class="btn" type="button" id="rp-open">${tr('Report an error on this page')}</button>
   </div>`;

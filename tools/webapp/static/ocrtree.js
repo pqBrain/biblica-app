@@ -3,14 +3,14 @@
    assembled, in the queue, held, skipped), its ETA, and its priority (High, Normal, Skip). Since P8.26
    sources.js draws them inside the one OneDrive folder tree; this module only reads and writes them.
    The data is the always-on admin's (the Cloudflare Worker, tools/admin-worker, decision 0114):
-   GET /admin/api/books, POST /admin/api/priority. That Worker stands in front of this page only when
-   it is opened as /admin/server on the site; anywhere else (http://127.0.0.1:8770/admin, the reader
-   app) there is no such API, so the page says the OCR status is not available here and never calls it
+   GET /admin/api/books, POST /admin/api/priority. That Worker stands in front of the site only,
+   and answers an administrator only; anywhere else (http://127.0.0.1:8770) there is no such API, so the page says the OCR status is not available here and never calls it
    (a 404 would also be a console error). `localStorage['biblica.workerApi'] = '1'` turns the calls on
    for a test. The Worker's own copy of this tree (shown while the server is off) uses the same words
    (tools/admin-worker/src/ui/format.ts; test_admin_nav.py keeps them equal). Every value from the API
    goes through esc(). */
 import { UILANG, tr } from './i18n.js';
+import { ME, STATE } from './state.js';
 
 export const TREE_STATUSES = ['published', 'ocr', 'assembling', 'waiting', 'held', 'skipped'];
 /** @type {Record<string, string>} */
@@ -25,7 +25,7 @@ const T = { data: null, at: 0 };
 
 /** is the Worker's API in front of this page? */
 export function workerApi() {
-  if (location.pathname.startsWith('/admin/server')) return true;
+  if (ME.enforce && ME.role === 'admin' && STATE.status && STATE.status.public) return true;
   try { return localStorage.getItem('biblica.workerApi') === '1'; } catch { return false; }
 }
 
