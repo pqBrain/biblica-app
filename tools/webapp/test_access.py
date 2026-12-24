@@ -458,3 +458,18 @@ def test_access_log_is_capped_and_kept_a_month(web, monkeypatch):
     applog._pruned.pop("access", None)
     applog.prune("access")
     assert not old.exists()
+
+
+def test_the_servers_own_monitor_is_not_logged_as_a_visit(monkeypatch):
+    """P8.48: only a local search of the monitor is left out; through the tunnel its name hides nobody."""
+    from types import SimpleNamespace
+    import access
+    rows = []
+    monkeypatch.setattr(access.applog, "write", lambda kind, row: rows.append(row["email"]))
+    monitor = SimpleNamespace(headers={"User-Agent": "vmwatch"})
+    person = SimpleNamespace(headers={"User-Agent": "Mozilla"})
+    access.audit(monitor, access.Principal("local", "reader", True), "GET", "/api/search", True)
+    access.audit(person, access.Principal("local", "reader", True), "GET", "/api/search", True)
+    access.audit(monitor, access.Principal(READER_MAIL, "reader"), "GET", "/api/search", True)
+    access.audit(monitor, access.Principal("local", "reader", True), "GET", "/api/admin/users", False, "reader")
+    assert rows == ["local", READER_MAIL, "local"]

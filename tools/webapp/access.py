@@ -295,6 +295,9 @@ def admin_may_use_remotely(path: str) -> bool:
 def audit(h, p: Principal, method: str, path: str, ok: bool, why: str = "") -> None:
     if ok and (path in QUIET or not (path.startswith("/api/") or path in ("/", "/admin", "/admin/"))):
         return
+    # the server's own monitor searches every few minutes to see that Biblica answers: not a person's visit
+    if ok and p.email == "local" and path == "/api/search" and h.headers.get("User-Agent") == "vmwatch":
+        return
     applog.write("access", {"email": p.email or "-", "role": p.role or "-", "method": method, "path": path[:200],
                             "ok": ok, **({"why": why} if why else {}),
                             "ip_hash": applog.ip_hash(h.client_ip()) if hasattr(h, "client_ip") else ""})

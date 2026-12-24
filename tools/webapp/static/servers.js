@@ -45,6 +45,11 @@ const NAME = /** @type {Record<string, string>} */ ({ 'mac-server': 'Mac', mac: 
 /** the name the pushes of a machine are recorded under @param {string} n */
 const deliveryKey = n => (n === 'mac-server' ? 'mac' : n);
 const at = (/** @type {number} */ s) => new Date(s * 1000).toLocaleString(UILANG === 'vi' ? 'vi-VN' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' });
+/** the data's name, or its date when it is an index built without a data release @param {any} me */
+function dataName(me) {
+  const m = /^index-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/.exec(me.data_version || '');
+  return me.data_release || (m ? at(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 1000) : me.data_version) || '—';
+}
 /** @param {number} s seconds */
 export function ago(s) {
   if (s < 90) return t('now');
@@ -86,7 +91,7 @@ export async function drawServers(box, api, toast) {
     const now = Date.now() / 1000, rows = processing(machines, me.deliveries || []);
     setHTML(box, `<section class="card" id="srv"><h2>${esc(t('server'))} ${pill(!active || active.on ? 'ok' : 'warn', !active || active.on ? t('on') : t('silent'))}</h2>
       <p class="small mute">${esc(t('serverHelp'))}</p>
-      <dl class="srv-dl"><dt>${esc(t('version'))}</dt><dd>${esc(me.app_version)}</dd><dt>${esc(t('data'))}</dt><dd>${esc(me.data_release || me.data_version || '—')}</dd>
+      <dl class="srv-dl"><dt>${esc(t('version'))}</dt><dd>${esc(me.app_version)}</dd><dt>${esc(t('data'))}</dt><dd>${esc(dataName(me))}</dd>
         <dt>${esc(t('since'))}</dt><dd>${esc(me.started ? at(me.started) : '—')}</dd></dl>
       ${active ? `<div class="row"><button type="button" class="btn" id="srv-restart"${busy ? ' disabled' : ''}>${esc(t('restart'))}</button></div><p class="small mute">${esc(t('restartHelp'))}</p>${restartLine(c)}`
         : `<p class="small mute">${esc(err ? t('noStatus', { e: err }) : t('noWorker'))}</p>`}</section>
