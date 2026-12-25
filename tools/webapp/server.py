@@ -1229,6 +1229,13 @@ class App:
             book, a, z, osis = M.parse_range(q.get("ref") or "")
         except ValueError as e:
             return {"error": str(e)}
+        if book == "Dan":
+            span = VIS.catholic_daniel(q.get("ref") or "", a, z)
+            if span is None:
+                return {"error": "Daniel 3,24-90 is the Greek song; the visuals have no data for it."}
+            if span != (a, z):
+                a, z = span
+                osis = f"Dan.{a[0]}.{a[1]}" + (f"-Dan.{z[0]}.{z[1]}" if a != z else "")
         return {"osis": osis, **VIS.visual(book, a, z)}
 
     def positions(self, q: dict) -> dict:

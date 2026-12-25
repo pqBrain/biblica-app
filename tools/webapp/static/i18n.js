@@ -317,6 +317,7 @@ export const VI = {
   'Tap a chapter number or a line.': 'Bấm vào số chương hoặc một đường nối.',
   'Cross references: OpenBible.info (CC BY 4.0), strongest first by its readers’ votes.': 'Tham chiếu chéo: OpenBible.info (CC BY 4.0), xếp theo số phiếu của người đọc trang ấy.',
   'Strongest': 'Mạnh nhất',
+  'Daniel 3,24-90 is the Greek song; the visuals have no data for it.': 'Đn 3,24-90 là bài ca bằng tiếng Hy Lạp; phần trực quan chưa có dữ liệu cho đoạn này.',
   'Find a place': 'Tìm địa danh',
   'Find a person': 'Tìm nhân vật',
   'The most often named come first.': 'Người được nhắc nhiều nhất đứng trước.',

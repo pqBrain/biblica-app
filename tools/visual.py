@@ -170,10 +170,12 @@ def map_data() -> dict:
     return json.loads((VIZ / "map.json").read_text(encoding="utf-8"))
 
 
-def _label(p: dict) -> str:
-    """The Vietnamese name of the UBKT handbook, when the handbook table is there."""
-    return (_place_names().get(p["en"])
-            or N.to_ubkt(p["en"], p["verses"][0].split(".")[0], columns=("english",)) or p["en"])
+def _label(p: dict, first: str) -> str:
+    """The Vietnamese name of the UBKT handbook, when the handbook table is there. `first` is the
+    first verse that names the place: one source name can be two places (place_names.tsv)."""
+    names = _place_names()
+    return (names.get(f"{p['en']}@{first}") or names.get(p["en"])
+            or N.to_ubkt(p["en"], first.split(".")[0], columns=("english",)) or p["en"])
 
 
 @lru_cache(maxsize=2)
@@ -182,7 +184,7 @@ def _all_places(table: str) -> list[dict]:
             "verses": [_osis(k) for k in verses[:12]], "n": len(verses)}
            for name, lon, lat, score, kind, verses in _places() if name not in GENERIC]
     for p in out:
-        p["name"] = _label(p)
+        p["name"] = _label(p, p["verses"][0])
     return sorted(out, key=lambda p: (-p["n"], p["en"]))
 
 
@@ -206,6 +208,19 @@ def person(pid: str) -> dict:
     return {"genealogy": found, "deutero": False} if found else {"error": f"no person {pid}"}
 
 
+def catholic_daniel(typed: str, a: tuple[int, int], z: tuple[int, int]) -> tuple | None:
+    """A Daniel passage typed the Catholic way ("Đn 3,91") in the originals' numbering: Daniel
+    3,24-90 is the Greek song, the Aramaic goes on at 3,91 (our 3,24). None when the whole
+    passage is inside the song, which has no visuals. Other spellings are left as they are."""
+    if not typed.strip().lower().startswith(("đn", "dn", "đa-ni-en", "đanien")):
+        return a, z
+    if a[0] == 3 and a[1] >= 24:
+        a = (3, 24 if a[1] <= 90 else a[1] - 67)
+    if z[0] == 3 and 24 <= z[1] < 999:
+        z = (3, 23 if z[1] <= 90 else z[1] - 67)
+    return (a, z) if a <= z else None
+
+
 def places(lo: int, hi: int) -> tuple[list[dict], int]:
     out = []
     for name, lon, lat, score, kind, verses in _places():
@@ -214,12 +229,13 @@ def places(lo: int, hi: int) -> tuple[list[dict], int]:
         i = bisect.bisect_left(verses, lo)
         hit = verses[i:bisect.bisect_right(verses, hi)]
         if hit:
-            out.append((hit, {"en": name, "lon": lon, "lat": lat, "score": score, "type": kind,
+            out.append((hit, _osis(verses[0]), {"en": name, "lon": lon, "lat": lat, "score": score, "type": kind,
                               "verses": [_osis(k) for k in hit[:12]], "n": len(hit)}))
-    out.sort(key=lambda p: (p[0][0], p[1]["en"]))
-    shown = [p for _, p in out[:MAX_PLACES]]
-    for p in shown:
-        p["name"] = _label(p)
+    out.sort(key=lambda p: (p[0][0], p[2]["en"]))
+    shown = []
+    for _, first, p in out[:MAX_PLACES]:
+        p["name"] = _label(p, first)
+        shown.append(p)
     return shown, len(out)
 
 

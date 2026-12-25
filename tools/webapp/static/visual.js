@@ -15,7 +15,9 @@ const GOSPELS = ['Matt', 'Mark', 'Luke', 'John'];
    saying so. Remove a view from this list once it is reviewed. */
 const UNREVIEWED = ['par', 'gen', 'time'];
 const href = (/** @type {string} */ osis) => '#/verse?ref=' + encodeURIComponent(osis);
-const label = (/** @type {string} */ osis) => esc(osisLabel(osis));
+/* Daniel 3 after verse 23 is numbered as the Aramaic here; Catholic Bibles read it 3,91-97. */
+const catholic = (/** @type {string} */ osis) => osis.replace(/Dan\.3\.(\d+)/g, (m, v) => Number(v) >= 24 ? `Dan.3.${Number(v) + 67}` : m);
+const label = (/** @type {string} */ osis) => esc(osisLabel(catholic(osis)));
 
 /** the line under a view whose text AI drafted @param {Element} el @param {string} kind */
 export function draftNote(el, kind) {
@@ -41,7 +43,8 @@ export async function drawVisual(el, ref, kind) {
     else drawTimeline(el, d);
     draftNote(el, kind);
   } catch (e) {
-    if (el.isConnected) setHTML(el, `<div class="viz-pad err">${e.status === 400 ? tr('Not a Bible reference: {ref}. Write it like {ex}.', { ref: esc(ref), ex: '<code>Mc 4,35-41</code>' }) : esc(e.message)}</div>`);
+    const song = /^Daniel 3,24-90 /.test(e.message);     // a passage we can read, but have nothing for
+    if (el.isConnected) setHTML(el, `<div class="viz-pad err">${e.status === 400 && !song ? tr('Not a Bible reference: {ref}. Write it like {ex}.', { ref: esc(ref), ex: '<code>Mc 4,35-41</code>' }) : esc(tr(e.message))}</div>`);
   }
 }
 

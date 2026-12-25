@@ -45,7 +45,9 @@ def test_vietnamese_place_names():
 def test_every_place_name_id_is_in_the_handbook():
     lines = (V.VIZ / "place_names.tsv").read_text(encoding="utf-8").splitlines()
     assert len(V._place_names()) == len(lines)
-    assert set(V._place_names()) <= {p[0] for p in V._places()}
+    assert {k.split("@")[0] for k in V._place_names()} <= {p[0] for p in V._places()}
+    firsts = {f"{p[0]}@{V._osis(p[5][0])}" for p in V._places()}
+    assert {k for k in V._place_names() if "@" in k} <= firsts
 
 
 def test_directions_are_not_places():
@@ -98,3 +100,20 @@ def test_the_references_between_two_books():
 def test_references_follow_the_originals_numbering():
     # Matt 27,46 quotes Ps 22,1 (English) = Tv 22,2
     assert any(x[:4] == [27, 46, 22, 2] for x in V.xref_pair("Matt", "Ps")["links"])
+
+
+@need_table
+def test_one_source_name_for_two_places():
+    names = {(p["en"], p["verses"][0]): p["name"] for p in V.catalogue("map")["places"]}
+    assert names["Aroer", "Num.32.34"] == names["Aroer", "Josh.13.25"] == "Arôer"
+    assert names["Ophel", "2Chr.27.3"] == "Ôphel" and names["Pontus", "Acts.2.9"] == "Pontô"
+    # a passage labels the place as the list does, wherever in its verses the passage sits
+    assert {p["en"]: p["name"] for p in V.visual("Judg", (11, 33), (11, 33))["places"]}["Aroer"] == "Arôer"
+
+
+def test_daniel_typed_the_catholic_way():
+    assert V.catholic_daniel("Đn 3,91-97", (3, 91), (3, 97)) == ((3, 24), (3, 30))
+    assert V.catholic_daniel("Đn 3,20-95", (3, 20), (3, 95)) == ((3, 20), (3, 28))
+    assert V.catholic_daniel("Đn 3", (3, 0), (3, 999)) == ((3, 0), (3, 999))
+    assert V.catholic_daniel("Đn 3,25", (3, 25), (3, 25)) is None
+    assert V.catholic_daniel("Dan.3.24", (3, 24), (3, 24)) == ((3, 24), (3, 24))
