@@ -8,6 +8,7 @@ import { UILANG, tr } from './i18n.js';
 import { GOSPEL_VI, bk, osisLabel } from './text.js';
 import { drawTimeline } from './timeline.js';
 
+export { drawArcs, drawGenealogy, drawMap, drawParallels, drawTimeline };
 export const KINDS = [['map', 'Map'], ['xref', 'Cross references'], ['par', 'Gospel parallels'], ['gen', 'Genealogy'], ['time', 'Timeline']];
 const GOSPELS = ['Matt', 'Mark', 'Luke', 'John'];
 /* Views whose text and Vietnamese wording AI drafted and the owner has not reviewed: each gets a line
@@ -15,6 +16,14 @@ const GOSPELS = ['Matt', 'Mark', 'Luke', 'John'];
 const UNREVIEWED = ['par', 'gen', 'time'];
 const href = (/** @type {string} */ osis) => '#/verse?ref=' + encodeURIComponent(osis);
 const label = (/** @type {string} */ osis) => esc(osisLabel(osis));
+
+/** the line under a view whose text AI drafted @param {Element} el @param {string} kind */
+export function draftNote(el, kind) {
+  if (!UNREVIEWED.includes(kind)) return;
+  const note = el.appendChild(document.createElement('div'));
+  note.className = 'viz-foot';
+  note.textContent = tr('Draft written by AI, not yet reviewed by the library owner.');
+}
 
 /** Draws one view of a passage into `el`; a later call on the same page wins (the element is gone).
  * @param {Element} el @param {string} ref @param {string} kind one of KINDS */
@@ -30,11 +39,7 @@ export async function drawVisual(el, ref, kind) {
     else if (kind === 'par') drawParallels(el, d);
     else if (kind === 'gen') drawGenealogy(el, d);
     else drawTimeline(el, d);
-    if (UNREVIEWED.includes(kind)) {
-      const note = el.appendChild(document.createElement('div'));
-      note.className = 'viz-foot';
-      note.textContent = tr('Draft written by AI, not yet reviewed by the library owner.');
-    }
+    draftNote(el, kind);
   } catch (e) {
     if (el.isConnected) setHTML(el, `<div class="viz-pad err">${e.status === 400 ? tr('Not a Bible reference: {ref}. Write it like {ex}.', { ref: esc(ref), ex: '<code>Mc 4,35-41</code>' }) : esc(e.message)}</div>`);
   }
@@ -60,7 +65,7 @@ function drawMap(/** @type {Element} */ el, /** @type {any} */ d, /** @type {any
   const xs = d.places.map((/** @type {any} */ p) => px(p.lon)), ys = d.places.map((/** @type {any} */ p) => py(p.lat));
   const ratio = 0.62;
   const fit = () => {
-    const w = Math.max(3, (Math.max(...xs) - Math.min(...xs)) * 1.3, (Math.max(...ys) - Math.min(...ys)) * 1.3 / ratio);
+    const w = Math.max(d.places.length > 1 ? 3 : 7, (Math.max(...xs) - Math.min(...xs)) * 1.3, (Math.max(...ys) - Math.min(...ys)) * 1.3 / ratio);
     return { cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2, w };
   };
   let view = fit();

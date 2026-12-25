@@ -133,3 +133,15 @@ def timeline(book: str, lo: int, hi: int) -> dict:
             "passages": passages[:MAX_PASSAGES], "passages_total": len(passages),
             "events": events, "events_total": len(linked) + len(near), "written": written,
             "sources": {s: {"label": t["sources"][s]["label"], "url": t["sources"][s]["url"]} for s in used}}
+
+
+def catalogue() -> dict:
+    """Every period and dated event, shaped as timeline()'s answer with no passage."""
+    t = tables()
+    rows = sorted((r for r in t["events"] if r["start"] is not None), key=lambda r: (r["start"], r["end"]))
+    events = [_event(r, "") for r in rows]
+    used = dict.fromkeys(s for e in events for s in e["src"])
+    return {"periods": [{"id": p["id"], "start": int(p["start"]), "end": int(p["end"]), "ref": p["ref"],
+                         **_text(p)} for p in t["periods"]],
+            "passages": [], "passages_total": 0, "events": events, "events_total": len(events), "written": [],
+            "sources": {s: {"label": t["sources"][s]["label"], "url": t["sources"][s]["url"]} for s in used}}

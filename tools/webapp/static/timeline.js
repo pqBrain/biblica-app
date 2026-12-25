@@ -64,7 +64,7 @@ const KIND = /** @type {Record<string, string>} */ ({
 /** @param {Element} el @param {any} d the /api/visual answer; d.timeline is viz_timeline.timeline() */
 export function drawTimeline(el, d) {
   const t = d.timeline;
-  if (!t?.passages?.length) { setHTML(el, `<div class="viz-pad mute">${tr('The timeline has nothing for this passage.')}</div>`); return; }
+  if (!t?.passages?.length && !(d.all && t?.events.length)) { setHTML(el, `<div class="viz-pad mute">${tr('The timeline has nothing for this passage.')}</div>`); return; }
   const order = Object.keys(t.sources);
   const src = (/** @type {string[]} */ ids) => ids.length ? ` <span class="viz-tl-src">${ids.map(s =>
     `<a href="${esc(safeUrl(t.sources[s].url))}" target="_blank" rel="noopener noreferrer" title="${esc(t.sources[s].label)}">[${order.indexOf(s) + 1}]</a>`).join('')}</span>` : '';
@@ -105,11 +105,11 @@ export function drawTimeline(el, d) {
     return `<li class="viz-tl-ev ${e.link || 'near'}"><span class="viz-tl-when">${esc(when(e))}${span ? `<span class="viz-tl-pos" aria-hidden="true"><i style="left:${pc(at(e.start))};width:${pc(at(e.end) - at(e.start))}"></i></span>` : ''}</span>
       <div><b>${esc(field(e, 'title'))}</b> ${tag}<div class="viz-tl-refs">${refs ? (e.told ? '' : tr('cf.') + ' ') + refs : tr('not told in the Bible')}${src(e.src)}</div>${field(e, 'note') ? `<div class="viz-tl-note">${note(e)}</div>` : ''}</div></li>`;
   };
-  const events = t.events.length ? `<h4 class="viz-tl-h">${tr('Events in and around the passage')}</h4><ol class="viz-tl-evs">${t.events.map(row).join('')}</ol>` : '';
+  const events = t.events.length ? `<h4 class="viz-tl-h">${tr(d.all ? 'All dated events' : 'Events in and around the passage')}</h4><ol class="viz-tl-evs">${t.events.map(row).join('')}</ol>` : '';
   const written = t.written.length ? `<h4 class="viz-tl-h">${tr('When it was written')} <span class="mute">${tr('a different question; estimates in critical scholarship, often disputed')}</span></h4>
     <ul class="viz-tl-now wr">${t.written.map((/** @type {any} */ r) => `<li>${t.written.length > 1 ? `<span class="viz-tl-part">${esc(part(r))}</span> ` : ''}<b class="viz-tl-when">${esc(when(r) || tr('No agreed date'))}</b> <span class="viz-tl-note">${note(r)}${src(r.src)}</span></li>`).join('')}</ul>` : '';
   const more = t.passages_total > t.passages.length ? tr('{n} of {t} parts shown.', { n: t.passages.length, t: t.passages_total }) + ' ' : '';
-  setHTML(el, `<div class="viz-tl"><ul class="viz-tl-now">${now}</ul>${strip}${events}${written}</div>
+  setHTML(el, `<div class="viz-tl">${now ? `<ul class="viz-tl-now">${now}</ul>` : ''}${strip}${events}${written}</div>
     <div class="viz-foot">${more}${tr('Most dates before the 9th century BCE rest on the Bible’s own figures and are approximate; most others depend on a reading of the sources. No date is given for primeval history, the ancestors and the exodus.')}
     <details class="viz-tl-srcs"><summary>${tr('Sources of the dates ({n})', { n: order.length })}</summary><ol>${order.map(s => `<li><a href="${esc(safeUrl(t.sources[s].url))}" target="_blank" rel="noopener noreferrer">${esc(t.sources[s].label)}</a></li>`).join('')}</ol></details></div>`);
 }

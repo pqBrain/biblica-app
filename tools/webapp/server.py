@@ -1219,6 +1219,10 @@ class App:
         (tools/visual.py). `map=1` gives the base map, which does not depend on the passage."""
         if q.get("map"):
             return VIS.map_data()
+        if q.get("list"):
+            return VIS.catalogue(q["list"])
+        if q.get("person"):
+            return VIS.person(q["person"])
         try:
             book, a, z, osis = M.parse_range(q.get("ref") or "")
         except ValueError as e:

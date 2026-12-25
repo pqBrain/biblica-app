@@ -102,10 +102,36 @@ def genealogy(book: str, lo: int, hi: int) -> dict:
     """
     if book not in BA.OT + BA.NT:
         return {"named": [], "total": 0, "alone": [], "people": {}, "lines": None, "notes": []}
-    d = _data()
     here = _named(lo, hi)
     if lo <= _key("Luke", 3, 38) and hi >= _key("Luke", 3, 38):
         here = [p for p in here if p != "god_1324"]
+    opened = any(lo <= _key(b, c, z) and hi >= _key(b, c, a)
+                 for b, c, a, z in (("Matt", 1, 1, 25), ("Luke", 3, 23, 38)))
+    return _build(here, opened)
+
+
+def catalogue() -> list[list]:
+    """[id, English name, Vietnamese name or "", first verse] of every person with a family
+    recorded, the most often named first."""
+    d = _data()
+    seen: dict[str, int] = {}
+    for people in d["named"]:
+        for p in people:
+            seen[p] = seen.get(p, 0) + 1
+    vi = _vietnamese(str(N.table_path() or ""))
+    ids = [p for p in d["people"] if p != "god_1324" and any(_family(p).values())]
+    ids.sort(key=lambda p: (-seen.get(p, 0), d["people"][p][0]))
+    return [[p, d["people"][p][0], vi.get(p, ""), d["people"][p][5]] for p in ids]
+
+
+def person(pid: str) -> dict | None:
+    """The genealogy of one person of the catalogue, shaped as genealogy()'s answer."""
+    d = _data()
+    return _build([pid], False) if pid in d["people"] else None
+
+
+def _build(here: list[str], opened: bool) -> dict:
+    d = _data()
     families = {p: _family(p) for p in here}
     named = [p for p in here if any(families[p].values())]
     alone = [p for p in here if not any(families[p].values())]
@@ -118,8 +144,6 @@ def genealogy(book: str, lo: int, hi: int) -> dict:
 
     lines, in_lines = None, set()
     all_lines = {r[i] for r in d["lines"] for i in (1, 4) if r[i]}
-    opened = any(lo <= _key(b, c, z) and hi >= _key(b, c, a)
-                 for b, c, a, z in (("Matt", 1, 1, 25), ("Luke", 3, 23, 38)))
     if opened or (set(here) & all_lines) - {"god_1324"}:
         lines = {"rows": d["lines"], "open": opened}
         in_lines = {r[i] for r in d["lines"] for i in (1, 3, 4) if r[i]}

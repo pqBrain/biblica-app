@@ -636,17 +636,25 @@ a.viz-gen-p:hover { border-color: var(--acc) }
 /* the Visuals page (static/visuals.js) */
 .vz-page { max-width: 1040px; margin: 0 auto }
 .vz-page h1 { margin: 0 0 12px; font-size: 22px }
-.vz-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px }
+.vz-form { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px }
 .vz-form label { font-size: 13px; font-weight: 600; color: var(--mute) }
 .vz-form input { width: min(260px, 100%); height: 36px }
 .vz-tabs { flex-wrap: wrap; margin-top: 6px; border-radius: 20px }
 .vz-about { margin: 10px 0 8px }
-.vz-exs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px }
-.vz-ex { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; text-decoration: none; min-height: 44px; justify-content: center }
-.vz-ex b { color: var(--acc-ink) }
-.vz-ex span { color: var(--ink2) }
-.vz-ex:hover, .vz-ex.on { border-color: var(--acc); background: var(--acc-bg2) }
-.vz-guide { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 14px; margin-top: 8px }
-.vz-card { padding: 14px 14px 0 }
-.vz-card h2 { margin: 0 0 4px; font-size: 16px }
+.vz-find { display: flex; align-items: center; gap: 10px; margin-bottom: 10px }
+.viz > .vz-find { padding: 10px 14px 0 }
+.vz-find input { width: min(320px, 100%); height: 36px }
+.vz-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 6px }
+.vz-list li { content-visibility: auto; contain-intrinsic-size: auto 44px }
+.vz-list a { display: block; height: 100%; padding: 6px 10px; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; text-decoration: none; color: var(--ink) }
+.vz-list a small { display: block; color: var(--mute) }
+.vz-list a:hover, .vz-list a[aria-current] { border-color: var(--acc); background: var(--acc-bg2) }
+.vz-books { grid-template-columns: repeat(auto-fill, minmax(min(140px, 45%), 1fr)) }
+.vz-books a { display: flex; align-items: center }
+.vz-item, .vz-pick { margin-bottom: 14px }
+.vz-pick { padding: 12px 14px }
+.vz-pick h2 { margin: 0 0 8px; font-size: 16px }
+.vz-chs { display: flex; flex-wrap: wrap; gap: 6px }
+.vz-chs a { min-width: 44px; height: 40px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; text-decoration: none }
+.vz-about a { display: inline-block }
 .vz-page #viz-body:not(:empty) { border-top: 0 }

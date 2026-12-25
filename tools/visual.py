@@ -84,6 +84,42 @@ def map_data() -> dict:
     return json.loads((VIZ / "map.json").read_text(encoding="utf-8"))
 
 
+def _label(p: dict) -> str:
+    """The Vietnamese name of the UBKT handbook, when the handbook table is there."""
+    return (_place_names().get(p["en"])
+            or N.to_ubkt(p["en"], p["verses"][0].split(".")[0], columns=("english",)) or p["en"])
+
+
+@lru_cache(maxsize=2)
+def _all_places(table: str) -> list[dict]:
+    out = [{"en": name, "lon": lon, "lat": lat, "score": score, "type": kind,
+            "verses": [_osis(k) for k in verses[:12]], "n": len(verses)}
+           for name, lon, lat, score, kind, verses in _places() if name not in GENERIC]
+    for p in out:
+        p["name"] = _label(p)
+    return sorted(out, key=lambda p: (-p["n"], p["en"]))
+
+
+def catalogue(kind: str) -> dict:
+    """Everything one view can show, for browsing without knowing a passage."""
+    if kind == "map":
+        return {"places": _all_places(str(N.table_path() or ""))}
+    if kind == "gen":
+        return {"people": G.catalogue()}
+    if kind == "time":
+        return {"timeline": T.catalogue()}
+    if kind == "par":
+        return {"parallels": _parallels(), "books": books()}
+    if kind == "xref":
+        return {"books": [b for b in books() if b[0] not in BA.DEUTERO]}
+    return {"error": f"no catalogue {kind}"}
+
+
+def person(pid: str) -> dict:
+    found = G.person(pid)
+    return {"genealogy": found, "deutero": False} if found else {"error": f"no person {pid}"}
+
+
 def places(lo: int, hi: int) -> tuple[list[dict], int]:
     out = []
     for name, lon, lat, score, kind, verses in _places():
@@ -97,9 +133,7 @@ def places(lo: int, hi: int) -> tuple[list[dict], int]:
     out.sort(key=lambda p: (p[0][0], p[1]["en"]))
     shown = [p for _, p in out[:MAX_PLACES]]
     for p in shown:
-        # the Vietnamese name of the UBKT handbook, when the handbook table is there
-        p["name"] = (_place_names().get(p["en"])
-                     or N.to_ubkt(p["en"], p["verses"][0].split(".")[0], columns=("english",)) or p["en"])
+        p["name"] = _label(p)
     return shown, len(out)
 
 

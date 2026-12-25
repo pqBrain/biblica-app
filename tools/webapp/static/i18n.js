@@ -295,6 +295,20 @@ export const VI = {
   'Sources of the dates ({n})': 'Nguồn của các niên đại ({n})',
 
   // the Visuals of the Verse workspace
+  'Every place named in the Bible. Tap one to see it on the map.': 'Mọi địa danh trong Kinh Thánh. Bấm một nơi để xem trên bản đồ.',
+  'Arcs linking a chapter with other places in the Bible. Every chapter of 66 books has them: pick a book, then a chapter.': 'Các cung nối một chương với những đoạn khác trong Kinh Thánh. Mọi chương của 66 sách đều có: chọn sách, rồi chọn chương.',
+  'Every Gospel episode found in more than one Gospel, side by side. Tap a reference to read it.': 'Mọi trình thuật có trong hơn một Tin Mừng, đặt song song. Bấm một tham chiếu để đọc.',
+  'Every person with family recorded in the Bible. Tap a name to see the family and ancestors.': 'Mọi nhân vật có ghi chép về gia đình trong Kinh Thánh. Bấm tên để xem gia đình và tổ tiên.',
+  'Every dated event of biblical history on one line.': 'Mọi biến cố có niên đại trong lịch sử Kinh Thánh trên một trục thời gian.',
+  'Find an event': 'Tìm biến cố',
+  'Find an episode': 'Tìm trình thuật',
+  'Find a place': 'Tìm địa danh',
+  'Find a person': 'Tìm nhân vật',
+  'choose a chapter': 'chọn chương',
+  'The most often named come first.': 'Người được nhắc nhiều nhất đứng trước.',
+  'Or by passage': 'Hoặc theo đoạn',
+  'Show everything': 'Xem toàn bộ',
+  'All dated events': 'Mọi biến cố có niên đại',
   'Visuals': 'Trực quan', 'Map': 'Bản đồ', 'Cross references': 'Tham chiếu chéo', 'Gospel parallels': 'Song đối Phúc Âm',
   'No place is named in this passage.': 'Đoạn này không nhắc địa danh nào.', 'Map of the places of this passage': 'Bản đồ các địa danh trong đoạn này',
   'Fit the places': 'Vừa khung các địa danh', 'location uncertain': 'vị trí chưa chắc chắn',
@@ -306,7 +320,7 @@ export const VI = {
   'No Gospel parallel is listed for this passage.': 'Đoạn này không có đoạn song đối trong bảng.', 'The mark under a reference shows where the passage sits in its Gospel.': 'Vạch dưới mỗi tham chiếu cho biết đoạn nằm ở đâu trong sách Phúc Âm đó.',
   // the Visuals page
   'Visual': 'Hình',
-  'Show': 'Xem', 'Read the text and the commentaries →': 'Đọc bản văn và các sách chú giải →', 'Visuals →': 'Trực quan →', 'Type a passage ({a}) or a whole chapter ({b}), then choose a view. Or tap an example.': 'Gõ một đoạn ({a}) hoặc cả chương ({b}), rồi chọn kiểu xem. Hoặc bấm vào một ví dụ.', 'The places a passage names, on a map. Drag to move, + and − to zoom.': 'Các địa danh đoạn văn nhắc đến, trên bản đồ. Kéo để di chuyển, + và − để phóng to, thu nhỏ.', 'Paul’s first missionary journey': 'Hành trình truyền giáo thứ nhất của thánh Phaolô', 'The childhood of Jesus': 'Thời thơ ấu của Đức Giêsu', 'Arcs from the passage to the other places in the Bible it is linked with. Click an arc or a reference to read it.': 'Các cung nối đoạn đang xem với những chỗ liên quan trong Kinh Thánh. Bấm vào cung hoặc tham chiếu để đọc.', '“Out of Egypt I called my son”': '“Ta đã gọi con Ta ra khỏi Ai Cập”', 'The prologue of John': 'Lời tựa Tin Mừng Gioan', 'The same episode in the four Gospels, side by side. Gospel passages only.': 'Cùng một trình thuật trong bốn sách Tin Mừng, đặt cạnh nhau. Chỉ dành cho đoạn Tin Mừng.', 'The storm stilled': 'Dẹp yên bão tố', 'Five thousand fed': 'Hoá bánh cho năm ngàn người', 'The families of the people a passage names, and their ancestors.': 'Gia đình của những người đoạn văn nhắc đến, và tổ tiên của họ.', 'The genealogy of Jesus': 'Gia phả Đức Giêsu', 'The family of Isaac': 'Gia đình ông Isaac', 'When the events of a passage happened, and when its book was written.': 'Các biến cố trong đoạn xảy ra khi nào, và sách được viết khi nào.', 'The fall of Jerusalem': 'Giêrusalem thất thủ', 'John the Baptist appears': 'Ông Gioan Tẩy Giả xuất hiện',
+  'Show': 'Xem', 'Read the text and the commentaries →': 'Đọc bản văn và các sách chú giải →', 'Visuals →': 'Trực quan →',
   // P8.36 the Bible page
   'Bible': 'Kinh Thánh', 'Old Testament': 'Cựu Ước', 'New Testament': 'Tân Ước', 'Other books': 'Sách khác', 'Vietnamese': 'Tiếng Việt',
   'Text of column {n}': 'Bản văn của cột {n}', 'Remove {v}': 'Bỏ bản {v}', 'Add a text': 'Thêm bản', 'Previous chapter': 'Chương trước', 'Next chapter': 'Chương sau',

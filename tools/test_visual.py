@@ -65,3 +65,22 @@ def test_without_the_handbook_the_source_names_stay(monkeypatch):
         assert "Judea" in [p["name"] for p in V.visual("Matt", (2, 1), (2, 23))["places"]]
     finally:
         V._place_names.cache_clear()
+
+
+def test_each_view_lists_what_it_can_show():
+    places = V.catalogue("map")["places"]
+    assert len(places) > 1000
+    # the page opens a place by its name and first verse: two places of one name stay apart
+    assert len({(p["en"], p["verses"][0]) for p in places}) == len(places)
+    people = V.catalogue("gen")["people"]
+    assert len(people) > 1000 and "god_1324" not in [p[0] for p in people]
+    assert len(V.catalogue("time")["timeline"]["events"]) > 50
+    assert len(V.catalogue("par")["parallels"]) == 117
+    assert len(V.catalogue("xref")["books"]) == 66
+    assert "error" in V.catalogue("nothing")
+
+
+def test_one_person_of_the_list():
+    g = V.person("david_994")["genealogy"]
+    assert g["named"] == ["david_994"] and g["people"]["david_994"]["ch"]
+    assert "error" in V.person("nobody")
