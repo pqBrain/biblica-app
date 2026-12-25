@@ -2,12 +2,15 @@
 import { esc, toast } from './dom.js';
 import { tr } from './i18n.js';
 
-export const COMB = /[̀-ͯ͂̓̈́᷀ͅ-᷿]/g;
-export function foldChar(c) { return c.normalize('NFD').replace(COMB, '').toLowerCase(); }
+export const COMB = /\p{M}/gu;                       // accents, breathings, Vietnamese tones, Hebrew points
+/* the letters the server's fold (semsearch.fts_fold) also takes as one: đ and d, ς and σ … */
+const SAME = /** @type {Record<string, string>} */ ({ đ: 'd', ς: 'σ', ø: 'o', ł: 'l', ß: 'ss', æ: 'ae', œ: 'oe' });
+export function foldChar(c) { const x = c.normalize('NFD').replace(COMB, '').toLowerCase(); return SAME[x] ?? x; }
 export function fold(s) { return [...String(s)].map(foldChar).join(''); }
 export const STOP = new Set('the and for that with from this which what are was were has have not but his her its their they them into della delle degli dello nella nelle sono come anche alla alle per non che una uno del dei les des une dans pour qui que est sur par avec las los del por con una que gì nói về của và những các trong một được cho'.split(' '));
 export function terms(q) {
-  return [...new Set(fold(q).split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3 && !STOP.has(w) && !/^\d+$/.test(w)))];
+  const ws = String(q).normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}\p{M}]+/u).filter(w => !STOP.has(w) && !STOP.has(fold(w)));
+  return [...new Set(ws.map(fold).filter(w => w.length >= 3 && !/^\d+$/.test(w)))];
 }
 /* highlight query terms in text, accent-insensitive, keeping the original characters */
 export function highlight(text, q) {
@@ -15,13 +18,16 @@ export function highlight(text, q) {
   const ts = terms(q || '');
   if (!ts.length) return esc(src.join(''));
   let f = '', map = [];
-  src.forEach((c, i) => { const x = foldChar(c); for (const _ of x) map.push(i); f += x; });
+  src.forEach((c, i) => { const x = foldChar(c); for (let j = 0; j < x.length; j++) map.push(i); f += x; });
   const on = new Array(src.length).fill(false);
   for (const t of ts) {
     let i = 0;
     while ((i = f.indexOf(t, i)) >= 0) {
       const pre = i > 0 ? f[i - 1] : ' ';
-      if (!/[\p{L}\p{N}]/u.test(pre)) for (let j = i; j < i + t.length; j++) on[map[j]] = true;
+      if (!/[\p{L}\p{N}]/u.test(pre)) {
+        let j = map[i]; const z = map[i + t.length - 1];
+        while (j <= z || (j < src.length && /^\p{M}$/u.test(src[j]))) on[j++] = true;      // with the accents written as characters of their own
+      }
       i += t.length;
     }
   }

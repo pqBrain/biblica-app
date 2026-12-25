@@ -27,12 +27,45 @@ export function reportCard() {
     <button class="btn" type="button" id="rp-open">${tr('Report an error on this page')}</button>
   </div>`;
 }
+/* another page is on screen: the next report is about it (`r`: its read answer, when known) */
+export function reportPage(/** @type {any} */ r, /** @type {number} */ pdf, /** @type {string | null | undefined} */ printed) {
+  REPORT.r = r || null;
+  Object.assign(REPORT.ctx, { pdf_page: pdf, printed_page: printed || null, route: r && r.geometry ? r.geometry.route : null });
+  REPORT.target = { selected: '', block_id: null };
+  if ($('#rp-open')) $('#rp-open').textContent = tr('Report an error on {pg}', { pg: printed ? tr('p.') + ' ' + printed : 'pdf ' + pdf });
+}
+/* the button by the words selected in the page's text (`gap` px under them) */
+function offerAsk(gap = 6) {
+  const fl = $('#rp-float'), text = $('#text'); if (!fl) return;
+  const sel = window.getSelection(), t = (sel.toString() || '').replace(/\s+/g, ' ').trim();
+  if (!t || !text || !sel.rangeCount || !text.contains(sel.anchorNode)) { fl.hidden = true; return; }
+  REPORT.target = { selected: t.slice(0, 200), block_id: blockIdFor(sel.anchorNode) };
+  REPORT.chatText = t.slice(0, 1500);
+  if ($('#rp-form') && !$('#rp-form').hidden) REPORT.take();   // the open report takes the words
+  const rc = sel.getRangeAt(0).getBoundingClientRect();
+  fl.style.left = Math.max(8, Math.min(window.innerWidth - 170, rc.left)) + 'px';
+  fl.style.top = Math.min(window.innerHeight - 40, rc.bottom + gap) + 'px';
+  fl.hidden = false;
+}
+/* a long press on a touch screen selects words without any mouseup: there the selection itself
+   is followed. The wait also lets a tap on the button arrive before it is hidden; the gap keeps
+   it under the selection's drag handles. */
+let selTimer = 0;
+document.addEventListener('selectionchange', () => {
+  if (!window.matchMedia('(pointer: coarse)').matches) return;
+  clearTimeout(selTimer); selTimer = window.setTimeout(() => offerAsk(30), 300);
+});
 export function setupReport(r, ctx) {
   REPORT.ctx = ctx; REPORT.r = r; REPORT.target = { selected: '', block_id: null };
   const form = /** @type {HTMLFormElement} */ (/** @type {unknown} */ ($('#rp-form'))), fl = $('#rp-float');   // fl lives in index.html, outside the views
   fl.hidden = true;
-  const open = () => {
+  let of = { ...ctx, ...REPORT.target };              // what the open form is about: the strip can scroll on meanwhile
+  REPORT.take = () => {
+    of = { ...REPORT.ctx, ...REPORT.target };
     $('#rp-sel').textContent = REPORT.target.selected ? REPORT.target.selected : tr('(no text selected: the report is for the whole page)');
+  };
+  const open = () => {
+    REPORT.take();
     form.hidden = false; $('#rp-open').hidden = true; $('#rp-hint').hidden = true; fl.hidden = true;
     showDrawer('report', true); $('#rp-kind').focus();
   };
@@ -48,19 +81,10 @@ export function setupReport(r, ctx) {
   // owner, 2026-12-07: the button by selected words asks Biblica AI about them (the report
   // stays in the ⋯ menu and the top bar's menu, and takes the same selection)
   fl.onclick = () => askAbout(REPORT.chatText || REPORT.target.selected);
-  $('#text').addEventListener('mouseup', () => setTimeout(() => {
-    const sel = window.getSelection(), t = (sel.toString() || '').replace(/\s+/g, ' ').trim();
-    if (!t || !sel.rangeCount || !$('#text').contains(sel.anchorNode)) { fl.hidden = true; return; }
-    REPORT.target = { selected: t.slice(0, 200), block_id: blockIdFor(sel.anchorNode) };
-    REPORT.chatText = t.slice(0, 1500);
-    const rc = sel.getRangeAt(0).getBoundingClientRect();
-    fl.style.left = Math.max(8, Math.min(window.innerWidth - 170, rc.left)) + 'px';
-    fl.style.top = Math.min(window.innerHeight - 40, rc.bottom + 6) + 'px';
-    fl.hidden = false;
-  }, 0));
+  $('#text').addEventListener('mouseup', () => setTimeout(offerAsk, 0));
   form.onsubmit = async e => {
     e.preventDefault();
-    const body = { ...REPORT.ctx, kind: $('#rp-kind').value, selected: REPORT.target.selected, block_id: REPORT.target.block_id,
+    const body = { ...of, kind: $('#rp-kind').value,
       correction: $('#rp-corr').value, note: $('#rp-note').value };
     $('#rp-send').disabled = true;
     try { const res = await apiPost('/api/report', body); toast(tr('Report saved in ') + res.saved_to); close(); }
@@ -95,6 +119,7 @@ export function selectBlock(b, d) {
   if ($('#rp-float')) $('#rp-float').hidden = true;
   REPORT.target = { selected: (b.text || '').replace(/\s+/g, ' ').trim().slice(0, 200), block_id: b.id };
   if ($('#rp-open')) { $('#rp-open').textContent = tr('Report an error in this block ({t})', { t: tr(b.type) }); }
+  if (!$('#rp-form').hidden) REPORT.open();          // the open form is now about this block
   const want = new Set(words(b.text)); let best = null, sc = 0;
   for (const el of $$('#text .blk')) { const s = overlap(words(el.textContent), want); if (s > sc) { sc = s; best = el; } }
   $$('#text .blk.hl').forEach(x => x.classList.remove('hl'));

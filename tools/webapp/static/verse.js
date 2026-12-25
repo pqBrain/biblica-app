@@ -4,10 +4,10 @@ import { noteVerse } from './chat/journey.js';
 import { cmpLabel, drawCompare, pinParam } from './compare.js';
 import { $, $$, closest, esc, toast, view } from './dom.js';
 import { UILANG, tr } from './i18n.js';
-import { SCROLL, restoreScroll } from './state.js';
+import { SCROLL, restoreScroll, setLast } from './state.js';
 import { cleanSnippet, cleanWord, genreClass, highlight, lemmaNote, osisLabel, pageLabel, readHref } from './text.js';
 import { bindVisuals, visualCard } from './visual.js';
-import { narrow } from './workspace.js';
+import { VERSE_KEYS, narrow, pick, restoreResScroll } from './workspace.js';
 
 import { setHTML } from './html.js';
 export const VERSION_ORDER = ['sblgnt', 'na1904', 'rp2018', 'lxx_brenton', 'wlc', 'vulgate_clementine', 'kjv', 'asv', 'web_c', 'douay_rheims', 'kpa'];
@@ -19,15 +19,23 @@ export const VERSION_NAME = /** @type {Record<string, string>} */ ({
 });
 const vname = (/** @type {string} */ v) => VERSION_NAME[v] ? tr(VERSION_NAME[v]) : v;
 export const CMP = { ref: '', ids: [], pins: {} };  // books chosen for Compare (and passages pinned from Positions)
-export const VERSE = {};
+/** `shown`: the Verse params on screen */
+export const VERSE = /** @type {any} */ ({ shown: '' });
 /* keep tab and chosen books in the URL without re-rendering the workspace */
 export function verseState(o) {
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
   for (const [k, v] of Object.entries(o)) { if (v) q.set(k, v); else q.delete(k); }
   history.replaceState(null, '', '#/verse?' + q);
+  setLast('verse', '#/verse?' + q);             // the top bar's link comes back to this
+  VERSE.shown = JSON.stringify(pick(Object.fromEntries(q), VERSE_KEYS));
 }
+let turn = 0, wordTurn = 0;              // the last request: an older answer is dropped
 export async function Verse(p) {
-  const ref = p.ref || '';
+  const ref = p.ref || '', mine = ++turn;
+  wordTurn++;
+  // only an OSIS code is turned into a label: typed words ("Mk 4.26") stay as typed
+  const shown = /^[1-4]?[A-Z][A-Za-z]+\.\d/.test(ref) && !/\s/.test(ref) ? osisLabel(ref) : ref;
+  VERSE.shown = JSON.stringify(pick(p, VERSE_KEYS));
   noteVerse(ref);                               // P8.8: the reading journey
   if (p.cmp !== undefined || CMP.ref !== ref) {
     CMP.ids = (p.cmp || '').split(',').filter(Boolean).slice(0, 4);
@@ -37,22 +45,31 @@ export async function Verse(p) {
   const box = $('#res-sc') || view;              // P8.3s: the left pane of the workspace
   setHTML(box, `
   <form class="vhead" id="vf"><label for="vref" class="label" style="position:absolute;left:-9999px">${tr('Passage')}</label>
-    <input id="vref" type="text" value="${esc(ref ? osisLabel(ref.includes('.') ? ref : '') || ref : '')}" placeholder="Mc 4,26-29">
+    <input id="vref" type="text" value="${esc(shown)}" placeholder="Mc 4,26-29">
     <button class="btn primary">${tr('Open')}</button>
-    <h1 id="vtitle">${ref ? esc(osisLabel(ref) || ref) : tr('Verse workspace')}</h1><span class="mute" id="vsub"></span>
+    <h1 id="vtitle">${ref ? esc(shown) : tr('Verse workspace')}</h1><span class="mute" id="vsub"></span>
     <button type="button" class="btn icon sm2 pane-hide" data-tg="res" data-hide="res" title="${tr('Hide the Results pane')}" aria-label="${tr('Hide the Results pane')}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </form>
   <div id="vbody">${ref ? `<div class="card empty"><span class="spinner"></span>${tr('Loading…')}</div>` : `<div class="card empty">${tr('Type a verse or a pericope (any style: {ex}) to see the Greek, Latin and English texts side by side and every book that discusses it.', { ex: '<code>Mc 4,26-29</code>, <code>Mt 5:3-12</code>' })}</div>`}</div>`);
-  $('#vf').onsubmit = e => { e.preventDefault(); const v = $('#vref').value.trim(); if (v) location.hash = '#/verse?ref=' + encodeURIComponent(v); };
+  $('#vf').onsubmit = e => {
+    e.preventDefault(); const v = $('#vref').value.trim(); if (!v) return;
+    if (v === shown && $('#vbody .err')) Verse(p);      // Open again after a failure: ask again
+    else location.hash = '#/verse?ref=' + encodeURIComponent(v);
+  };
   if (!ref) { restoreScroll(); if (!narrow()) $('#vref').focus(); return; }
   const versions = p.versions || '';
   let bt, pm;
   try {
     [bt, pm] = await Promise.all([apiCached('/api/bible_text', { ref, versions }).catch(e => ({ error: e.message })), apiCached('/api/passage_map', { ref })]);
-  } catch (e) { SCROLL.locked = false; setHTML($('#vbody'), `<div class="card empty err">${esc(e.message)}</div>`); return; }
-  if (!$('#vbody')) return;
+  } catch (e) {
+    if (mine !== turn || !$('#vbody')) return;
+    SCROLL.locked = false;
+    setHTML($('#vbody'), `<div class="card empty err">${e.status === 400 ? tr('Not a Bible reference: {ref}. Write it like {ex}.', { ref: esc(ref), ex: '<code>Mc 4,26-29</code>' }) : esc(e.message)}</div>`);
+    return;
+  }
+  if (mine !== turn || !$('#vbody')) return;
   $('#vtitle').textContent = osisLabel(pm.osis) || ref;
-  if (!$('#vref').value || $('#vref').value === ref) $('#vref').value = osisLabel(pm.osis);
+  if (!$('#vref').value || $('#vref').value === shown) $('#vref').value = osisLabel(pm.osis);
   const withRefs = (pm.books || []).filter(b => b.ref_hits > 0);
   const lab = osisLabel(pm.osis);
   setHTML($('#vbody'), `${bibleGrid(bt, pm, p)}${visualCard()}
@@ -63,6 +80,7 @@ export async function Verse(p) {
       <a class="small vlink" href="#/search?q=${encodeURIComponent(lab)}">${tr('Search all passages →')}</a></div>
     <div id="vlist"></div>`);
   const draw = tab => {
+    VERSE.draw = (VERSE.draw || 0) + 1;
     if (tab === 'compare') return drawCompare(ref, withRefs, pm);
     setHTML($('#vlist'), tab === 'year' ? byYear(withRefs, pm) : byGenre(withRefs, pm));
     restoreScroll();
@@ -72,7 +90,9 @@ export async function Verse(p) {
     verseState({ tab: tab === 'genre' ? '' : tab }); draw(tab);
   };
   VERSE.setTab = setTab;
-  draw(p.tab);
+  const first = draw(p.tab);
+  restoreResScroll();
+  if (first) first.then(() => { if (mine === turn) restoreResScroll(); });
   bindVisuals(ref, p.viz || '', k => verseState({ viz: k }));
   $$('[data-t]', $('#vbody')).forEach(b => b.onclick = () => setTab(b.dataset.t));
   $('#vlist').addEventListener('change', e => {
@@ -87,6 +107,12 @@ export async function Verse(p) {
   });
   $$('.w', $('#vbody')).forEach(w => w.onclick = () => showWord(cleanWord(w.textContent)));
   if (p.w) showWord(p.w);
+  const dflt = $('[data-defaults]', $('#vbody'));
+  if (dflt) dflt.onclick = () => {
+    const q = new URLSearchParams(location.hash.split('?')[1] || '');
+    q.delete('versions');
+    location.hash = '#/verse?' + q;
+  };
   // P8.3s: the Versions button opens a list of the texts by name; Apply shows the ticked ones
   const vb = $('#vers-b'), vp = $('#vers-pop');
   if (vb && vp) {
@@ -94,7 +120,9 @@ export async function Verse(p) {
     $('#vers-ok').onclick = () => {
       const vs = [...$$('[data-ver]:checked', vp)].map(x => /** @type {HTMLInputElement} */ (x).value);
       if (!vs.length) { toast(tr('Choose at least one version')); return; }
-      location.hash = '#/verse?' + new URLSearchParams({ ref, versions: vs.join(',') });
+      const q = new URLSearchParams(location.hash.split('?')[1] || '');   // the tab, books and open page stay
+      q.set('versions', vs.join(','));
+      location.hash = '#/verse?' + q;
     };
     document.addEventListener('pointerdown', function out(e) {
       if (!vp.isConnected) { document.removeEventListener('pointerdown', out); return; }
@@ -109,13 +137,17 @@ function readChapter(pm) {
   return `<a class="small" href="#/bible?${new URLSearchParams({ book: m[1], ch: m[2], ...(m[3] ? { at: m[3] } : {}) })}">${tr('Read the whole chapter →')}</a>`;
 }
 export function bibleGrid(bt, pm, p) {
-  if (!bt || bt.error || bt.status === 'not_available' || !bt.texts) return `<div class="card empty small">${esc(bt?.note || bt?.error || tr('Bible text not found for this reference.'))}</div>`;
+  if (!bt || bt.error || bt.status === 'not_available' || !bt.texts) return `<div class="card empty small">${esc(bt?.note || bt?.error || tr('Bible text not found for this reference.'))}${p.versions && bt?.status === 'not_found' ? `<br><button type="button" class="btn sm" data-defaults>${tr('Show the default texts')}</button>` : ''}</div>`;
   const texts = bt.texts;
-  const rows = new Map();
+  const rows = new Map(), own = new Map();  // own: the number a text gives a verse, when not the row's
   for (const t of texts) for (const v of t.verses) {
     const key = v.osis; if (!rows.has(key)) rows.set(key, {});
     rows.get(key)[t.version] = (rows.get(key)[t.version] || '') + (rows.get(key)[t.version] ? ' ' : '') + v.text;
+    if (v.own) own.set(`${key}|${t.version}`, v.own);
   }
+  // a verse only a later text has (Mt 17,21 beside the SBL Greek) goes to its place, not the end
+  const at = o => { const m = /\.(\d+)\.(\d+)(?:!(\w+))?$/.exec(o) || []; return { c: +m[1] || 0, v: +m[2] || 0, part: m[3] || '' }; };
+  const order = [...rows.keys()].sort((a, b) => { const x = at(a), y = at(b); return x.c - y.c || x.v - y.v || x.part.localeCompare(y.part); });
   const cols = texts.length;
   const vers = [...(bt.available_versions || [])].sort((a, b) => VERSION_ORDER.indexOf(a) - VERSION_ORDER.indexOf(b));
   const shown = new Set(texts.map(t => t.version));
@@ -127,7 +159,7 @@ export function bibleGrid(bt, pm, p) {
       <div class="vers-f"><button type="button" class="btn primary sm" id="vers-ok">${tr('Apply')}</button></div></div></div>${readChapter(pm)}${tip}</div>
   <div class="bt-grid" style="grid-template-columns:44px repeat(${cols}, minmax(140px, 1fr))">
     <div class="h vn"></div>${texts.map(t => `<div class="h">${esc(vname(t.version))}</div>`).join('')}
-    ${[...rows.entries()].map(([o, vs]) => `<div class="vn">${esc(o.split('.').slice(-1)[0])}</div>${texts.map(t => `<div class="${isGk(t) ? 'gk' : ''}" lang="${esc(t.lang)}">${isGk(t) ? (vs[t.version] || '').split(/\s+|(?<=־)/).map(w => `<span class="w">${esc(w)}</span>`).join(' ') : esc(vs[t.version] || '')}</div>`).join('')}`).join('')}
+    ${order.map(o => [o, rows.get(o)]).map(([o, vs]) => `<div class="vn">${esc(o.split('.').slice(-1)[0])}</div>${texts.map(t => `<div class="${isGk(t) ? 'gk' : ''}" lang="${esc(t.lang)}">${own.has(`${o}|${t.version}`) ? `<sup class="bb-own">${esc(own.get(`${o}|${t.version}`))}</sup> ` : ''}${isGk(t) ? (vs[t.version] || '').split(/\s+|(?<=־)/).map(w => `<span class="w">${esc(w)}</span>`).join(' ') : esc(vs[t.version] || '')}</div>`).join('')}`).join('')}
   </div>
   <div id="wstudy"></div>
   <div class="bt-foot"><span>${texts.map(t => `${esc(vname(t.version))}: ${esc(t.licence || '')}`).join(' · ')}</span></div></section>`;
@@ -136,10 +168,12 @@ export function bibleGrid(bt, pm, p) {
 
 export async function showWord(w) {
   const el = $('#wstudy'); if (!el || !w) return;
+  const mine = ++wordTurn;
   verseState({ w });
   setHTML(el, `<div class="ws"><span class="spinner"></span>${tr('Word study of {w}…', { w: `<span class="serif">${esc(w)}</span>` })}</div>`);
   let r;
-  try { r = await apiCached('/api/word', { w, k: 8 }); } catch (e) { setHTML(el, `<div class="ws err">${esc(e.message)}</div>`); return; }
+  try { r = await apiCached('/api/word', { w, k: 8 }); } catch (e) { r = { error: e.message }; }
+  if (mine !== wordTurn || !el.isConnected) return;
   if (r.error) { setHTML(el, `<div class="ws err">${esc(r.error)}</div>`); return; }
   const lem = r.lemmas || [];
   const head = lem.length ? lem.map(l => `<span class="ws-lemma serif" lang="${esc(l.lang)}">${esc(l.lemma)}</span>${l.strong ? ` <span class="chip">${esc(l.strong)}</span>` : ''}${l.gloss ? ` <span class="ws-gloss">${esc(l.gloss)}</span>` : ''} <span class="mute small">${tr('{c} occurrences in {p} passages · {f} forms', { c: (l.count || 0).toLocaleString(), p: (l.chunks || 0).toLocaleString(), f: l.forms_in_corpus })}</span>`).join('<br>') : `<span class="mute">${tr('No lemma known for {w}: passages match this form, accents ignored.', { w: `<span class="serif">${esc(w)}</span>` })}</span>`;
@@ -155,7 +189,7 @@ export async function showWord(w) {
     ${r.note && UILANG === 'en' ? `<div class="mute small">${esc(r.note)}</div>` : ''}
     <div class="ws-hits">${hits || `<div class="mute">${tr('No passages.')}</div>`}</div>
     <div class="small"><a href="#/search?${new URLSearchParams({ q: lq })}">${tr('Search all passages for {w} →', { w: esc(lq) })}</a> <span class="mute">${esc(r.elapsed_s)} s</span></div></div>`);
-  $('#ws-close').onclick = () => { setHTML(el, ''); verseState({ w: '' }); };
+  $('#ws-close').onclick = () => { wordTurn++; setHTML(el, ''); verseState({ w: '' }); };
 }
 
 export function vbook(b, pm) {

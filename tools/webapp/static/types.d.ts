@@ -62,6 +62,8 @@ export interface SearchState {
   p: Record<string, string>;
   ms: number;
   loading?: boolean;
+  /** why the last "load more" failed ('' or absent: it did not) */
+  moreErr?: string;
 }
 
 /** a block of a page with its position (book JSON) */

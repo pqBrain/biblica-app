@@ -36,7 +36,9 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 # ---------------------------------------------------------------------------------------------
@@ -1151,15 +1153,18 @@ def query_refs(text: str, lang: str | None = None) -> list[Ref]:
         if w in QUERY_STOP:
             return m.group(0)
         return m.group(1) + w[0].upper() + w[1:]
-    fixed = _QUERY_BOOK.sub(cap, text)
+    fixed, at = _query_text(text) if lang is None else (text, None)
+    fixed = _QUERY_BOOK.sub(cap, fixed)
     fixed = _QUERY_WHOLE.sub(cap, fixed)
     if lang is None:
-        found = _query_pick(find_refs(fixed, lang=QUERY_LANG), find_refs(fixed, lang=None))
+        found = _ubkt_chapter(fixed, _query_pick(find_refs(fixed, lang=QUERY_LANG), find_refs(fixed, lang=None)))
     else:
         found = find_refs(fixed, lang=lang)
     out = []
     for r in found:
         if r.book and r.chapter:
+            if at:
+                r.start, r.end = at[r.start], at[r.end]
             r.text = text[r.start:r.end]
             out.append(r)
     return out
@@ -1171,6 +1176,91 @@ def query_refs(text: str, lang: str | None = None) -> list[Ref]:
 # A chapter or verse that does not exist in that reading falls back to the other tables
 # (`Mk 10,45` is Mark, Micah has 7 chapters; `Gn 50,1` is Genesis).
 QUERY_LANG = "vi"
+# what a word processor writes for a space or a hyphen
+QUERY_CHARS = str.maketrans({c: " " for c in "\u00a0\u2007\u2009\u202f"} | {c: "-" for c in "\u2010\u2011\u2212"})
+
+
+@lru_cache(maxsize=1)
+def _query_names() -> tuple[dict, re.Pattern]:
+    """{(ordinal, name in lower case): (what `find_refs` reads as that book, the name as written)}
+    for the abbreviations and the full and old names of ubkt-books.tsv, and the pattern that finds
+    them before a number. The running-text tables (data/bible_abbrev) know only the names the
+    books use, and adding to those would change how every book is read."""
+    import csv
+    full: dict[str, str] = {}
+    for alias, osis, _, _ in sorted((r for r in ALIASES if r[2] == "any" and r[0].isascii()),
+                                    key=lambda r: (r[3] == "en", len(r[0]))):
+        full[osis] = alias                      # the longest one, English where there is one
+    names: dict[tuple[str, str], tuple[str, str]] = {}
+    with (DATA / "names" / "ubkt-books.tsv").open(encoding="utf-8", newline="") as f:
+        for r in csv.DictReader(f, delimiter="\t"):
+            osis, n = r["osis"], r["osis"][0] if r["osis"][0].isdigit() else ""
+            english = f"{n} {full['{n}' + osis[1:]]}" if n else full[osis]
+            for name in [r["abbr"], r["name"], *(r["old_names"] or "").split("|")]:
+                word = name.removeprefix(n).strip()
+                if word:
+                    names.setdefault((n, word.lower()), (r["abbr"] if name == r["abbr"] else english, word))
+    alt = "|".join(re.escape(w).replace(r"\ ", r"\s+") for w in sorted({w for _, w in names}, key=len, reverse=True))
+    return names, re.compile(rf"(?<![\w.-])(?:(?<!\d[,:])([1-3]\s*|(?-i:I{{1,3}})\s+))?({alt})(?=\.?\s*\d)", re.I)
+
+
+_QUERY_CV = re.compile(r"\.?\s*\d{1,3}\s*[,:.]\s*\d")
+_QUERY_CH = re.compile(rf"\.?\s*\d{{1,3}}(?:{DASH}\d{{1,3}})?\s*$")
+
+
+def _query_text(text: str) -> tuple[str, list[int]]:
+    """A typed query as `find_refs` reads it best: composed letters, plain spaces and hyphens, the
+    Vietnamese book names replaced by names its tables know. Also the offset in `text` of each
+    character (and of the end), to give the references back as typed."""
+    chars, at, i = [], [], 0
+    while i < len(text):
+        j = i + 1
+        while j < len(text) and unicodedata.combining(text[j]):
+            j += 1
+        for c in unicodedata.normalize("NFC", text[i:j]).translate(QUERY_CHARS):
+            chars.append(c)
+            at.append(i)
+        i = j
+    s = "".join(chars)
+    names, pat = _query_names()
+    out, back, pos = [], [], 0
+    for m in pat.finditer(s):
+        n, word, a = (m.group(1) or "").strip(), re.sub(r"\s+", " ", m.group(2)), m.start()
+        new, written = names.get((str(ORD_WORDS.get(n, n)), word.lower()), ("", ""))
+        if not new or word in QUERY_STOP:
+            continue
+        whole = not s[:a].strip() and _QUERY_CH.match(s, m.end())
+        if not (_QUERY_CV.match(s, m.end()) or whole or (word == written and len(word) > 3)):
+            continue
+        out += [s[pos:a], new]
+        back += at[pos:a] + [at[a]] * len(new)
+        pos = m.end()
+    out.append(s[pos:])
+    return "".join(out), back + at[pos:] + [len(text)]
+
+
+@lru_cache(maxsize=1)
+def _ubkt() -> tuple[dict[str, str], re.Pattern]:
+    """The abbreviations the site prints (data/names/ubkt-books.tsv) and the pattern of a query
+    that is one of them with a bare chapter or chapter range."""
+    rows = [ln.split("\t") for ln in (DATA / "names" / "ubkt-books.tsv").read_text(encoding="utf-8").splitlines()[1:]]
+    books = {r[0].replace(" ", "").lower(): r[1] for r in rows if len(r) > 1 and r[0]}
+    alt = "|".join(re.sub(r"^(\d)", r"\1[ \t]?", a) for a in sorted(books, key=len, reverse=True))
+    return books, re.compile(rf"\s*({alt})\.?[ \t]*(\d{{1,3}})(?:{DASH}(\d{{1,3}}))?", re.I)
+
+
+def _ubkt_chapter(s: str, found: list[Ref]) -> list[Ref]:
+    """A query that is `Ga 3` (John) or `Tv 23`: `find_refs` trusts only a few two-letter aliases
+    before a bare chapter, so these fell to another language's book (`Ga` Galatians) or to nothing."""
+    books, pat = _ubkt()
+    m = pat.fullmatch(s.rstrip())
+    if not m or m.group(1).lower() == m.group(1) and m.group(1) in QUERY_STOP:
+        return found
+    book = books[re.sub(r"\s", "", m.group(1)).lower()]
+    c1, c2 = int(m.group(2)), int(m.group(3)) if m.group(3) else None
+    if book in SINGLE_CHAPTER or not valid(book, c1) or (c2 is not None and (c2 <= c1 or not valid(book, c2))):
+        return found
+    return [Ref(m.start(1), m.end(), s[m.start(1):m.end()], book, c1, end_chapter=c2)]
 
 
 def _ref_exists(r: Ref) -> bool:

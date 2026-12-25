@@ -102,6 +102,7 @@ RATE_MSG = "bạn đã hỏi nhiều câu trong giờ này; hãy thử lại sau
 NO_PROVIDER_MSG = ("Chưa có AI để trả lời: nhập API key trong Cài đặt > AI, hoặc đăng nhập Claude "
                    "(chuột phải biểu tượng B > Đăng nhập lại Claude). / No AI is ready to answer: "
                    "enter an API key in Settings > AI, or sign in to Claude.")
+NO_TEXT_MSG = "AI không viết câu trả lời nào; xin hỏi lại. (the model wrote no answer; please ask again)"
 COMMAND_MSG = ("Lệnh như /login không dùng được trong ô Hỏi. " + NO_PROVIDER_MSG.split(" / ")[0]
                + " / Commands such as /login do not work in the Ask box.")
 SLASH_RX = re.compile(r"/[A-Za-z][\w-]*(\s.*)?", re.S)
@@ -180,9 +181,22 @@ def names_hint(message: str, limit: int = 25) -> str:
 BOOK_RX = re.compile(r"[A-Za-z0-9._-]{1,80}")
 
 
+def whole(v) -> str:
+    """Text that can be written as UTF-8: half an emoji (a lone surrogate, from a text cut in the
+    middle) becomes "?"; one of them kept would fail every later save of the conversations."""
+    return str(v or "").encode("utf-8", "replace").decode("utf-8")
+
+
 def _clean(v, n: int = 160) -> str:
     """One short line of user-side data: no brackets or newlines that could fake a section."""
-    return re.sub(r"[\[\]{}<>\r\n\t]+", " ", str(v or "")).strip()[:n]
+    return re.sub(r"[\[\]{}<>\r\n\t]+", " ", whole(v)).strip()[:n]
+
+
+def _list(v, n: int) -> list:
+    return v[:n] if isinstance(v, list) else []
+
+
+NUM_RX = re.compile(r"[0-9]{1,9}")
 
 
 def context_hint(ctx) -> str:
@@ -199,11 +213,11 @@ def context_hint(ctx) -> str:
         who = ", ".join(x for x in (_clean(b.get("author"), 80), _clean(b.get("title"), 140)) if x)
         yr = _clean(b.get("year"), 12)
         page = []
-        if str(b.get("pdf") or "").isdigit():
+        if NUM_RX.fullmatch(str(b.get("pdf") or "")):
             page.append(f"pdf page {int(b['pdf'])}")
         if b.get("printed"):
             page.append(f"printed page {_clean(b['printed'], 12)}")
-        if str(b.get("line") or "").isdigit():
+        if NUM_RX.fullmatch(str(b.get("line") or "")):
             page.append(f"line {int(b['line'])}")
         return (f"{who}{' (' + yr + ')' if yr else ''} [book_id={b['book']}"
                 + (", " + ", ".join(page) if page else "") + "]")
@@ -218,15 +232,15 @@ def context_hint(ctx) -> str:
                      f"({fmt if fmt in ('pdf', 'docx', 'xlsx', 'pptx', 'html') else 'file'}, "
                      f"file_id={doc['file']}): \"this file\" means it; to change it, file_content "
                      f"then make_file with replaces={doc['file']}")
-    recent = [x for x in (book_line(b) for b in (ctx.get("books") or [])[:5]) if x and x != cur]
+    recent = [x for x in (book_line(b) for b in _list(ctx.get("books"), 5)) if x and x != cur]
     if recent:
         lines.append("- Books opened recently: " + "; ".join(recent))
     if ctx.get("verse"):
         lines.append(f"- Bible passage open in the Verse view: {_clean(ctx['verse'], 40)}")
-    qs = [_clean(q, 120) for q in (ctx.get("searches") or [])[:6] if _clean(q, 120)]
+    qs = [_clean(q, 120) for q in _list(ctx.get("searches"), 6) if _clean(q, 120)]
     if qs:
         lines.append("- Recent searches (newest first): " + " | ".join(f"«{q}»" for q in qs))
-    vs = [_clean(v, 40) for v in (ctx.get("verses") or [])[:6] if _clean(v, 40)]
+    vs = [_clean(v, 40) for v in _list(ctx.get("verses"), 6) if _clean(v, 40)]
     if vs:
         lines.append("- Passages looked at recently: " + ", ".join(vs))
     if not lines:
@@ -244,7 +258,7 @@ def clean_prior(prior) -> list:
     for p in (prior if isinstance(prior, list) else [])[-MAX_PAIRS:]:
         if (isinstance(p, list) and len(p) == 2 and all(isinstance(x, str) for x in p)
                 and p[0].strip() and p[1].strip()):
-            out.append([p[0][:MAX_MESSAGE], p[1][:PAIR_CHARS]])
+            out.append([whole(p[0][:MAX_MESSAGE]), whole(p[1][:PAIR_CHARS])])
     return out
 
 
@@ -719,8 +733,10 @@ class ChatService:
         """Start one turn in its own thread and return it at once; read it with Turn.follow().
         The same (conversation, cmid) again (a client retrying a POST whose answer it never
         saw) returns the turn already running or kept, not a second answer."""
-        message = (message or "").strip()
-        model = model if model in MODELS else DEFAULT_MODEL
+        message = whole(message).strip()
+        model = model if isinstance(model, str) and model in MODELS else DEFAULT_MODEL
+        cmid = None if cmid is None else str(cmid)
+        conversation = str(conversation) if conversation else None
         if cmid is not None and not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", str(cmid)):
             cmid = None
         if conversation and not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", str(conversation)):
@@ -923,6 +939,7 @@ class ChatService:
             if tried:
                 t.emit({"event": "status", "phase": "fallback", "provider": st["name"]})
             res = p.run(ctx, {**cfg, "tool_cap": TOOL_CAP})
+            res.text = whole(res.text)
             res.extra["tool_log"] = ctx.tool_log
             used, last = st["name"], res
             if res.error in FALLBACK_ERRORS and sent["n"] == 0 and t.id not in self.cancelled:
@@ -931,6 +948,10 @@ class ChatService:
                 self._log_partial(rec, res)
                 continue
             return res, used, tried
+        if t.id in self.cancelled:              # Stop came before a provider had started
+            t.emit({"event": "error", "code": "stopped", "message": "stopped"})
+            rec["error"] = "stopped"
+            return None, None, tried
         if last is not None and used is not None and not (used == "claude_cli" and last.error == "auth"):
             return last, used, tried
         # nothing could answer: the daily cap, or no provider set up (no key, CLI not logged in)
@@ -948,6 +969,8 @@ class ChatService:
     def _finish(self, t: Turn, res: Result, used: str, model: str, message: str, known: dict,
                 rec: dict, t0: float, save: bool) -> None:
         emit, cid = t.emit, t.cid
+        if res.error is None and not res.text.strip():      # else an empty bubble without a reason
+            res.error, res.message = "no_text", NO_TEXT_MSG
         tool_log = res.extra.pop("tool_log", [])
         tools = [x["name"] for x in tool_log] or res.extra.get("tools") or []
         cost = (res.cost_usd or 0) + rec.pop("failed_cost_usd", 0)
@@ -1062,7 +1085,7 @@ def stream_turn(h, t: Turn, after: int = 0) -> None:
                 chunk = b": ping\n\n"
             else:
                 name = ev.pop("event")
-                chunk = f"id: {seq}\nevent: {name}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n".encode()
+                chunk = f"id: {seq}\nevent: {name}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8", "replace")
             h.wfile.write(chunk)
             h.wfile.flush()
     except OSError:
@@ -1088,7 +1111,7 @@ def handle_get(h, path: str, qs: dict | None = None) -> bool:
         try:
             n, w = int(qs.get("page") or 0), max(300, min(int(qs.get("w") or 1100), 2000))
             png = SERVICE.files.page_png(str(qs.get("id") or ""), n, w)
-        except (ValueError, OSError) as e:
+        except (ValueError, OSError, RuntimeError) as e:      # RuntimeError: PDFium
             png = None
             h.jsend(400, {"error": str(e)})
             return True
@@ -1135,6 +1158,13 @@ def handle_get(h, path: str, qs: dict | None = None) -> bool:
     return True
 
 
+def tool_allowed(h) -> bool:
+    """The internal tool route: this computer, not the public server, with this run's key. The
+    server asks before it reads the request body, which may be large (a whole document)."""
+    return bool(SERVICE is not None and not h.public and h.client_address[0] in ("127.0.0.1", "::1")
+                and SERVICE.check_key(h.headers.get("X-Biblica-Chat-Key")))
+
+
 def handle_post(h, path: str, body) -> bool:
     """POST hooks. `h` is the server's request handler (jsend, wfile, public, client_ip)."""
     if not owns(path) or path in ("/api/chat/info", "/api/chat/stream", "/api/chat/turns", "/api/chat/file"):
@@ -1143,8 +1173,7 @@ def handle_post(h, path: str, body) -> bool:
         h.jsend(503, {"error": "the chat is not available on this server"})
         return True
     if path == "/api/_chat_tool":
-        if h.public or h.client_address[0] not in ("127.0.0.1", "::1") \
-                or not SERVICE.check_key(h.headers.get("X-Biblica-Chat-Key")):
+        if not tool_allowed(h):
             h.jsend(403, {"error": "forbidden"})
             return True
         try:
@@ -1157,7 +1186,7 @@ def handle_post(h, path: str, body) -> bool:
     if path == "/api/chat/feedback":
         try:
             rating = int(body.get("rating"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             rating = 0
         if rating not in (1, -1):
             h.jsend(400, {"error": "rating must be 1 or -1"})

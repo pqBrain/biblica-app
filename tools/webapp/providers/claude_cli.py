@@ -398,7 +398,8 @@ class ClaudeCli(Provider):
                 del err_tail[:-40]
 
         threading.Thread(target=pump, daemon=True).start()
-        threading.Thread(target=drain, daemon=True).start()
+        errs = threading.Thread(target=drain, daemon=True)
+        errs.start()
         try:
             p.stdin.write(message)
             p.stdin.close()
@@ -434,10 +435,13 @@ class ClaudeCli(Provider):
         ctx.tool_log.extend(sp.tool_log)
         r = sp.result or {}
         msg = ""
+        if resume and error is None and not sp.text and (not r or r.get("is_error")):
+            errs.join(1)
+            if "No conversation found" in f"{r.get('result')} {r.get('errors')} {''.join(err_tail)}":
+                ctx.state = {}                  # the CLI no longer has it: a new session, from the pairs
+                return self.run(ctx, cfg)
         if error is None and (not r or r.get("is_error")):
             msg = r.get("result") or "".join(err_tail)[-500:] or f"the CLI exited with code {p.returncode}"
-            if resume and not sp.session_id and "No conversation found" in msg:
-                msg = "the conversation could not be resumed; start a new one"
             error = "cli_error"
             if not sp.text and LOGIN_RX.search(str(msg)):
                 error, msg = "auth", NOT_LOGGED_IN

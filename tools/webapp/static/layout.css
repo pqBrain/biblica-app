@@ -326,6 +326,12 @@ main#view { padding: 24px 28px 60px }
 .wsp.ws-verse { --res-w: clamp(380px, 42vw, 780px) }
 .wsp.ws-verse .res-sc { padding: 16px 20px 48px }
 .shell.rd-off .wsp.ws-verse .res-sc > * { max-width: 1280px }
+/* a narrow Verse pane (beside the Reader): one column of books, and a book's page links go under
+   its name instead of squeezing it to a few pixels */
+@container (max-width: 640px) { .vbooks { grid-template-columns: minmax(0, 1fr) } }
+.vbook { flex-wrap: wrap }
+.vbook .t { flex: 1 1 180px }
+.vbook .pp { margin-left: auto }
 .side.top .pages .ns { display: none }
 
 /* P8.3t: from 900 px no pane switches in the top bar: a folded pane is a rail where it was */

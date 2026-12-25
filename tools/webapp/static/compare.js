@@ -8,7 +8,7 @@ import { CMP, VERSE, verseState } from './verse.js';
 
 import { setHTML } from './html.js';
 export async function drawCompare(ref, books, pm) {
-  const el = $('#vlist');
+  const el = $('#vlist'), mine = VERSE.draw;     // another tab or passage drawn meanwhile: drop the answer
   if (CMP.ids.length < 2) {
     setHTML(el, `<div class="card empty">${tr('Tick 2 to 4 books in {a} or {b} (the box before each title), then come back here to read their passages on {ref} side by side.', { a: `<a href="#" data-goto="genre">${tr('Books by genre')}</a>`, b: `<a href="#" data-goto="year">${tr('By year')}</a>`, ref: esc(osisLabel(pm.osis)) })}${CMP.ids.length ? `<br><br>${tr('Chosen:')} ${CMP.ids.length}` : ''}</div>`);
     $$('[data-goto]', el).forEach(a => a.onclick = e => { e.preventDefault(); VERSE.setTab(a.dataset.goto); });
@@ -19,8 +19,11 @@ export async function drawCompare(ref, books, pm) {
   let r;
   const pin = Object.entries(CMP.pins).filter(([b]) => CMP.ids.includes(b)).map(([b, c]) => `${b}:${c}`).join(',');
   try { r = await apiCached('/api/compare', { ref, books: CMP.ids.join(','), pin }); }
-  catch (e) { SCROLL.locked = false; setHTML(el, `<div class="card empty err">${esc(e.message)}</div>`); return; }
-  if (!el.isConnected) return;
+  catch (e) {
+    if (mine !== VERSE.draw || !el.isConnected) return;
+    SCROLL.locked = false; setHTML(el, `<div class="card empty err">${esc(e.message)}</div>`); return;
+  }
+  if (mine !== VERSE.draw || !el.isConnected) return;
   setHTML(el, `<div class="cmp" style="grid-template-columns:repeat(${r.books.length}, minmax(260px, 1fr))">${r.books.map(b => compareCol(b, pm)).join('')}</div>
     <p class="small mute">${tr('The passages of each book that cite or comment {ref} (verse index), best first, shown in reading order; bibliography and index pages are left out.', { ref: esc(osisLabel(pm.osis)) })}</p>`);
   restoreScroll();

@@ -122,6 +122,31 @@ def _text(con: sqlite3.Connection, tid: str, r: tuple) -> str:
     return (con.execute("select text from verses where text_id = ? and osis = ?", (tid, osis)).fetchone() or [""])[0]
 
 
+def passage(db: Path, text_id: str, book: str, a: tuple, z: tuple) -> list[tuple[str, str, str | None]] | None:
+    """The verses of a text that say what `book` (chapter, verse) a..z says in the numbering of
+    the originals: (that osis, text, the text's own "chapter,verse" when it differs). None: the
+    text is numbered as the originals, so its own numbers serve."""
+    con = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)
+    try:
+        if (con.execute("select versification from texts where text_id = ?", (text_id,)).fetchone()
+                or [None])[0] not in SCHEME:
+            return None
+        hits = []
+        rows, by, _ = _load(str(db), db.stat().st_mtime_ns, text_id)
+        for r in rows:
+            moved = r[4][0] != r[0]                      # to another book (Daniel's additions): as printed,
+            key = r[:3] if moved else r[4]
+            if moved and r[:3] in by:                    # unless another verse already stands at that number
+                continue
+            if key[0] == book and a <= key[1:] <= z:
+                hits.append((key[1:], r[3], r))
+        hits.sort(key=lambda h: h[:2])                  # stable: the text's order within a verse
+        return [(f"{book}.{k[0]}.{k[1]}" + (f"!{part}" if part else ""), _text(con, text_id, r),
+                 f"{r[1]},{r[2]}{part}" if (r[1], r[2]) != k else None) for k, part, r in hits]
+    finally:
+        con.close()
+
+
 def default_versions(book: str) -> list[str]:
     """Original and translation: Hebrew, Greek for the deuterocanonical books and the NT; then the
     Vietnamese KPA, the owner's reading language, where it is installed (decision 0150)."""

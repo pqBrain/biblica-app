@@ -4,7 +4,8 @@
    when the window gets focus and every 5 minutes, and reloads itself when a newer release is
    live. The URL (#/…) is kept by the reload; an answer still coming is resumed by the chat.
 
-   Not while someone is typing or an answer is coming: the reload waits for the next minute.
+   Not while someone is typing, a written question is not sent or an answer is coming: the reload
+   waits for the next minute.
    Once per release: while the PC and the Mac both answer the public site and only one has the
    new release, a reload can land on the older one again; the page then stays as it is instead
    of reloading again and again (sessionStorage remembers the release it reloaded for).
@@ -28,9 +29,12 @@ export function newer(/** @type {number[]} */ a, /** @type {number[]} */ b) {
 const LOADED = parseVersion(meta && meta.content);
 let target = '', lastCheck = 0;
 
-/* typing in a field (with something in it) or an answer coming: not now */
+/* typing in a field (with something in it), words written and not sent yet (a question, a
+   comment, a report: a reload would lose them) or an answer coming: not now */
 function busy() {
   if (S.busy) return true;
+  const drafts = /** @type {NodeListOf<HTMLTextAreaElement>} */ (document.querySelectorAll('#chat-input, .fb-text, #rp-note'));
+  if ([...drafts].some(t => t.value.trim())) return true;
   const e = document.activeElement;
   if (!(e instanceof HTMLElement)) return false;
   if (e.isContentEditable) return true;

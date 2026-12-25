@@ -1703,7 +1703,9 @@ def tool_positions(claim: str | None = None, ref: str | None = None, k_authors: 
                    year_from: int | None = None, year_to: int | None = None, *,
                    queries: list[str] | None = None, exclude_ids: list | None = None,
                    pool: int = POSITIONS_POOL, alternatives: bool = True,
-                   diversify: bool = True) -> dict:
+                   diversify: bool = True, author: str | None = None, genre: str | None = None,
+                   not_author: list[str] | str | None = None,
+                   not_book: list[str] | str | None = None) -> dict:
     """Best passage per author for a claim (P6.10, use case 9).
 
     The claim, the caller's `queries` and two rule-made wordings (against the claim, an
@@ -1711,7 +1713,8 @@ def tool_positions(claim: str | None = None, ref: str | None = None, k_authors: 
     by RRF; `ref` keeps passages that cite or comment the verse range. One passage per author is
     kept, spread across eras (`diversify`). Each position says which wordings found it
     (`found_by`), its era, and the contrast markers in its text (`cues`): hints for the reader,
-    not a stance. Signature kept stable for tools/webapp/ (P8.3a)."""
+    not a stance. `author`, `genre`, `not_author` and `not_book` are the filters of the Library
+    page. Signature kept stable for tools/webapp/ (P8.3a)."""
     import semsearch as S
     t0 = time.perf_counter()
     mode = (mode or "hybrid").lower()
@@ -1724,8 +1727,8 @@ def tool_positions(claim: str | None = None, ref: str | None = None, k_authors: 
         return {"error": f"semantic index not found at {index_db()}", "status": "not_available"}
     k_authors = max(1, min(int(k_authors or 8), 20))
     pool = max(k_authors, min(int(pool or POSITIONS_POOL), 300))
-    flt = {"gospel": gospel or None, "lang": lang or None, "author": None,
-           "year": year_range(year_from, year_to)}
+    flt = {"gospel": gospel or None, "lang": lang or None, "author": author or None, "genre": genre or None,
+           "year": year_range(year_from, year_to), "not_author": not_author or None, "not_book": not_book or None}
     exclude = norm_ids(exclude_ids)
     note = None
     allowed = None
@@ -2016,7 +2019,10 @@ def tool_read(book: str | None = None, printed_page: str | None = None, pdf_page
     return out
 
 
-def tool_bible_text(ref: str, versions: list[str] | None = None) -> dict:
+def tool_bible_text(ref: str, versions: list[str] | None = None, align: bool = False) -> dict:
+    """`align` (the Verse page): the request is in the originals' numbers and every text is matched
+    to them. Without it (MCP, chat) each text answers in its own numbers, as the caller cites them."""
+    import bible_align as BA
     db = verses_db()
     if not db.exists():
         return {"status": "not_available", "ref": ref,
@@ -2038,17 +2044,22 @@ def tool_bible_text(ref: str, versions: list[str] | None = None) -> dict:
                     if v in texts]
         out = []
         for v in want:
-            rows = con.execute(
-                "select osis, text from verses where text_id = ? and book = ? and "
-                "(chapter, verse) >= (?, ?) and (chapter, verse) <= (?, ?) "
-                "order by chapter, verse, part limit ?",
-                (v, bk, a[0], a[1], z[0], z[1], MAX_VERSES + 1)).fetchall()
+            # side by side, the Vulgate, the Septuagint and the KJV number some verses otherwise
+            # (Psalm 51 is their 50): they are matched to the originals' numbers
+            rows = BA.passage(db, v, bk, a, z) if align else None
+            if rows is None:
+                rows = [(o, t, None) for o, t in con.execute(
+                    "select osis, text from verses where text_id = ? and book = ? and "
+                    "(chapter, verse) >= (?, ?) and (chapter, verse) <= (?, ?) "
+                    "order by chapter, verse, part limit ?",
+                    (v, bk, a[0], a[1], z[0], z[1], MAX_VERSES + 1))]
             if not rows:
                 continue
             _, short, title, lang, lic, attr = texts[v]
             out.append({"version": v, "name": short, "title": title, "lang": lang,
                         "licence": lic, "attribution": attr,
-                        "verses": [{"osis": o, "text": t} for o, t in rows[:MAX_VERSES]],
+                        "verses": [{"osis": o, "text": t, **({"own": own} if own else {})}
+                                   for o, t, own in rows[:MAX_VERSES]],
                         **({"truncated": True} if len(rows) > MAX_VERSES else {})})
         if not out:
             return {"status": "not_found", "ref": ref, "osis": osis,

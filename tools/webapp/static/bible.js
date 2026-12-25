@@ -71,7 +71,7 @@ function draw(r, p, book, ch) {
     ${notes.map(n => `<p class="bb-note">${esc(n)}</p>`).join('')}
     <section class="card bb" style="--n:${cols.length}" aria-label="${tr('Bible texts')}">
       <div class="bb-row bb-top"><span class="bb-n"></span>${heads}</div>
-      ${found ? r.rows.map((/** @type {any} */ row) => rowHtml(row, r, cols)).join('') : `<div class="empty">${tr('None of the chosen texts has this chapter. Choose another text above.')}</div>`}
+      ${found ? r.rows.map((/** @type {any} */ row) => rowHtml(row, r, cols)).join('') : `<div class="empty">${tr('None of the chosen texts has this chapter. Choose another text above.')}${c > 1 ? `<br><a class="btn" href="${esc(href(b, 1, p.v ? ids : null))}">${esc(bk(b))} 1</a>` : ''}</div>`}
     </section>
     ${found ? `<div class="bb-bar bb-end">${nav(r.prev, 'prev', tr('Previous chapter'), '‹')}<span class="grow"></span>${nav(r.next, 'next', tr('Next chapter'), '›')}</div>` : ''}
     <div class="bb-foot">${cols.map(t => `<div>${esc(t.attribution || t.title)} ${esc(t.licence || '')}</div>`).join('')}</div></div>`);
@@ -90,7 +90,8 @@ function rowHtml(row, r, cols) {
     const body = vs.map((/** @type {any} */ v) => {
       const same = v.chapter === r.chapter && v.verse === lead.verse && v.book === r.book;
       const num = same && own ? '' : `<sup class="bb-own">${esc(v.book === r.book && v.chapter === r.chapter ? v.verse : v.book === r.book ? `${v.chapter},${v.verse}` : `${bk(v.book)} ${v.chapter},${v.verse}`)}</sup> `;
-      return num + (click ? v.text.split(/\s+/).map((/** @type {string} */ w) => `<span class="w" data-ref="${esc(v.osis)}">${esc(w)}</span>`).join(' ') : esc(v.text));
+      // Hebrew words joined by a maqaf are words of their own (as on the Verse page)
+      return num + (click ? v.text.replace(/[^\s־]*־|[^\s־]+/g, (/** @type {string} */ w) => `<span class="w" data-ref="${esc(v.osis)}">${esc(w)}</span>`) : esc(v.text));
     }).join(' ');
     return `<div class="bb-c bb-${esc(t.lang)}${vs.length ? '' : ' none'}" lang="${esc(t.lang)}" ${t.lang === 'hbo' ? 'dir="rtl"' : 'dir="ltr"'} data-name="${esc(t.name)}">${body || '<span aria-hidden="true">–</span>'}</div>`;
   };

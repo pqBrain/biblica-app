@@ -9,12 +9,12 @@
 import { $, $$, closest, view } from './dom.js';
 import { activeFilters } from './filters.js';
 import { tr } from './i18n.js';
-import { DOCK, MQ, applyLayout, bump, dragWidth, panes, saveUi } from './layout.js';
+import { DOCK, MQ, UI, applyLayout, bump, dragWidth, panes, saveUi } from './layout.js';
 import { DocReader } from './docview.js';
 import { READER, Reader, goPage } from './pdfview.js';
 import { SearchPane } from './search.js';
 import { LAST, SS, saveScroll, setLast } from './state.js';
-import { Verse } from './verse.js';
+import { VERSE, Verse } from './verse.js';
 
 import { readOuterHTML, replaceHTML, setHTML } from './html.js';
 export const SEARCH_KEYS = ['q', 'mode', 'where', 'gospel', 'lang', 'genre', 'author', 'xauthor', 'xbook', 'year_from', 'year_to', 'k', 'group', 'sort', 'lemma'];
@@ -48,6 +48,19 @@ export function openHref(book, pdf, hl, line) {
   if (hl) rp.hl = String(hl).slice(0, 300);
   return wsHref(rp);
 }
+/** show the Reader pane (or its tab) as it is */
+function showReader() {
+  WS.tab = 'book';
+  if (!panes().rd) { if (!MQ.wide.matches && panes().res) bump('res'); bump('rd'); saveUi(); }
+  applyLayout();
+}
+/** a click on a result: go to its page; the one already open has the same URL (no hashchange), so show it again */
+export function openHit(/** @type {string} */ h) {
+  const same = (/** @type {Record<string, string>} */ o) => JSON.stringify({ ...pick(o, READ_KEYS), at: undefined });
+  if (same(hashParams(h)) !== same(WS.rp)) { location.hash = h; return; }
+  showReader();
+  if (READER.ready && READER.tgt) goPage(READER.tgt, false, !!READER.hl);
+}
 /** the book open in the Reader, as params for another route (Ask keeps the page you read) */
 export function openBookParams() { return pick({ ...WS.rp, at: WS.rp.at || (READER.ready ? READER.cur : '') }, READ_KEYS); }
 /* the sidebar's Search link comes back to this search with this book and page; Ask keeps the book */
@@ -66,6 +79,8 @@ export function leaveWorkspace() {
 export function Workspace(p, name) {
   const prev = $('#ws') ? WS.name : null;
   WS.name = ['read', 'ask', 'verse'].includes(name) ? name : 'search';
+  // a link to Ask turns the chat on; after WS.name is set, or it would turn on the Verse workspace's own pane
+  if (WS.name === 'ask' && !MQ.narrow.matches) { bump('chat'); saveUi(); }
   const verse = WS.name === 'verse';
   const sp = verse ? pick(p, VERSE_KEYS) : pick(WS.name === 'search' ? p : hashParams(LAST.search), SEARCH_KEYS);
   const rp = pick(p, READ_KEYS);
@@ -87,7 +102,7 @@ export function Workspace(p, name) {
     $('#res-sc').addEventListener('click', e => {
       if (WS.name !== 'verse' || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
       const a = /** @type {HTMLAnchorElement | null} */ (closest(e, 'a[href^="#/read?"]')); if (!a) return;
-      e.preventDefault(); location.hash = wsHref(pick(hashParams(a.getAttribute('href')), READ_KEYS));
+      e.preventDefault(); openHit(wsHref(pick(hashParams(a.getAttribute('href')), READ_KEYS)));
     });
     $('#res-sc').addEventListener('scroll', () => {
       clearTimeout(WS.st); const k = 'res:' + WS.sKey, y = $('#res-sc').scrollTop;
@@ -95,6 +110,8 @@ export function Workspace(p, name) {
     }, { passive: true });
   }
   WS.sp = sp; WS.rp = rp;
+  // focus mode shows the book alone: without a book, or on the other workspace, it would hide the whole page
+  if (UI.focus && (!rp.book || (prev && (prev === 'verse') !== verse))) { UI.focus = false; saveUi(); }
   // the Verse pane is drawn again only for another passage or other versions (its tab, the books
   // chosen for Compare and the word studied are kept in the URL by verse.js itself)
   const sk = verse ? 'verse:' + JSON.stringify(pick(p, ['ref', 'versions'])) : JSON.stringify(sp), rk = JSON.stringify({ ...rp, at: undefined });
@@ -106,9 +123,14 @@ export function Workspace(p, name) {
   if (WS.want) { WS.tab = WS.want; WS.want = null; }      // the phone tab bar asked for a pane
   if (rNew && (rp.book || rp.file) && !panes().rd) { if (!MQ.wide.matches && panes().res) bump('res'); bump('rd'); saveUi(); }   // opening a page shows the Reader
   $('#ws').classList.toggle('ws-verse', verse);
-  if (sNew) { WS.sKey = sk; if (verse) Verse(sp); else SearchPane(sp); }
+  // Back or Forward to the same passage with another tab, word or books to compare: draw what the URL says
+  const vNew = verse && JSON.stringify(sp) !== VERSE.shown;
+  if (sNew || vNew) { WS.sKey = sk; if (verse) Verse(sp); else SearchPane(sp); }
   if (rNew) { WS.rKey = rk; if (rp.file && !rp.book) DocReader(/** @type {{ file: string }} */ (rp)); else Reader(rp); }
-  else if (rp.at && READER.ready && +rp.at !== READER.cur && READER.byPdf && READER.byPdf.has(+rp.at)) goPage(+rp.at);
+  else if (rp.book && READER.ready) {                    // the same passage: its page, or the page the link names
+    const to = +(rp.at || READER.tgt);
+    if (to !== READER.cur && READER.byPdf.has(to)) goPage(to, false, !rp.at);
+  }
   markOpenHit();
   wsTabs();
   wsSync();
@@ -178,8 +200,10 @@ export const BiblicaApp = {
     if (!panes().rd) { if (panes().chat) bump('chat'); bump('rd'); saveUi(); }
     const rp = { file: id };
     if (!this.canOpen()) { WS.want = tab ? 'book' : 'ask'; location.hash = '#/ask' + qs(rp); return true; }
+    const h = wsHref(rp);
+    if (h === location.hash) { if (tab) showReader(); else applyLayout(); return true; }   // already open: no hashchange
     if (!tab) WS.want = WS.tab;
-    location.hash = wsHref(rp);
+    location.hash = h;
     return true;
   },
   openPage(p) {

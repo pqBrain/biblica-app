@@ -813,3 +813,12 @@ def test_update_banner_is_a_line_above_the_page(open_page, server):
         page.wait_for_selector(".bb-row[data-v='1']", timeout=60000)
         banner, view = page.locator("#update-banner").bounding_box(), page.locator("#view").bounding_box()
         assert banner["height"] < 80 and view["x"] == 0 and view["y"] >= banner["y"] + banner["height"]
+        if w > 900:                                      # a folded pane's rail stays beside the page
+            page.click("#chat-hide")
+            rail, view = page.locator(".rail-chat").bounding_box(), page.locator("#view").bounding_box()
+            assert rail["y"] == view["y"] and view["y"] < 150
+            page.set_viewport_size({"width": 1024, "height": 768})
+            page.goto(page.url.split("#")[0] + "#/search")
+            page.click(".rail-chat")                     # the search results fold to a rail on the left
+            page.wait_for_selector(".rail-res", state="visible")
+            assert page.locator("#view").bounding_box()["y"] < 150

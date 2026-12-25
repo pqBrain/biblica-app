@@ -9,11 +9,12 @@ import { UILANG, tr } from './i18n.js';
 import { MQ } from './layout.js';
 import { route } from './router.js';
 import { STATE, citeStyle } from './state.js';
-import { KIND, LANG, MODE, cleanSnippet, copyRich, genreChips, highlight, lemmaNote, osisLabel, osisOverlap, pageLabel, refLabel } from './text.js';
-import { READ_KEYS, SEARCH_KEYS, WS, hashParams, markOpenHit, openHref, pick, restoreResScroll, wsHref, wsSync } from './workspace.js';
+import { BOOK_VI, KIND, LANG, MODE, cleanSnippet, copyRich, genreChips, highlight, lemmaNote, osisLabel, osisOverlap, pageLabel, refLabel } from './text.js';
+import { READ_KEYS, SEARCH_KEYS, WS, hashParams, markOpenHit, openHit, openHref, pick, restoreResScroll, wsHref, wsSync } from './workspace.js';
 
 import { appendHTML, setHTML } from './html.js';
 export function SearchPane(p) {
+  searchSeq++; posSeq++;                       // an answer still on its way belongs to the page before
   const sc = $('#res-sc');
   const act = activeFilters(p);
   setHTML(sc, `
@@ -50,11 +51,13 @@ export function SearchPane(p) {
   const params = () => {
     const fd = new FormData(/** @type {HTMLFormElement} */ (/** @type {unknown} */ (f))), o = {};
     for (const [k, v] of fd) if (k !== 'where' && k !== 'xbook' && v) o[k] = v;
+    if (o.q) o.q = String(o.q).trim();
+    if (!o.q) delete o.q;                       // spaces only: no query
     if (o.xauthor) o.xauthor = splitList(String(o.xauthor)).join(',');
     if (!o.xauthor) delete o.xauthor;
     const xb = fd.getAll('xbook').map(String); if (xb.length) o.xbook = xb.join(',');
     const w = fd.getAll('where'); const def = WHERE.filter(x => x[2]).map(x => x[0]);
-    if (w.join(',') !== def.join(',')) o.where = w.join(',') || 'none';
+    if (w.length && w.join(',') !== def.join(',')) o.where = w.join(',');   // nothing ticked: the default places
     if (o.mode === 'auto') delete o.mode;
     if (o.k === '20') delete o.k;
     if (p.lemma && o.q === p.q) o.lemma = p.lemma;
@@ -103,12 +106,13 @@ export function SearchPane(p) {
   const setView = () => {
     const o = { ...p }; if (view_.g) o.group = view_.g; else delete o.group; if (view_.s) o.sort = view_.s; else delete o.sort;
     WS.sp = pick(o, SEARCH_KEYS); WS.sKey = JSON.stringify(WS.sp); p = o;
-    history.replaceState(null, '', '#/search?' + new URLSearchParams({ ...WS.sp, ...rpNow() }));
+    if (STATE.search) STATE.search.p = o;        // the pages a "load more" adds are drawn with it
+    history.replaceState(null, '', wsHref(rpNow()));   // the route stays (Read and Ask take the search from LAST)
     wsSync(); renderResults(view_); markOpenHit();
   };
   $('#grp').onchange = () => { view_.g = $('#grp').value; setView(); };
   $('#srt').onchange = () => { view_.s = $('#srt').value; setView(); };
-  if (p.q) runSearch(p, view_); else { restoreResScroll(); if (!MQ.narrow.matches && !WS.rp.book) $('#q').focus(); }
+  if (p.q) runSearch(p, view_); else { searchSeq++; posSeq++; restoreResScroll(); if (!MQ.narrow.matches && !WS.rp.book) $('#q').focus(); }
 }
 
 /* a result's page in the workspace of the route on screen (Search, Read or Ask, P8.3q): the card's
@@ -120,11 +124,11 @@ document.addEventListener('click', e => {
   const a = /** @type {HTMLAnchorElement | null} */ (closest(e, 'a.hit-t'));
   if (a) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;   // a new tab: the plain link
-    e.preventDefault(); location.hash = hitHref(a.getAttribute('href') || ''); return;
+    e.preventDefault(); openHit(hitHref(a.getAttribute('href') || '')); return;
   }
   if (closest(e, 'a, button, input, label, select, summary')) return;
   if (String(window.getSelection() || '').trim()) return;          // selecting text, not opening
-  const h = c.getAttribute('data-href'); if (h) location.hash = hitHref(h);   // P8.3s: the card is the Open button
+  const h = c.getAttribute('data-href'); if (h) openHit(hitHref(h));   // P8.3s: the card is the Open button
 });
 /* a ⋯ menu opens below its button, or above it when there is more room there, and never past
    the edges of the window or of the pane that scrolls it (owner, 2026-12-07) */
@@ -177,7 +181,7 @@ export function intro() {
 }
 export let searchSeq = 0;
 export async function runSearch(p, v) {
-  const my = ++searchSeq;
+  const my = ++searchSeq; posSeq++;             // an answer still coming for the search before is dropped
   noteSearch(p.q);                              // P8.8: the reading journey
   const res = $('#results'), det = $('#detect');
   const q0 = { ...p }; delete q0.group; delete q0.sort; if (q0.where === 'none') q0.where = '';
@@ -207,10 +211,11 @@ export async function runSearch(p, v) {
       // the server is still loading the models: say so and try again
       setHTML(res, `<div class="card empty"><span class="spinner"></span>${tr('Loading the search models (about 20 s after start)… the search runs as soon as they are ready.')}</div>`);
       loadStatus();
-      setTimeout(() => { if (my === searchSeq) runSearch(p, v); }, (e.data.retry_after_s || 2) * 1000);
+      setTimeout(() => { if (my === searchSeq && $('#results')) runSearch(p, v); }, (e.data.retry_after_s || 2) * 1000);
       return;
     }
-    setHTML(res, `<div class="card empty err">${esc(e.message)}</div>`);
+    setHTML(res, `<div class="card empty err"><p style="margin:0 0 10px">${esc(e.message)}</p><button type="button" class="btn">${tr('Try again')}</button></div>`);
+    $('.err button', res).onclick = () => runSearch(p, v);
   }
 }
 
@@ -242,9 +247,9 @@ export function sortHits(hits, s) {
 }
 
 export function renderResults(v) {
-  const st = STATE.search; if (!st) return;
+  const st = STATE.search, res = $('#results'); if (!st || !res) return;
   const { r, ms } = st;
-  const res = $('#results');
+  posSeq++;                                     // a "By author" answer still coming is for another view
   const hits = sortHits(r.hits || [], v.s);
   const nb = new Set(hits.map(h => h.book_id || h.path)).size;
   $('#rbar').hidden = false;
@@ -264,8 +269,10 @@ export function renderResults(v) {
       const ks = r.ref ? [inside || r.ref] : (h.refs || []).length ? [h.refs[0]] : ['—'];
       for (const k of ks) { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(h); }
     }
-    const key = k => { if (k === '—') return [1e9]; const [b, c, vv] = k.split('-')[0].split('.'); return [b, +c, +(vv || 0)]; };
-    const sorted = [...groups.entries()].sort((a, b) => { const A = key(a[0]), B = key(b[0]); return A[0] < B[0] ? -1 : A[0] > B[0] ? 1 : (A[1] - B[1]) || (A[2] - B[2]); });
+    // the order of the Bible; passages without a reference last
+    const books = Object.keys(BOOK_VI);
+    const key = k => { const [b, c, vv] = k.split('-')[0].split('.'), i = books.indexOf(b); return [k === '—' ? 999 : i < 0 ? 998 : i, +c || 0, +vv || 0]; };
+    const sorted = [...groups.entries()].sort((a, b) => { const A = key(a[0]), B = key(b[0]); return (A[0] - B[0]) || (A[1] - B[1]) || (A[2] - B[2]); });
     setHTML(res, sorted.map(([k, hs]) => `<div class="group"><h3 class="group-h">${k === '—' ? tr('No reference found in the passage') : `<a href="#/verse?ref=${encodeURIComponent(k)}">${esc(osisLabel(k))}</a>`} <span class="mute">${tr(hs.length > 1 ? '{n} passages' : '{n} passage', { n: hs.length })}</span></h3>${hs.map(h => card(h, hq, false)).join('')}</div>`).join(''));
   } else {
     setHTML(res, hits.map(h => card(h, hq, false)).join(''));
@@ -284,17 +291,18 @@ export function moreFooter() {
   const done = st.r.end || n >= MORE_MAX;
   appendHTML(res, `<div class="more" id="more">${done
     ? `<span class="mute small">${tr('End of the results ({n} passages).', { n })}${n >= MORE_MAX ? ' ' + tr('Refine the query or the filters to see others.') : ''}</span>`
-    : `<button type="button" class="btn" id="more-b">${tr('Load more passages')}</button>`}</div>`);
+    : `${st.moreErr ? `<p class="err small">${esc(st.moreErr)}</p>` : ''}<button type="button" class="btn" id="more-b">${tr(st.moreErr ? 'Try again' : 'Load more passages')}</button>`}</div>`);
+  if (WS.moreIo) WS.moreIo.disconnect();
   if (done) return;
   $('#more-b').onclick = loadMore;
-  if (WS.moreIo) WS.moreIo.disconnect();
+  if (st.moreErr) return;                       // the last try failed: the next one is the user's
   WS.moreIo = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadMore(); }, { root: $('#res-sc'), rootMargin: '0px 0px 400px 0px' });
   WS.moreIo.observe($('#more'));
 }
 export async function loadMore() {
   const st = STATE.search; if (!st || st.loading || st.r.end) return;
   const my = searchSeq, b = $('#more-b');
-  st.loading = true;
+  st.loading = true; st.moreErr = '';
   if (b) { b.disabled = true; setHTML(b, `<span class="spinner"></span>${tr('Loading…')}`); }
   const q0 = { ...st.p }; delete q0.group; delete q0.sort; if (q0.where === 'none') q0.where = '';
   const seen = new Set((st.r.hits || []).map(h => h.chunk_id).filter(x => x != null));
@@ -306,8 +314,8 @@ export async function loadMore() {
     cachePut('/api/search', q0, st.r);              // Back and reload keep the pages loaded
   } catch (e) {
     if (my !== searchSeq) return;
-    toast(e.message);
-    st.r = { ...st.r, end: true };
+    if (e.data && e.data.end) st.r = { ...st.r, end: true };      // the server's limit of passages
+    else st.moreErr = e.message;
   } finally { st.loading = false; }
   const sc = $('#res-sc'), y = sc ? sc.scrollTop : 0;
   renderResults({ g: st.p.group || '', s: st.p.sort || '' });
@@ -332,13 +340,13 @@ let posSeq = 0;
 async function drawAuthors(/** @type {any} */ st) {
   const res = $('#results'), r = st.r, p = st.p, my = ++posSeq;
   const claim = r.ref ? (r.text_query || '') : (p.q || '');
-  const q = { claim, ref: r.ref || '', k_authors: '12', lang: p.lang || '', gospel: p.gospel || '' };
+  const q = { claim, ref: r.ref || '', k_authors: '12', ...pick(p, ['lang', 'gospel', 'genre', 'author', 'xauthor', 'xbook', 'year_from', 'year_to']) };
   setHTML(res, `<div class="card empty"><span class="spinner"></span>${tr('Finding one passage per author…')}</div>`);
   let j;
   try { j = await apiCached('/api/positions', q); }
   catch (e) {
     if (my !== posSeq || !$('#results')) return;
-    if (e.status === 503) { setTimeout(() => my === posSeq && drawAuthors(st), 2000); return; }
+    if (e.status === 503) { setTimeout(() => my === posSeq && $('#results') && drawAuthors(st), 2000); return; }
     setHTML(res, `<div class="card empty err">${esc(e.message)}</div>`); return;
   }
   if (my !== posSeq || !$('#results') || STATE.search !== st) return;

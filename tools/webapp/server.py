@@ -114,6 +114,7 @@ import sqlite3
 import sys
 import threading
 import time
+import unicodedata
 from collections import OrderedDict
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -153,6 +154,7 @@ STATIC = HERE / "static"
 BOOK_DIRS = GF.ALL   # P5.9: tools/gospel_folders.py (P5.12: multi-Gospel folders too)
 MODES = ("hybrid", "semantic", "rg", "rerank")
 WHERE_ALL = ("body", "footnote", "scripture", "heading", "back")
+WHERE_ROUNDS = 4                    # searches at most for one page of results kept by `where`
 KIND_OF_MARKER = {
     "footnote": "footnote", "scripture_quote": "scripture", "pericope_heading": "heading",
     "heading": "heading", "bibliography": "back", "index": "back", "toc": "back",
@@ -683,7 +685,7 @@ def detect(q: str) -> dict:
         out["kind"] = "greek"
     elif HEBREW_RX.search(s):
         out["kind"] = "hebrew"
-    elif s.startswith('"') and s.endswith('"') and len(s) > 2:
+    elif s[0] in '"“«' and s[-1] in '"”»' and len(s) > 2:
         out["kind"] = "phrase"
     try:
         refs = query_refs(s)          # `mc 4,13` in lower case reads like `Mc 4,13`
@@ -700,6 +702,22 @@ def detect(q: str) -> dict:
         # other words, if any, are searched inside those passages
         out.update({"kind": "ref", "ref": osis, "ref_text": r.text, "rest": rest, "book": bk,
                     "also": out["kind"] if out["kind"] != "text" else None})
+    return out
+
+
+def typed(s: str | None) -> str:
+    """The words of a query: accents pasted as characters of their own (a Mac, a PDF) are put back
+    on their letters, as the library writes them."""
+    return unicodedata.normalize("NFC", s or "").strip()
+
+
+def left_out(q: dict) -> dict:
+    """P8.3q: the authors (family names) and books (book ids) to leave out, comma-separated."""
+    out = {}
+    for key, arg in (("xauthor", "not_author"), ("xbook", "not_book")):
+        vals = [v.strip() for v in (q.get(key) or "").split(",") if v.strip()]
+        if vals:
+            out[arg] = vals[:50]
     return out
 
 
@@ -895,7 +913,7 @@ class App:
             return {"status": "loading", "retry_after_s": 2,
                     "error": "the search models are still loading (about 20 s after start)"}
         t0 = time.perf_counter()
-        query = (q.get("q") or "").strip()
+        query = typed(q.get("q"))
         mode = (q.get("mode") or "auto").lower()
         k = max(1, min(int(q.get("k") or 20), M.MAX_K))
         where = [w for w in (q.get("where") or "").split(",") if w in WHERE_ALL]
@@ -915,11 +933,7 @@ class App:
                 "author": q.get("author") or None,
                 "year_from": int(q["year_from"]) if (q.get("year_from") or "").isdigit() else None,
                 "year_to": int(q["year_to"]) if (q.get("year_to") or "").isdigit() else None}
-        # P8.3q: leave out authors (family names) and books (book ids), comma-separated
-        for key, arg in (("xauthor", "not_author"), ("xbook", "not_book")):
-            vals = [v.strip() for v in (q.get(key) or "").split(",") if v.strip()]
-            if vals:
-                args[arg] = vals[:50]
+        args |= left_out(q)
         genre = q.get("genre") or None
         lemma = None if q.get("lemma") in (None, "") else q.get("lemma") not in ("0", "false", "off")
         # P8.3h "load more": the chunk ids already shown come back as `after`; the next page is the
@@ -929,14 +943,50 @@ class App:
             return {"error": f"at most {MAX_AFTER} passages per search: refine the query or the filters",
                     "detected": info, "hits": [], "n": 0, "end": True}
         fetch = (min(M.MAX_K, k * 3) if q.get("where") else min(M.MAX_K, k + max(5, k // 2))) if filt_where else k
-        with SEARCH_LOCK:                   # one model, one query at a time
-            if genre:
-                res = self._search_genre(text, mode, args, genre, fetch, ref, set(after))
-            else:
-                res = M.tool_search(text, mode=mode, k=fetch, ref=ref, lemma=lemma, exclude_ids=after, **args)
-        if "error" in res:
-            return {**res, "detected": info}
-        hits = res.get("hits") or []
+        # the passages outside `where` are dropped after the ranking: when they leave the page short,
+        # the search goes on below them (a page of footnotes only), a few rounds at most
+        rounds, seen, hits, res, end = 1 if mode == "rerank" or not filt_where else WHERE_ROUNDS, set(after), [], None, False
+        while rounds and not end and len(hits) < k and len(seen) <= M.MAX_EXCLUDE:
+            rounds -= 1
+            with SEARCH_LOCK:                   # one model, one query at a time
+                if genre:
+                    part = self._search_genre(text, mode, args, genre, fetch, ref, seen)
+                else:
+                    part = M.tool_search(text, mode=mode, k=fetch, ref=ref, lemma=lemma, exclude_ids=sorted(seen), **args)
+            if "error" in part:
+                if res is None:
+                    return {**part, "detected": info}
+                break
+            res = res or part
+            got = part.get("hits") or []
+            self._describe(got)
+            end = len(got) < fetch                # the index has nothing more for this search
+            hits += [h for h in got if h["kind"] in where]
+            new = {h["chunk_id"] for h in got if h.get("chunk_id") is not None}
+            if not new:                           # rg over the files (no index): the same lines would come again
+                break
+            seen |= new
+        end = end and len(hits) <= k              # what does not fit this page is on the next one
+        hits = hits[:k]
+        focus = None
+        if ref:
+            try:
+                import verse_index as VI
+                bk, a, z, _ = M.parse_range(ref)
+                focus = VI.span_keys(bk, a, z)
+            except Exception:  # noqa: BLE001
+                focus = None
+        for h in hits:
+            h["refs"] = hit_refs(h["path"], h["line"], h.get("pdf_page"), focus)
+        return {"query": query, "text_query": text, "mode": res.get("mode", mode), "ref": ref,
+                "detected": info, "n": len(hits), "hits": hits, "note": res.get("note"), "end": end,
+                "after": len(after),
+                "lemma": res.get("lemma"),
+                "search_s": res.get("elapsed_s"),
+                "elapsed_s": round(time.perf_counter() - t0, 3)}
+
+    def _describe(self, hits: list[dict]) -> None:
+        """Add to each hit what its book and page say: kind, language, genre, whether it has a PDF."""
         texts = {}
         idx = _con("idx", M.index_db())
         ids = [h["chunk_id"] for h in hits if h.get("chunk_id") is not None]
@@ -957,25 +1007,6 @@ class App:
                 h["has_pdf"] = has_pdf(b)
             else:
                 h["kind"] = "body"
-        end = len(hits) < fetch                   # the index has nothing more for this search
-        if filt_where:
-            hits = [h for h in hits if h["kind"] in where][:k]
-        focus = None
-        if ref:
-            try:
-                import verse_index as VI
-                bk, a, z, _ = M.parse_range(ref)
-                focus = VI.span_keys(bk, a, z)
-            except Exception:  # noqa: BLE001
-                focus = None
-        for h in hits:
-            h["refs"] = hit_refs(h["path"], h["line"], h.get("pdf_page"), focus)
-        return {"query": query, "text_query": text, "mode": res.get("mode", mode), "ref": ref,
-                "detected": info, "n": len(hits), "hits": hits, "note": res.get("note"), "end": end,
-                "after": len(after),
-                "lemma": res.get("lemma"),
-                "search_s": res.get("elapsed_s"),
-                "elapsed_s": round(time.perf_counter() - t0, 3)}
 
     def _search_genre(self, text, mode, args, genre, k, ref, exclude=None) -> dict:
         """tool_search has no genre parameter yet (P8.1b may add one): call the same
@@ -1003,24 +1034,37 @@ class App:
         pdf = int(q["pdf"]) if (q.get("pdf") or "").isdigit() else None
         line = int(q["line"]) if (q.get("line") or "").isdigit() else None
         printed = q.get("printed") or None
-        res = M.tool_read(book, printed_page=printed if pdf is None else None, pdf_page=pdf,
-                          context_pages=0, line=line if (pdf is None and not printed) else None)
-        if "error" in res:
-            return res
         b = M.resolve(book)
         lines, pages = M.load(b.path)
+        top = 1                             # the first line of a DOCX or TXT under its front matter
+        if not pages:
+            if lines[0] == "---" and "---" in lines[1:]:
+                top = lines.index("---", 1) + 2
+            line = min(max(line or top, top), len(lines))    # no line in the link (or a page): the start
+        elif pdf is None and not printed and line is None:
+            line = 1                        # a link to the book: its first page
+        res = M.tool_read(book, printed_page=printed if pdf is None else None, pdf_page=pdf,
+                          context_pages=0, line=line if not pages or (pdf is None and not printed) else None)
+        if "error" in res:
+            return res
         if "pages" not in res:              # DOCX and TXT: no page markers, read by line
             a, z = res.get("lines") or [1, 1]
+            a = max(a, top)
+            # the whole window: tool_read cuts it for a model's context (PAGE_CHARS)
+            res.update({"lines": [a, z], "markdown": "\n".join(lines[a - 1:z]).strip("\n")})
             res.update({"pageless": True, "meta": book_meta(b), "n_lines": len(lines),
                         "quality": page_quality(b, [], None),
                         "line": int(line) if line else a,
                         # tool_read shows lines [line-19, line+40]: these lines make the
                         # previous and next windows meet this one exactly
-                        "prev_line": max(1, a - 41) if a > 1 else None,
+                        "prev_line": max(top, a - 41) if a > top else None,
                         "next_line": z + 20 if z < len(lines) else None})
             return res
         pg = res["pages"][0]
         i = next((j for j, p in enumerate(pages) if p.pdf == pg["pdf_page"]), None)
+        if i is not None and pg.pop("truncated", None):     # the whole page, as above
+            end = pages[i + 1].line - 1 if i + 1 < len(pages) else len(lines)
+            pg["markdown"] = "\n".join(lines[pages[i].line:end]).strip("\n")
         res["prev"] = pages[i - 1].pdf if i else None
         res["next"] = pages[i + 1].pdf if i is not None and i + 1 < len(pages) else None
         res["n_pages"] = len(pages)
@@ -1181,14 +1225,16 @@ class App:
         if not self.ready.wait(timeout=LOADING_WAIT_S):
             return {"status": "loading", "retry_after_s": 2,
                     "error": "the search models are still loading (about 20 s after start)"}
-        claim = (q.get("claim") or "").strip()
+        claim = typed(q.get("claim"))
         ref = (q.get("ref") or "").strip() or None
         if not claim and not ref:
             return {"error": "write a claim"}
         k = max(1, min(int(q["k_authors"]) if (q.get("k_authors") or "").isdigit() else 8, 20))
+        flt = {**left_out(q), **{a: q[a] for a in ("author", "genre") if q.get(a)},      # By author in the Library
+               **{a: int(q[a]) for a in ("year_from", "year_to") if (q.get(a) or "").isdigit()}}
         with SEARCH_LOCK:
             res = M.tool_positions(claim or None, ref=ref, k_authors=k,
-                                   lang=q.get("lang") or None, gospel=q.get("gospel") or None)
+                                   lang=q.get("lang") or None, gospel=q.get("gospel") or None, **flt)
         if "error" in res:
             return res
         for p in res.get("positions") or []:
@@ -1289,7 +1335,7 @@ class App:
 
     def bible_text(self, q: dict) -> dict:
         v = [x for x in (q.get("versions") or "").split(",") if x] or None
-        return M.tool_bible_text(q.get("ref") or "", v)
+        return M.tool_bible_text(q.get("ref") or "", v, align=True)
 
     def bible_chapter(self, q: dict) -> dict:
         """A whole chapter in up to 4 texts, the verses matched across numberings (P8.36)."""
@@ -1488,6 +1534,11 @@ class RateLimit:
 
 PUBLIC_REPORTS_PER_IP = 30          # error reports per visitor per hour through the tunnel
 PUBLIC_REPORTS_ALL = 300            # all visitors together per hour
+# Request bodies are at most 20,000 bytes, except: a question brings the last six questions and
+# answers of its conversation (stream.js priorPairs: 60,000 characters, 3 bytes each), and the
+# chat's make_file tool a whole document (filemaker.MAX_CONTENT, 6 bytes a character in JSON)
+CHAT_BODY = 400_000
+TOOL_BODY = 1_500_000
 
 
 LOGIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -1793,6 +1844,8 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
             if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
                 return self.refuse(415, {"error": "send application/json"})
             if u.path == "/api/_chat_tool":     # P8.3d: the chat's MCP proxy (own key, loopback)
+                if not CHAT.tool_allowed(self):     # before the body: it may be TOOL_BODY long
+                    return self.refuse(403, {"error": "forbidden"})
                 return CHAT.handle_post(self, u.path, self.read_json())
             ok, _ = self.authorised({})
             if not ok:
@@ -1803,7 +1856,7 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 return self.jsend(400, {"error": "bad Content-Length"})
-            if n < 0 or n > 20_000:
+            if n < 0 or n > (CHAT_BODY if u.path == "/api/chat" else 20_000):
                 return self.jsend(413, {"error": "report too large"})
             if self.public and u.path == "/api/report" and not report_limit.take(self.client_ip()):
                 return self.jsend(429, {"error": "too many reports from this address: try again in an hour"})
@@ -1842,9 +1895,9 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
             return self.jsend(code, obj)
 
         def read_json(self):
-            n = int(self.headers.get("Content-Length") or 0)
             try:
-                return json.loads(self.rfile.read(min(n, 20_000)) or b"null")
+                n = int(self.headers.get("Content-Length") or 0)
+                return json.loads(self.rfile.read(n) or b"null") if 0 <= n <= TOOL_BODY else None
             except ValueError:
                 return None
 

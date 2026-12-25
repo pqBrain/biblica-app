@@ -1,5 +1,5 @@
 /* The sidebar: interface language (VI / EN), theme button, server status line. */
-import { api } from './api.js';
+import { api, cacheRelease } from './api.js';
 import { mountDock } from './chat/panel.js';
 import { $, $$, closest, esc } from './dom.js';
 import { UILANG, setLang, tr } from './i18n.js';
@@ -9,7 +9,7 @@ import { ME, STATE, beta, saveScroll } from './state.js';
 import { WS, wsTabs } from './workspace.js';
 
 import { appendHTML, setHTML } from './html.js';
-export const NAV = { search: 'Library', bible: 'Bible', verse: 'Verse', settings: 'Settings' };
+export const NAV = { search: 'Library', bible: 'Bible', verse: 'Verse', settings: 'Settings', sources: 'Library sources' };
 /** the pages' names on a narrow phone (below 420 px) */
 export const NAV_SHORT = { search: 'Library', bible: 'Bible', verse: 'Verse' };
 /** three pages must fit a 320 px bar: "Câu Kinh Thánh" beside "Kinh Thánh" does not (P8.36) */
@@ -108,7 +108,7 @@ export function drawUpdateBanner(s) {
   const recent = last && last.at && (Date.now() - Date.parse(last.at)) < 3600e3 && ['applied', 'rolled_back', 'refused'].includes(last.result);
   const busy = u && UPDATE_BUSY.includes(u.state) && u.state !== 'checking';
   if (s.public || !u || !(busy || recent)) { if (el) el.remove(); return; }
-  if (!el) { el = document.createElement('div'); el.id = 'update-banner'; el.setAttribute('role', 'status'); /** @type {HTMLElement} */ (document.getElementById('view')).before(el); }
+  if (!el) { el = document.createElement('div'); el.id = 'update-banner'; el.setAttribute('role', 'status'); /** @type {HTMLElement} */ ($('nav.side')).after(el); }   // before a folded pane's rail, which else keeps the first line for itself
   el.className = 'update-banner ' + (busy ? 'busy' : last.result === 'applied' ? 'ok' : 'warn');
   setHTML(el, busy
     ? `<span class="spinner"></span>${tr('Updating Biblica ({what} {v})…', { what: tr(u.channel === 'data' ? 'data' : 'app'), v: esc(u.target || '') })}`
@@ -138,6 +138,7 @@ export function drawRoles() {
 export async function loadStatus() {
   try {
     const s = await api('/api/status'); STATE.status = s;
+    cacheRelease(`${s.app_version} ${s.data_version}`);
     await loadMe();
     drawStatus(s);
     drawUpdateBanner(s);

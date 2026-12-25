@@ -67,6 +67,7 @@ export async function loadCitations() {
       api('/api/citations', { book, direction: 'cites', limit: 30 })]);
   } catch (e) {
     by = { error: String(/** @type {Error} */ (e).message || e) }; out = by;
+    delete box.dataset.done;                          // opening the section again asks again
   }
   if (!box.isConnected) return;                       // the reader moved on meanwhile
   if (by.not_available) { setHTML(box, `<p class="mute" style="${TXT}">${tr('Citation graph not available.')}</p>`); return; }

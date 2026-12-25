@@ -4,7 +4,7 @@
 import { Bible } from './bible.js';
 import { enterAsk } from './chat/panel.js';
 import { $, $$, toast } from './dom.js';
-import { DOCK, MQ, applyLayout, bump, saveUi } from './layout.js';
+import { DOCK, MQ, applyLayout } from './layout.js';
 import { Settings } from './settings.js';
 import { Sources } from './sources.js';
 import { ME, SCROLL, SS, STATE, saveScroll, setLast } from './state.js';
@@ -43,7 +43,6 @@ export function route() {
   sh.classList.toggle('ask-route', name === 'ask');
   if (!MQ.wide.matches) DOCK.over = false;          // a drawer closes when the page changes
   if (ws) {
-    if (name === 'ask' && !MQ.narrow.matches) { bump('chat'); saveUi(); }   // a link to Ask turns it on
     SCROLL.locked = false; window.scrollTo(0, 0);
     Workspace(params, name); applyLayout();
     if (name === 'ask') enterAsk();

@@ -16,6 +16,9 @@ body { padding-top: var(--sa-t) }
 body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top: 0; height: var(--sa-t); background: var(--side); pointer-events: none }
 .shell { padding-left: var(--sa-l); padding-right: var(--sa-r) }
 .side { top: var(--sa-t) }
+/* the top bar's menu scrolls when the screen is short (a phone on its side, 768 px and wider too) */
+.side.top.more-open .side-pan { max-height: calc(var(--app-h) - var(--top-h) - var(--sa-b)); overflow-y: auto; overscroll-behavior: contain }
+.side.top.more-open .side-pan > * { flex-shrink: 0 }
 .dock { top: calc(var(--sa-t) + var(--top-h)) }
 .dock #chat-root { padding-bottom: var(--sa-b) }
 .dock-fab { right: calc(18px + var(--sa-r)); bottom: calc(18px + var(--sa-b)) }
@@ -54,7 +57,6 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   .side.top .pages a[data-nav] { padding: 0 12px; gap: 6px }
   .side.top .pages a[data-nav] svg { display: none }
   .side.top .side-more { flex: 0 0 44px; width: 44px; height: 44px; margin-left: 0 }
-  .side.top.more-open .side-pan { max-height: calc(100vh - var(--sa-t) - var(--top-h) - var(--sa-b) - 8px); overflow-y: auto }
   .side.top .side-pan a[data-nav] { min-height: 44px }
   .side.top .side-pan .nl { font-size: 15px }
   .side.top .side-pan .side-lang button { min-height: 40px; font-size: 15px }
@@ -114,6 +116,9 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   .examples::-webkit-scrollbar { display: none }
   .examples > * { flex: 0 0 auto }
 
+  /* the Bible page: the book's name takes what the arrows and the chapter leave */
+  .bb-bar:not(.bb-end) .grow { display: none }
+
   .settings { padding: 12px 14px }
   .settings select { width: 100% }
   /* WebKit keeps the width of a select's longest option in the card's overflow (384 px on any phone) */
@@ -154,6 +159,11 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   .btn, .btn.icon, .btn.icon2, .btn.sm, .btn.sm2, .rbar2 .btn, .rbar2 .btn.icon, .qbar2 .btn, .seg button,
   .side-tg, .side-theme, .fchip button, .chat-dock #chat-new { min-height: 40px; min-width: 40px }
   .btn.sm { padding: 0 12px }
+  /* that min-width lets a flex item shrink below its words: these keep them or wrap */
+  .qbar2 .btn { flex-shrink: 0 }
+  .cite .row, .report .row, .settings .row { flex-wrap: wrap }
+  .cite .row .btn, .report .row .btn { flex: 1 1 auto }
+  .cite .label select { min-width: 0; max-width: 100% }
   input[type=text], input[type=search], input[type=number], select, textarea,
   .rsel select, .rbar2 .pgbox input, .chat-form textarea { min-height: 40px; font-size: 16px }
   /* WebKit draws a select at its height, not its min-height */
@@ -163,7 +173,7 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   .side a[data-nav] { align-items: center }
   a.chip, .hit-f a.ref, .pv-tools a, a#chat-back, a#chat-full { display: inline-flex; align-items: center; min-height: 40px; padding-left: 12px; padding-right: 12px }
   /* text links: a 40 px tall hit area without moving the text (padding taken back by margin) */
-  .hit-t, .hit-f a.open, .vtabs a, details > summary, .examples button, .reset, .rs-info .openpdf {
+  .hit-t, .hit-f a.open, .vtabs a, .vview a.vlink, details > summary, .examples button, .reset, .rs-info .openpdf {
     display: inline-block; padding-top: 10px; padding-bottom: 10px; margin-top: -10px; margin-bottom: -10px; min-height: 40px }
   .fpop-b.filters .reset { margin: 0 }
   .chat-ex .btn { min-height: 44px }
@@ -193,6 +203,10 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
   .timeline .tick, .st-sum, .rp-float, .reset, .hit-f a.ref, .hit-f .btn.sm, .ws-res .hit-f .btn, #pv-close, .pv-head button, .msg-fb .btn { font-size: 14px }
   .label, .vgroup h2 { letter-spacing: .04em }
   .badge { min-width: 22px; height: 22px; border-radius: 11px }
+  .bb-x { flex-basis: 40px; height: 40px }
+  .vview .vseg button { min-height: 40px }
+  .vview .vseg-l, .hist-head .btn { font-size: 14px }
+  .bb-own, .bb-foot { font-size: 14px }
 }
 
 /* P8.3s: the top bar on a touch screen: 40 px targets, no version label */

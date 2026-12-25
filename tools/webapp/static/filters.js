@@ -41,9 +41,9 @@ export const FILTER_KEYS = ['mode', 'where', 'gospel', 'lang', 'genre', 'author'
 export function activeFilters(p) {
   /** @type {[string, string, string?][]} */
   const out = [];
-  const where = p.where ? p.where.split(',') : null;
+  const where = p.where && p.where !== 'none' ? p.where.split(',') : null;   // 'none': an old link, the default places
   if (p.mode && p.mode !== 'auto') out.push(['mode', tr(MODE[p.mode] || p.mode)]);
-  if (where) out.push(['where', where[0] === 'none' ? tr('nothing') : where.map(w => tr((WHERE.find(x => x[0] === w) || [w, w])[1])).join(', ')]);
+  if (where) out.push(['where', where.map(w => tr((WHERE.find(x => x[0] === w) || [w, w])[1])).join(', ')]);
   if (p.gospel) out.push(['gospel', GOSPEL_VI[p.gospel] || p.gospel]);
   if (p.lang) out.push(['lang', tr(LANG[p.lang] || p.lang)]);
   if (p.genre) out.push(['genre', tr(p.genre)]);
@@ -57,7 +57,7 @@ export function activeFilters(p) {
 export const FLABEL = { mode: 'Search mode', where: 'Search in', gospel: 'Gospel', lang: 'Language', genre: 'Genre', author: 'Author', xauthor: 'Not by', xbook: 'Not in', year: 'Year', k: 'Results' };
 export function filterFields(p) {
   const s = STATE.status || /** @type {Partial<import('./types').Status>} */ ({});
-  const where = p.where ? p.where.split(',') : WHERE.filter(w => w[2]).map(w => w[0]);
+  const where = p.where && p.where !== 'none' ? p.where.split(',') : WHERE.filter(w => w[2]).map(w => w[0]);
   const langs = Object.entries(s.langs || {}).filter(([k]) => k !== '?').sort((a, b) => b[1] - a[1]);
   const genres = Object.entries(s.genres || {}).sort((a, b) => b[1] - a[1]);
   const opt = (v, l, cur) => `<option value="${esc(v)}"${String(cur || '') === v ? ' selected' : ''}>${l}</option>`;

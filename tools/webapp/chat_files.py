@@ -85,6 +85,11 @@ def validate_read(args) -> str | None:
     return None
 
 
+# PDFium is not thread-safe, not even with two different documents, and the Reader asks for
+# several pages of a file at once: one drawing at a time
+PDFIUM = threading.Lock()
+
+
 class ChatFiles:
     def __init__(self, root: Path):
         self.root, self.lock = root, threading.Lock()
@@ -187,11 +192,13 @@ class ChatFiles:
         fmt = m["format"]
         if fmt in ("pdf", "docx"):
             import pypdfium2 as pdfium
-            doc = pdfium.PdfDocument(str(self._preview_pdf(fid)))
-            try:
-                sizes = [list(doc.get_page_size(i)) for i in range(len(doc))]
-            finally:
-                doc.close()
+            pv = str(self._preview_pdf(fid))
+            with PDFIUM:
+                doc = pdfium.PdfDocument(pv)
+                try:
+                    sizes = [list(doc.get_page_size(i)) for i in range(len(doc))]
+                finally:
+                    doc.close()
             return {"kind": "pages", "n": len(sizes), "sizes": sizes}
         if fmt == "xlsx":
             import openpyxl
@@ -222,18 +229,19 @@ class ChatFiles:
             return None
         import io
         import pypdfium2 as pdfium
-        doc = pdfium.PdfDocument(str(pv))
-        try:
-            if not 1 <= n <= len(doc):
-                return None
-            page = doc[n - 1]
-            w, _ = page.get_size()
-            img = page.render(scale=max(0.5, min(4.0, width / w))).to_pil()
-            buf = io.BytesIO()
-            img.save(buf, "PNG", optimize=True)
-            return buf.getvalue()
-        finally:
-            doc.close()
+        with PDFIUM:
+            doc = pdfium.PdfDocument(str(pv))
+            try:
+                if not 1 <= n <= len(doc):
+                    return None
+                page = doc[n - 1]
+                w, _ = page.get_size()
+                img = page.render(scale=max(0.5, min(4.0, width / w))).to_pil().copy()
+            finally:
+                doc.close()
+        buf = io.BytesIO()
+        img.save(buf, "PNG", optimize=True)
+        return buf.getvalue()
 
     def used(self, via: str) -> int:
         """Bytes on disk of the files made through `via`."""

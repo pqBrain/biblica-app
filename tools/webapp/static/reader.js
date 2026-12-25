@@ -77,7 +77,7 @@ export function bindDrawer() {
     showDrawer(b.dataset.secOpen || 'cite', true);
   });
   $('#rclose').onclick = closeDrawer;
-  if ($('#b-close')) $('#b-close').onclick = () => { const q = hashParams(location.hash); for (const k of READ_KEYS) delete q[k]; location.hash = WS.name === 'ask' ? '#/ask' : WS.name === 'read' ? '#/search?' + new URLSearchParams(WS.sp) : '#/search?' + new URLSearchParams(q); };
+  if ($('#b-close')) $('#b-close').onclick = () => { const q = hashParams(location.hash); for (const k of READ_KEYS) delete q[k]; location.hash = WS.name === 'verse' ? wsHref({}) : WS.name === 'ask' ? '#/ask' : WS.name === 'read' ? '#/search?' + new URLSearchParams(WS.sp) : '#/search?' + new URLSearchParams(q); };
 }
 /* P8.3s: the right end of the toolbar: PDF / Text (when the book has a PDF here), then ⋯ */
 export const DRW_BTNS = (/** @type {boolean} */ withPdf) => `${withPdf ? `<div class="rmode" role="tablist" aria-label="${tr('View')}"><button type="button" role="tab" data-mode="pdf" aria-selected="true">PDF</button><button type="button" role="tab" data-mode="text" aria-selected="false">${tr('Text')}</button></div>` : ''}
@@ -108,7 +108,7 @@ export function readerKeys(step) {
 }
 
 /* the clean-text Reader: books with no PDF here, and the fallback when the PDF cannot be shown */
-export function ReaderText(r, p, why) {
+export function ReaderText(r, p, why, pages) {
   const m = r.meta || r.book, pg = r.pages[0];
   const flags = pg.flags || [];
   noteBook(m, p.book, pg.pdf_page, pg.printed_page);
@@ -128,7 +128,13 @@ export function ReaderText(r, p, why) {
   </div>`);
   $('#prev').onclick = () => r.prev && go(r.prev);
   $('#next').onclick = () => r.next && go(r.next);
-  $('#jump').onchange = e => { const v = parseInt(/** @type {HTMLInputElement} */ (e.target).value, 10); if (v) go(v); };
+  // a number outside the book (or of a page it does not have) goes to the nearest page
+  $('#jump').onchange = () => {
+    const v = parseInt($('#jump').value, 10); if (!(v > 0)) { $('#jump').value = pg.pdf_page; return; }
+    const all = (pages || []).length ? pages.map(x => x[0]) : [Math.min(Math.max(v, r.first_pdf), r.last_pdf)];
+    const x = all.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a);
+    if (x === pg.pdf_page) $('#jump').value = x; else go(x);
+  };
   bindDrawer();
   readerKeys(d => { if (d < 0 && r.prev) go(r.prev); if (d > 0 && r.next) go(r.next); });
   const hl = $('#text .blk.hl'); if (hl) hl.scrollIntoView({ block: 'center' });
@@ -190,12 +196,18 @@ export function metaRows(m, pg) {
   return rows.filter(r => r[1]).map(([k, v]) => `<dt>${esc(tr(k))}</dt><dd>${esc(v)}</dd>`).join('');
 }
 
+let citeSeq = 0;                                     // the last citation asked for: an older answer is dropped
+/* the citation box while the citation of a new page is on its way (or `html`: why it is not) */
+export function citeWait(html = '') {
+  citeSeq++;
+  setHTML($('#cite'), `<div class="label">${tr('Citation')}</div>${html || `<div class="mute small"><span class="spinner"></span>${tr('Loading…')}</div>`}`);
+}
 export async function loadCite(book, pg) {
-  const el = $('#cite');
+  const el = $('#cite'), my = ++citeSeq;
   try {
     const style = citeStyle();
     const c = await api('/api/cite', { book, printed: pg.printed_page, pdf: pg.pdf_page, style });
-    if (!el.isConnected) return;
+    if (!el.isConnected || my !== citeSeq) return;
     const ct = c.citation;
     const full = ct ? ct.full_note : c.short, short = ct ? ct.short_note : c.short;
     setHTML(el, `<div class="label row" style="justify-content:space-between;align-items:center">${tr('Citation')}
@@ -206,14 +218,14 @@ export async function loadCite(book, pg) {
       <div class="small mute">${tr('Short note')}</div><p id="c-short">${mdInline(short)}</p>
       <div class="row"><button class="btn primary" id="cp-full">${tr('Copy full')}</button><button class="btn" id="cp-short">${tr('Copy short')}</button></div>
       ${ct && ct.bibliography ? `<details><summary class="small mute">${tr('Bibliography entry')}</summary><p style="margin-top:6px">${mdInline(ct.bibliography)}</p><button class="btn" id="cp-bib" style="width:100%;margin-top:6px">${tr('Copy bibliography')}</button></details>` : ''}
-      ${c.warning ? `<p class="small" style="color:var(--warn);font-family:var(--sans)">${esc(c.warning)}</p>` : ''}
-      ${c.note ? `<p class="small mute" style="font-family:var(--sans)">${esc(c.note)}</p>` : ''}
+      ${c.warning ? `<p class="small" style="color:var(--warn);font-family:var(--sans)">${esc(tr(c.warning))}</p>` : ''}
+      ${c.note ? `<p class="small mute" style="font-family:var(--sans)">${esc(tr(c.note))}</p>` : ''}
       ${ct && (ct.missing || []).length ? `<p class="small mute" style="font-family:var(--sans)">${tr('Missing in the catalog:')} ${esc(ct.missing.join(', '))}</p>` : ''}`);
     $('#cp-full').onclick = () => copyRich(full);
     $('#cp-short').onclick = () => copyRich(short);
     if ($('#cp-bib') && ct) $('#cp-bib').onclick = () => copyRich(ct.bibliography);
     $('#c-style').onchange = e => { setCiteStyle(/** @type {HTMLSelectElement} */ (e.target).value); loadCite(book, pg); };
-  } catch (e) { setHTML(el, `<div class="label">${tr('Citation')}</div><p class="err small">${esc(e.message)}</p>`); }
+  } catch (e) { if (my === citeSeq) setHTML(el, `<div class="label">${tr('Citation')}</div><p class="err small">${esc(e.message)}</p>`); }
 }
 
 export const SRC_LABEL = { local: 'PDF: local book folder', cached: 'PDF: cached from the shared folder', downloading: 'PDF: shared folder', remote: 'PDF: shared folder', range: 'PDF: shared folder, read in parts (large book)' };

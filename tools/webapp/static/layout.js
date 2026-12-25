@@ -221,10 +221,11 @@ export function followViewport() {
   const vv = window.visualViewport, root = document.documentElement;
   if (!vv) return;
   const fit = () => {
-    const kb = window.innerHeight - vv.height > 120;
+    // a pinch zoom shrinks the visual viewport too: at scale 1 it is this tall
+    const tall = vv.height * (vv.scale || 1), kb = window.innerHeight - tall > 120;
     root.classList.toggle('kb', kb);
     if (kb) {
-      root.style.setProperty('--vv-h', Math.round(vv.height) + 'px');
+      root.style.setProperty('--vv-h', Math.round(tall) + 'px');
       root.style.setProperty('--vv-t', Math.round(vv.offsetTop) + 'px');
     } else {
       root.style.removeProperty('--vv-h'); root.style.removeProperty('--vv-t');

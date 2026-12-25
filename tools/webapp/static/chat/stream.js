@@ -49,13 +49,15 @@ export async function send(text) {
   text = String(text || '').trim();
   if (!text) return;
   const ta = $('#chat-input'); if (ta) { ta.value = ''; ta.style.height = ''; }
+  S.hist = false; S.histQ = '';       // asked from the history list: back to the conversation
   if (SLASH.test(text) && text.length < 40) {
     S.messages.push({ role: 'user', text }, { role: 'asst', text: '', error: setupError('command'), setup: true });
     renderList(); persist();
     return;
   }
   if (S.busy) {             // queue it behind the running answer (not an error any more)
-    S.messages.push({ role: 'user', text, queued: true });
+    // its id is made now: a second tab that takes over this conversation sends the same question once
+    S.messages.push({ role: 'user', text, queued: true, cmid: rid(12) });
     renderList(); persist(); toast(t('queuedToast'));
     return;
   }
@@ -68,7 +70,7 @@ export function begin(u) {
   if (i < 0) { S.messages.push(u); i = S.messages.length - 1; }
   u.queued = false;
   /** @type {import('../types').ChatMessage} */
-  const a = { role: 'asst', text: '', live: true, pending: true, status: t('starting'), steps: [], cmid: rid(12), seq: 0, q: u.text, t0: Date.now(), web: S.web };
+  const a = { role: 'asst', text: '', live: true, pending: true, status: t('starting'), steps: [], cmid: u.cmid || rid(12), seq: 0, q: u.text, t0: Date.now(), web: S.web };
   S.messages.splice(i + 1, 0, a);
   S.busy = true; setBusyUi(); renderList(); persist();
   run(a, true);
@@ -79,16 +81,19 @@ export async function run(a, post) {
   let attempt = 0, reposts = 0;
   for (;;) {
     const ctrl = new AbortController();
-    live = { a, ctrl, last: Date.now(), stopped: false };
+    live = { a, ctrl, last: Date.now(), stopped: !!(live && live.a === a && live.stopped) };
     const cur = live;
+    if (cur.stopped) { a.error = t('stopped'); break; }      // Stop pressed while waiting to reconnect
     try {
       let r;
       if (post) {
-        r = await fetch('/api/chat', { method: 'POST', signal: ctrl.signal, cache: 'no-store', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ message: a.q, conversation: S.conv, cmid: a.cmid, save: !S.nosave, lang: UILANG, ui: UI_VERSION, context: journeyContext(), web: a.web !== false, prior: priorPairs(a) }) });
+        r = await fetch('/api/chat', { method: 'POST', signal: ctrl.signal, cache: 'no-store', redirect: 'manual', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ message: a.q, conversation: S.conv, cmid: a.cmid, save: !S.nosave, lang: UILANG, ui: UI_VERSION, context: journeyContext(), web: a.web !== false, prior: priorPairs(a) }) });
       } else {
         const qs = a.turn ? { turn: a.turn, after: a.seq } : { conversation: S.conv, cmid: a.cmid, after: a.seq };
-        r = await fetch('/api/chat/stream?' + new URLSearchParams(qs), { signal: ctrl.signal, cache: 'no-store', headers: { Accept: 'text/event-stream' } });
+        r = await fetch('/api/chat/stream?' + new URLSearchParams(qs), { signal: ctrl.signal, cache: 'no-store', redirect: 'manual', headers: { Accept: 'text/event-stream' } });
       }
+      // the server never redirects here: Cloudflare Access does, to its sign-in page
+      if (r.type === 'opaqueredirect') { a.error = t('signedOut'); break; }
       if (r.status === 404 && !post) {
         // the server does not have it: never received (re-send, same id: no double answer),
         // or gone (restarted, or older than 30 minutes)
@@ -146,7 +151,7 @@ export function finish(a) {
   setBusyUi(); renderMsg(a); persist();
   if (a.done && !a.error) document.dispatchEvent(new CustomEvent('biblica:answer', { detail: a }));
   const next = S.messages.find(m => m.role === 'user' && m.queued);
-  if (next) setTimeout(() => begin(next), 300);
+  if (next) begin(next);              // at once: another conversation opened in between would get it
 }
 
 export const toolLabel = name => t({ search: 'searching', read: 'reading', positions: 'positions', word_study: 'word_study', passage_map: 'passage_map', bible_text: 'bible_text', cite: 'citing', catholic_search: 'web', web_search: 'web', WebSearch: 'web', web_read: 'web_read', make_file: 'make_file', file_content: 'file_content' }[name] || 'tool') || name;
@@ -173,7 +178,7 @@ export function onEvent(a, ev, d) {
     a.done = true; a.model = d.model || a.model; a.seconds = d.seconds; a.ttft = d.ttft_s ?? a.ttft;
     a.saved = !!d.saved; a.provider = d.provider; if (d.turn) a.turn = d.turn;
   } else if (ev === 'error') {
-    a.error = d.code === 'stopped' ? t('stopped') : d.code === 'timeout' ? t('timeout') : d.code === 'quota' ? t('quota') : d.code === 'rate' ? t('rate')
+    a.error = d.code === 'stopped' ? t('stopped') : d.code === 'timeout' ? t('timeout') : d.code === 'quota' ? t('quota') : d.code === 'rate' ? t('rate') : d.code === 'no_text' ? t('noText')
       : d.code === 'no_provider' || d.code === 'command' ? setupError(d.code)
       : (d.code === 'auth' || d.code === 'no_credit') && !(STATE.status && STATE.status.public) ? t(d.code === 'auth' ? 'keyRefused' : 'noCredit').replace('{p}', VENDOR[d.provider] || d.provider || 'AI')
       : `${t('failed')}: ${d.message}`;
@@ -188,12 +193,14 @@ export async function stop() {
   const q = S.messages.filter(m => m.role === 'user' && m.queued);
   if (q.length) {
     S.messages = S.messages.filter(m => !q.includes(m));
-    const ta = $('#chat-input'); if (ta) ta.value = q.map(m => m.text).join('\n\n');
+    const ta = $('#chat-input'); if (ta) ta.value = [...q.map(m => m.text), ta.value.trim()].filter(Boolean).join('\n\n');
   }
   if (!cur) { renderList(); persist(); return; }
   cur.stopped = true;
   const a = cur.a;
-  try { await apiPost('/api/chat/stop', a.turn ? { turn: a.turn } : { conversation: S.conv, cmid: a.cmid }); } catch { /* the abort below ends this page's part */ }
+  // a server that does not answer must not hold Stop back: the abort below ends this page's part
+  const told = apiPost('/api/chat/stop', a.turn ? { turn: a.turn } : { conversation: S.conv, cmid: a.cmid }).catch(() => {});
+  await Promise.race([told, new Promise(res => setTimeout(res, 2500))]);
   cur.ctrl.abort();
   if (wake) wake();
 }
@@ -215,8 +222,9 @@ window.addEventListener('pageshow', revive);
 window.addEventListener('online', revive);
 window.addEventListener('focus', revive);
 
-/* on load: an answer that was still coming when the page closed is resumed (replayed from its
-   first event); a message that was waiting is sent */
+/* on load, and when a conversation is reopened from the history: an answer that was still coming
+   when the page closed (or is coming in another tab) is resumed (replayed from its first event);
+   a message that was waiting is sent */
 export function resume() {
   const a = [...S.messages].reverse().find(m => m.role === 'asst' && m.pending);
   if (a && a.cmid && S.conv) {

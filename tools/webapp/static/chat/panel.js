@@ -9,7 +9,7 @@ import { api, apiPost } from '../api.js';
 import { J, bookLabel, clearJourney, docNow, reading, verseNow } from './journey.js';
 import { copyAnswer, md, splitUps } from './markdown.js';
 import { S, fold, forgetConv, listConvs, mounted, openConv, persist, setWeb } from './store.js';
-import { send, stop, toolLabel } from './stream.js';
+import { resume, send, stop, toolLabel } from './stream.js';
 import { t } from './strings.js';
 import { $, $$, closest, esc, toast } from '../dom.js';
 import { isAskFull, toggleChat } from '../layout.js';
@@ -131,7 +131,7 @@ export function helloHtml() {
     <div class="ctx-what"><span><b>${esc(s.head)}:</b> <span class="ctx-label">${esc(s.label)}</span></span><button type="button" class="ibtn ctx-clear" data-ctxclear title="${esc(t('ctxClear'))}" aria-label="${esc(t('ctxClear'))}">×</button></div>
     <div class="chat-ex">${s.ask.map(([lab, p, web, fill]) => `<button type="button" class="btn ex ctx-ask" ${fill ? 'data-fill' : 'data-ask'}="${esc(p)}"${web ? ' data-web="1"' : ''} title="${esc(p)}">${esc(lab)}</button>`).join('')}</div></div>`;
 }
-function renderHello() { if (mounted() && !S.messages.length) renderList(); }
+function renderHello() { if (mounted() && !S.messages.length && !S.hist) renderList(); }
 /** the web search switch: pressed = also the Catholic web sources; hidden when the server has web off */
 export function renderWeb() {
   const b = /** @type {HTMLButtonElement | null} */ (document.getElementById('chat-web')); if (!b) return;
@@ -259,7 +259,7 @@ export function onListClick(e) {
   if (closest(e, '[data-ctxclear]')) { clearJourney(); renderList(); return; }
   if (closest(e, '[data-hback]')) { showHistory(false); return; }
   const ho = closest(e, '[data-hopen]');
-  if (ho) { if (openConv(ho.dataset.hopen)) { S.hist = false; S.histQ = ''; renderList(); const l = $('#chat-list'); if (l) l.scrollTop = 0; } return; }
+  if (ho) { if (openConv(ho.dataset.hopen)) { S.hist = false; S.histQ = ''; renderList(); const l = $('#chat-list'); if (l) l.scrollTop = 0; resume(); } return; }
   const hd = closest(e, '[data-hdel]');
   if (hd) { const c = hd.dataset.hdel; forgetConv(c); if (c === S.conv) { S.conv = null; S.messages = []; persist(); } renderList(); return; }
   const chip = closest(e, '.cite-chip');
