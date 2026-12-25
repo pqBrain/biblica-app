@@ -6,3 +6,13 @@ other purpose without written permission from the copyright holder.
 
 The commentaries, the library, the search index and every other part of the Biblica corpus are
 not part of this repository and are not covered by this notice.
+
+Third-party data in this repository keeps its own licence; the notice above does not restrict it:
+
+- data/viz/: open data under CC BY 4.0, CC BY-SA 4.0, CC0 or in the public domain. The file
+  data/viz/README.md names the source and the licence of each file. Files derived from CC BY-SA
+  data are under CC BY-SA 4.0 too.
+- data/versification_maps.json: derived from nida-institute/versification, CC BY-SA 4.0.
+
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/

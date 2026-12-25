@@ -352,7 +352,8 @@ def test_fuse_routes_by_strength_and_language():
     assert strong[0] == 2                                               # in both lists
     assert weak.index(10) < weak.index(1)                               # weak rg ranks below semantic
     named = S.fuse(lex, sem, 4, "weak", named=[(50, 0.5)])
-    assert 50 in [c for c, _ in named]
+    assert dict(named).get(50, 0) < dict(named).get(10, 1)              # named ranks below semantic
+    assert 50 in [c for c, _ in S.fuse(lex, sem, 6, "weak", named=[(50, 0.5)])]
 
 
 def test_named_paths_author_and_title(tmp_path, monkeypatch):
@@ -639,10 +640,10 @@ def test_fuse_routed_matches_fuse_without_knobs():
             [c for c, _ in S.fuse(lex, sem, 3, st, named=named)]
     # words-only query with weak = 0: the semantic list alone
     assert S.fuse_routed(lex, sem, 3, "weak", False, None, {"weak": 0.0}, [])[:3] == sem
-    # the named-books weight: 0 leaves it out, 0.5 halves it
+    # the router's `named` multiplies NAMED_WEIGHT: 0 leaves the list out, 0.5 halves it
     assert S.fuse_routed(lex, sem, 3, "weak", False, named, {"weak": 0.0, "named": 0.0}, [])[:3] == sem
     assert S.fuse_routed([], sem, 3, "none", False, named, {"named": 0.5}, []) == \
-        S.rrf([sem, named], 4, weights=[1.0, 0.5])[:3]
+        S.rrf([sem, named], 4, weights=[1.0, 0.5 * S.NAMED_WEIGHT])[:3]
     # strong lexical lists keep their weight whatever `weak` says
     assert S.fuse_routed(lex, sem, 3, "strong", False, None, {"weak": 0.0}, []) == S.fuse(lex, sem, 3, "strong")
     # an outer verse-index list lifts a chunk the others rank low
@@ -932,3 +933,17 @@ def test_eval_mode_reference_side_options():
     assert S.eval_mode("hybrid:refidx")[1]["globals"] == {"REF_LEX": "index"}
     assert S.eval_mode("rerank:refimpl")[1]["globals"] == {"REF_LEX": "index+implicit"}
     assert S.eval_mode("hybrid:refrg")[1]["globals"] == {"REF_LEX": "rg"}
+
+
+def test_named_paths_ignores_biblical_names(tmp_path):
+    """P6.13: a library author called "Paul" or "Jesus" must not make every question name a book."""
+    con = S.connect(tmp_path / "i.sqlite")
+    emb = FakeEmb()
+    S.check_model(con, emb)
+    a = book(tmp_path, "a", ["<!-- p. 1 | pdf 1 -->", para(320, "a")], author=["Paul, I.", "Quillfeather, J."],
+             title="Mark. A Commentary")
+    S.index_files(con, [a], emb, log=lambda *_: None)
+    S._NAMES.clear()
+    flt = S.Filters(lib_root=Path("/"))
+    assert S.named_paths(con, "What does Paul say about the law?", flt) == []
+    assert S.named_paths(con, "What does Quillfeather say about the law?", flt) == [S.rel(a)]

@@ -21,6 +21,7 @@ VIZ = DATA / "viz"
 GOSPELS = ("Matt", "Mark", "Luke", "John")
 MAX_XREFS = 300
 MAX_PLACES = 80
+GENERIC = {"East", "North", "South", "West", "River"}   # a direction or a bare word: nothing to put on a map
 
 
 def _key(b: str, c: int, v: int) -> int:
@@ -50,6 +51,24 @@ def _places() -> list:
 
 
 @lru_cache(maxsize=1)
+def _place_names() -> dict[str, str]:
+    """Source name -> Vietnamese label, for the names whose spelling the handbook lookup misses.
+    place_names.tsv: source, Vietnamese generic word or nothing, handbook entry ids joined by "+"
+    ("a" after an id: its second form). The names themselves stay in the handbook table, which is
+    not public (decision 0070); without it this is empty and the map shows the source's names."""
+    forms = {}
+    for e in N.load().entries:
+        forms[e.id], forms[e.id + "a"] = e.ubkt, e.ubkt_alt
+    out = {}
+    for line in (VIZ / "place_names.tsv").read_text(encoding="utf-8").splitlines():
+        en, generic, ids = line.split("\t")
+        words = [(forms.get(i) or "").split(" (")[0] for i in ids.split("+")]
+        if all(words):
+            out[en] = " ".join(filter(None, [generic, *words]))
+    return out
+
+
+@lru_cache(maxsize=1)
 def books() -> list[list]:
     """[osis, chapters] of the 73 books of the Catholic canon, in its order."""
     n: dict[str, int] = {}
@@ -66,6 +85,8 @@ def map_data() -> dict:
 def places(lo: int, hi: int) -> tuple[list[dict], int]:
     out = []
     for name, lon, lat, score, kind, verses in _places():
+        if name in GENERIC:
+            continue
         i = bisect.bisect_left(verses, lo)
         hit = verses[i:bisect.bisect_right(verses, hi)]
         if hit:
@@ -75,7 +96,8 @@ def places(lo: int, hi: int) -> tuple[list[dict], int]:
     shown = [p for _, p in out[:MAX_PLACES]]
     for p in shown:
         # the Vietnamese name of the UBKT handbook, when the handbook table is there
-        p["name"] = N.to_ubkt(p["en"], p["verses"][0].split(".")[0], columns=("english",)) or p["en"]
+        p["name"] = (_place_names().get(p["en"])
+                     or N.to_ubkt(p["en"], p["verses"][0].split(".")[0], columns=("english",)) or p["en"])
     return shown, len(out)
 
 

@@ -1594,6 +1594,12 @@ def lexical_score(con, plan: list[Term], found: list[list], k: int) -> list[tupl
 
 _NAMES: dict[tuple, list] = {}
 NAMED_MAX_TITLE_BOOKS = 3          # a title shared by more books is generic ("The Gospel of Mark")
+# P6.13: biblical names and plain words that the library's author fields also hold ("Jesus",
+# "Paul", "Bible"); a question that uses one does not name a book.
+NOT_AUTHOR = frozenset("""jesus christ christian john peter paul mark luke matthew james david maria
+    mary moses abraham jacob joseph isaiah timothy hillel egypt temple bible scripture revelation
+    pentateuch genesis paolo pietro giovanni marco luca matteo giacomo giacobbe giuseppe pablo pedro
+    juan jean pierre johannes petrus paulus""".split())
 
 
 def book_names(con, lib_root: Path | None = None) -> list[tuple[str, set[str], str]]:
@@ -1606,7 +1612,7 @@ def book_names(con, lib_root: Path | None = None) -> list[tuple[str, set[str], s
             for a in json.loads(au or "[]"):
                 a = re.sub(r"\(.*?\)", "", a).strip()
                 f = a.split(",")[0].strip() if "," in a else (a.split()[-1] if a.split() else "")
-                if len(f) >= 4 and f.lower() not in STOP:
+                if len(f) >= 4 and f.lower() not in STOP and f.lower() not in NOT_AUTHOR:
                     fams.add(f)
             f = LS.lib_path(lib_root or data_root(), p)
             title = LS.front(f).get("title") or "" if f.exists() else ""
@@ -1640,7 +1646,10 @@ def rrf(lists: list[list[tuple[int, float]]], k: int, rrf_k: int = RRF_K,
     return sorted(score.items(), key=lambda x: (-x[1], x[0]))[:k]
 
 
-LEX_WEIGHT = {"strong": 1.0, "weak": 0.5}     # RRF weight of the rg list (semantic: 1.0)
+# RRF weights against semantic 1.0, halved in P6.13 (decision 0168; before: lexical 1.0/0.5,
+# named 1.0): on the 40 questions outside Mark and Matthew the two lists pulled results down.
+LEX_WEIGHT = {"strong": 0.5, "weak": 0.25}    # the lexical list
+NAMED_WEIGHT = 0.5                            # the named-books list (times the router's `named`)
 
 
 def fuse(lex: list[tuple[int, float]], sem: list[tuple[int, float]], k: int, strength: str,
@@ -1650,16 +1659,16 @@ def fuse(lex: list[tuple[int, float]], sem: list[tuple[int, float]], k: int, str
 
     - Foreign query (Vietnamese, or a language filter unlike the question) or no rg terms:
       the semantic list alone; rg had hit@10 0.00 on Vietnamese questions.
-    - Otherwise weighted RRF (k = 60): rg weight 1.0 when it has a reference, phrase or Greek
-      term ('strong'), 0.5 with plain words only ('weak'); semantic 1.0.
+    - Otherwise weighted RRF (k = 60): lexical weight 0.5 when it has a reference, phrase or
+      Greek term ('strong'), 0.25 with plain words only ('weak'); semantic 1.0 (LEX_WEIGHT).
     - Named books (an author or a title of the library in the query): a semantic search inside
-      those books is fused (RRF, weight 1) with the ranking above."""
+      those books is fused (RRF, NAMED_WEIGHT) with the ranking above."""
     if foreign or strength == "none" or not lex:
         base = sem
     else:
         base = rrf([lex, sem], max(len(lex), len(sem), k) * 2, weights=[LEX_WEIGHT[strength], 1.0])
     if named:
-        return rrf([base, named], k)
+        return rrf([base, named], k, weights=[1.0, NAMED_WEIGHT])
     return base[:k]
 
 
@@ -1672,11 +1681,12 @@ def fuse(lex: list[tuple[int, float]], sem: list[tuple[int, float]], k: int, str
 #   ref      a Bible reference: today's fusion, plus the verse index's commented-passage list
 #            (pericope headings, P6.5 `passage_lookup`, weight 0.25).
 #   phrase   a quoted phrase: today's fusion.
-#   words    plain words only: semantic alone (the words-only lexical list, RRF weight 0.5 since
-#            P6.0f, lost nDCG@10 on qrels.v4: 0.775 against 0.808 for semantic alone), and the
-#            named-books list at weight 0.5 instead of 1.
-# Named books (an author or title in the query) are fused in for every class, as before.
-# Picked on the 140 eval questions by 5-fold cross-validation, 10 repeats (P6.3b, report.md).
+#   words    plain words only: semantic alone (the words-only lexical list, RRF weight 0.5 then,
+#            lost nDCG@10 on qrels.v4: 0.775 against 0.808 for semantic alone), and the
+#            named-books list at half its weight.
+# Named books (an author or title in the query) are fused in for every class, at NAMED_WEIGHT.
+# Picked on the 140 eval questions by 5-fold cross-validation, 10 repeats (P6.3b, report.md);
+# the lexical and named weights were halved on 180 questions (P6.13, decision 0168).
 
 ROUTER_DEFAULT = True
 ROUTER = {"foreign": {"verse": 0.5}, "ref": {"passage": 0.25}, "words": {"weak": 0.0, "named": 0.5}}
@@ -1773,7 +1783,7 @@ def fuse_routed(lex: list[tuple[int, float]], sem: list[tuple[int, float]], k: i
     else:
         base = rrf([lex, sem], max(len(lex), len(sem), k) * 2, weights=[w[strength], 1.0])
     if named and knobs.get("named", 1.0):
-        base = rrf([base, named], max(k, 2 * len(named)), weights=[1.0, knobs.get("named", 1.0)])
+        base = rrf([base, named], max(k, 2 * len(named)), weights=[1.0, NAMED_WEIGHT * knobs.get("named", 1.0)])
     if extra:
         return rrf([base[:max(k, len(sem))]] + [l for l, _ in extra], k,
                    weights=[1.0] + [x for _, x in extra])

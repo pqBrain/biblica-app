@@ -53,7 +53,7 @@ library or the index skip themselves.
 
 ## Licence
 
-All rights reserved (see `LICENSE`). Issues and pull requests are not accepted.
+All rights reserved, except the open data in `data/`, which keeps its own licences (see `LICENSE`). Issues and pull requests are not accepted.
 
 ---
 
@@ -93,4 +93,4 @@ uv run tools/release/verify.py <thư mục chứa zip, SHA256SUMS và SHA256SUMS
 
 ## Bản quyền
 
-Giữ mọi quyền (xem `LICENSE`). Kho này không nhận issue hay pull request.
+Giữ mọi quyền, trừ dữ liệu mở trong `data/` theo giấy phép riêng của nó (xem `LICENSE`). Kho này không nhận issue hay pull request.
