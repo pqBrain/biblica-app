@@ -164,6 +164,23 @@ def test_incremental_index_and_prune(tmp_path):
     assert len(vq_ids(tmp_path / "i.sqlite")) == con.execute("select count(*) from chunks").fetchone()[0]
 
 
+def test_page_size_of_a_new_index_and_of_an_old_one(tmp_path):
+    """P8.53: a new index has 16 KB pages; an existing file keeps the size it has."""
+    new, old = tmp_path / "new.sqlite", tmp_path / "old.sqlite"
+    c = sqlite3.connect(old)
+    c.execute("pragma page_size=4096")
+    c.execute("create table t(x)")
+    c.commit()
+    c.close()
+    for f, size in ((new, 16384), (old, 4096)):
+        for _ in range(2):                         # made, then opened again
+            con = S.connect(f)
+            con.commit()
+            assert con.execute("pragma page_size").fetchone()[0] == size
+            con.close()
+        assert f.stat().st_size % size == 0
+
+
 def test_drop_named_paths(tmp_path, capsys):
     """add_books: a book deleted from its folder leaves the index by path (`semsearch drop`),
     while its library file may still be on disk; other files are untouched."""

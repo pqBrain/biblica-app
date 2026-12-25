@@ -494,6 +494,7 @@ def connect(db: Path, f32: bool = False) -> sqlite3.Connection:
     db = Path(db)
     db.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(db)
+    con.execute("pragma page_size=16384")    # P8.53: for a new file only; 4 KB pages waste a quarter
     try:
         import sqlite_vec
         con.enable_load_extension(True)

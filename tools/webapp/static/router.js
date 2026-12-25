@@ -68,6 +68,8 @@ async function openAdmin(name, params) {
   if ($('#rp-float')) $('#rp-float').hidden = true;
   DOCK.over = false;
   leaveWorkspace();
+  // the admin pages scroll with the window: the workspace's fixed-height, clipped view must not stay on
+  $('#shell').classList.remove('ws-mode', 'ask-route');
   document.onkeydown = null;
   SCROLL.locked = true;
   window.scrollTo(0, 0);

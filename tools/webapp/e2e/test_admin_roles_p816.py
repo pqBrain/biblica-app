@@ -251,3 +251,19 @@ def test_hostile_emails_and_paths_render_as_text(open_page, roles):
     expect(page.locator("#lrows table")).to_contain_text("<script>")
     assert page.evaluate("window.__xss") is None
     assert page.locator("#main img, #main script").count() == 0
+
+
+def test_admin_pages_scroll_when_opened_from_the_library(open_page, roles):
+    """The workspace clips its view to the window; going from it to the admin area must take that off."""
+    roles()
+    p = open_page(viewport={"width": 1280, "height": 500})
+    page = p.page
+    page.goto(p.base + "/#/search")
+    expect(page.locator("#shell.ws-mode")).to_have_count(1)
+    page.evaluate("location.hash = '#/admin/settings'")
+    expect(page.locator("#shell.adm-mode")).to_have_count(1)
+    expect(page.locator("#shell.ws-mode")).to_have_count(0)
+    expect(page.locator("main#view")).to_have_css("overflow", "visible")
+    expect(page.locator("main#view")).not_to_have_css("padding-left", "0px")
+    page.evaluate("location.hash = '#/search'")
+    expect(page.locator("#shell.ws-mode")).to_have_count(1)
