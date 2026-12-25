@@ -949,6 +949,50 @@ def test_named_paths_ignores_biblical_names(tmp_path):
     assert S.named_paths(con, "What does Quillfeather say about the law?", flt) == [S.rel(a)]
 
 
+def test_vietnamese_is_recognised_with_and_without_tone_marks():
+    assert S.vietnamese("Đức Giêsu dạy gì về sự tha thứ?")
+    assert S.vietnamese("Duc Giesu day gi ve su tha thu trong Tin Mung?")
+    assert not S.vietnamese("What does Jesus teach about forgiveness in Matthew?")
+    assert not S.vietnamese("la parabola del seminatore in Marco")
+
+
+def test_vi_order_moves_only_vietnamese_places(monkeypatch):
+    con = sqlite3.connect(":memory:")
+    con.executescript("create table files(path text, lang text); create table chunks(id int, path text);"
+                      "insert into files values('v','vi'),('e','en');"
+                      "insert into chunks values(1,'e'),(2,'v'),(3,'e'),(4,'v'),(5,'v')")
+    ranked = [(1, .9), (2, .8), (3, .7), (4, .6), (5, .5)]
+    monkeypatch.setattr(S, "vi_words", lambda *a: [(5, 2.0)])
+    assert S.vi_order(con, "q", None, ranked, 4) == [(1, .9), (5, .8), (3, .7), (2, .6)]
+    monkeypatch.setattr(S, "vi_words", lambda *a: [])
+    assert S.vi_order(con, "q", None, ranked, 4) == ranked[:4]
+
+
+def test_restore_marks_puts_back_what_the_books_write():
+    con = sqlite3.connect(":memory:")
+    con.executescript("create table files(path text, lang text); create table chunks(id int, path text, text text);"
+                      "insert into files values('v','vi')")
+    con.execute("insert into chunks values(1,'v', ?)", ("Đức Giêsu dạy về sự tha thứ cho người có tội. " * 3,))
+    assert S.restore_marks(con, "Duc Giesu day gi ve su tha thu cho nguoi?") == "Đức Giêsu dạy gi về sự tha thứ cho người?"
+    assert S.restore_marks(con, "What does Jesus teach about forgiveness?") == "What does Jesus teach about forgiveness?"
+    assert S.restore_marks(con, "Đức Giêsu dạy su tha thứ") == "Đức Giêsu dạy su tha thứ"
+
+
+def test_english_with_repeated_glue_words_is_not_vietnamese():
+    for q in ("the son of the man", "the man in the boat", "to be or not to be"):
+        assert not S.vietnamese(q), q
+    assert S.vietnamese("Vi sao Phero choi Thay ba lan")
+
+
+def test_restore_marks_ignores_a_rare_ocr_slip():
+    con = sqlite3.connect(":memory:")
+    con.executescript("create table files(path text, lang text); create table chunks(id int, path text, text text);"
+                      "insert into files values('v','vi')")
+    con.execute("insert into chunks values(1,'v', ?)",
+                ("dụ ngôn người gieo giống có ý nghĩa gì. " * 200 + "du ngón nguoi. " * 1,))
+    assert S.restore_marks(con, "du ngon nguoi gieo giong co y nghia gi") == "dụ ngôn người gieo giống có ý nghĩa gì"
+
+
 def test_an_author_question_gives_the_named_list_full_weight():
     sem = [(i, 1.0) for i in range(1, 8)]
     named = [(50, 1.0)]

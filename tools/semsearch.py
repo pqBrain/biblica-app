@@ -83,6 +83,7 @@ fills seconds per stage; `eval --repeat N` reports p50 / p95 per stage.
 from __future__ import annotations
 
 import argparse
+import collections
 import hashlib
 import json
 import math
@@ -91,6 +92,7 @@ import re
 import shutil
 import sqlite3
 import sys
+import threading
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -1456,6 +1458,171 @@ def est_df(con, t: "Term | str", sample: dict | None = None) -> float:
     return s["df"][rx]
 
 
+# P6.14: Vietnamese function words and common book words, without tone marks. A question typed
+# without marks is Vietnamese when it holds several of them.
+VI_PLAIN = frozenset("cua khong nguoi trong duoc nhung the nao sao chua duc giesu kito thanh tin mung "
+                     "voi cac mot gi nhu khi theo ve cho la va co den tu vi thay ba".split())
+# Words that carry no subject, left out of the word search.
+VI_STOP = frozenset("la va cua cac co cho trong the nao gi vi sao ra khi voi mot nhung duoc hay "
+                    "o do den tu ve thi ma nhu nay ay de bi boi len xuong lai rat da se dang "
+                    "phai nen theo dieu nguoi ta khong chang cung con".split())
+VI_SYLLABLE = re.compile(r"(ngh|ng|nh|ch|th|tr|ph|gi|kh|gh|qu|[bcdghklmnpqrstvx])?[aeiouy]{1,3}(ch|nh|ng|[cmnpt])?")
+# English glue words (several are Vietnamese syllables once the marks are gone: "the", "to", "be")
+EN_GLUE = frozenset("the in to a of and is be or on me he it at".split())
+VI_VARIANTS = ("syllables", "pairs", "both")
+VI_WEIGHT = 2.0         # the word list against the meaning order, among Vietnamese passages
+
+
+def _vi_plain_words(s: str) -> list[str]:
+    s = unicodedata.normalize("NFD", s.lower().replace("đ", "d"))
+    return re.findall(r"[a-z]+", "".join(c for c in s if not unicodedata.combining(c)))
+
+
+def _english(words: list[str]) -> bool:
+    return sum(w in EN_GLUE for w in words) >= 0.4 * len(words)
+
+
+def vietnamese(query: str) -> bool:
+    """The question is Vietnamese, with tone marks or without."""
+    if query_lang(query) == "vi":
+        return True
+    words = _vi_plain_words(query)
+    if len(words) < 3 or _english(words):
+        return False
+    # nearly every word shaped like a Vietnamese syllable, and at least two common ones
+    return (len(VI_PLAIN.intersection(words)) >= 2          # distinct: English repeats "the"
+            and sum(bool(VI_SYLLABLE.fullmatch(w)) for w in words) >= 0.75 * len(words))
+
+
+def vi_words(con, query: str, flt: Filters, n: int, variant: str = "pairs") -> list[tuple[int, float]]:
+    """Word search over the Vietnamese books only. Vietnamese writes one word as several
+    syllables, so neighbouring pairs are searched as phrases; the text index folds tone marks."""
+    if not vietnamese(query):
+        return []
+    words = _vi_plain_words(query)
+    pairs = [f'"{a} {b}"' for a, b in zip(words, words[1:]) if not (a in VI_STOP and b in VI_STOP)]
+    singles = [f'"{w}"' for w in words if w not in VI_STOP]
+    terms = {"syllables": singles, "pairs": pairs, "both": pairs + singles}[variant]
+    paths = [p for (p,) in con.execute("select path from files where lang = 'vi'")]
+    allowed = flt.paths(con)
+    if allowed is not None:
+        allowed = set(allowed)
+        paths = [p for p in paths if p in allowed]
+    if not (terms and paths):
+        return []
+    try:
+        fc = fts_connect(_db_file(con))
+    except FtsMissing:
+        return []
+    try:
+        return fts_rank(fc, " OR ".join(dict.fromkeys(terms)), paths, n)
+    finally:
+        fc.close()
+
+
+VI_SMOOTH = 0.9         # weight of the pair count against the single syllable count in restore_marks
+VI_PAIR_MIN = 3         # a syllable pair this often in the books counts as Vietnamese
+VI_PAIR_SHARE = 0.75    # share of such pairs that makes a short query Vietnamese
+VI_CHOICES = 8          # marked forms tried for one plain syllable
+VI_RARE = 0.01          # least share of the usual form's count for another form to be tried
+_vi_counts: dict = {}
+_vi_lock = threading.Lock()       # the web server's request threads share the counts
+
+
+def _vi_model(con) -> tuple[dict, collections.Counter, collections.Counter, collections.Counter]:
+    """Syllable and syllable-pair counts of the Vietnamese books in this index: the dictionary
+    restore_marks reads. Built on first use (about 3,000 passages), kept per index."""
+    db = _db_file(con)
+    key = (db, Path(db).stat().st_mtime_ns if db else id(con))
+    with _vi_lock:
+        if key not in _vi_counts:
+            built = _vi_build(con)
+            _vi_counts.clear()
+            _vi_counts[key] = built
+        return _vi_counts[key]
+
+
+def _vi_build(con) -> tuple[dict, collections.Counter, collections.Counter, collections.Counter]:
+    one, two = collections.Counter(), collections.Counter()
+    for (text,) in con.execute("select c.text from chunks c join files f on f.path = c.path where f.lang = 'vi'"):
+        for part in re.split(r"[^\w\s]+", unicodedata.normalize("NFC", text).lower()):
+            w = part.split()
+            one.update(w)
+            two.update(zip(w, w[1:]))
+    forms: dict = {}
+    for w, c in one.most_common():
+        plain = _vi_plain_words(w)
+        if len(plain) == 1 and len(plain[0]) == len(w):
+            lst = forms.setdefault(plain[0], [])
+            # a form far rarer than the usual one is mostly an OCR slip ("ngón" for "ngôn")
+            if len(lst) < VI_CHOICES and (not lst or c >= VI_RARE * one[lst[0]]):
+                lst.append(w)
+    plain_pairs: collections.Counter = collections.Counter()
+    bare = {w: "".join(_vi_plain_words(w)) for w in one}
+    for (a, b), c in two.items():
+        plain_pairs[(bare[a], bare[b])] += c
+    return forms, one, two, plain_pairs
+
+
+def _reads_as_vi(con, query: str) -> bool:
+    """A short topic without function words ("Cay nho va canh nho"): every word shaped like a
+    Vietnamese syllable, and most neighbouring pairs written by the Vietnamese books."""
+    words = _vi_plain_words(query)
+    if (len(words) < 3 or _english(words)
+            or sum(bool(VI_SYLLABLE.fullmatch(w)) for w in words) < 0.75 * len(words)):
+        return False
+    pairs = _vi_model(con)[3]
+    return sum(pairs[p] >= VI_PAIR_MIN for p in zip(words, words[1:])) >= VI_PAIR_SHARE * (len(words) - 1)
+
+
+def restore_marks(con, query: str) -> str:
+    """P6.14: a Vietnamese question typed without tone marks, with the marks put back from how
+    the Vietnamese books write those syllables (most likely sequence by pair counts). Any other
+    question, and a word the books never write, is left as it is."""
+    if VI_CH.search(query) or not (vietnamese(query) or _reads_as_vi(con, query)):
+        return query
+    words = [(m.start(), m.end(), m.group()) for m in re.finditer(r"[^\W\d_]+", query)]
+    if not words:
+        return query
+    forms, one, two, _ = _vi_model(con)
+    total = sum(one.values()) or 1
+    best: dict = {"": (0.0, [])}              # last form -> (log score, forms so far)
+    for _, _, w in words:
+        step = {}
+        for f in forms.get(w.lower()) or [w.lower()]:
+            single = (one[f] + 0.5) / total
+            step[f] = max((score + math.log(VI_SMOOTH * (two[(prev, f)] / one[prev] if one[prev] else 0.0)
+                                            + (1 - VI_SMOOTH) * single), path + [f])
+                          for prev, (score, path) in best.items())
+        best = step
+    out, end = [], 0
+    for (a, b, w), f in zip(words, max(best.values())[1]):
+        if f != w.lower():
+            w = f.upper() if w.isupper() and len(w) > 1 else f[:1].upper() + f[1:] if w[:1].isupper() else f
+        out += [query[end:a], w]
+        end = b
+    return "".join(out) + query[end:]
+
+
+def vi_order(con, query: str, flt: Filters, ranked: list[tuple[int, float]], k: int) -> list[tuple[int, float]]:
+    """P6.14 (decision 0179): for a Vietnamese question, reorder the places Vietnamese books
+    already hold among the first `k`, by words and meaning together. Every other book keeps
+    its place, so what a foreign-language book answers is not changed."""
+    top = ranked[:k]
+    ids = [c for c, _ in ranked]
+    ph = ",".join("?" * len(ids))
+    vi = {c for (c,) in con.execute(
+        f"select c.id from chunks c join files f on f.path = c.path where f.lang = 'vi' and c.id in ({ph})", ids)}
+    if not any(c in vi for c, _ in top):
+        return top
+    words = vi_words(con, query, flt, 100)
+    if not words:
+        return top
+    mine = [(c, 0.0) for c in ids if c in vi]
+    order = iter(c for c, _ in rrf([mine, words], len(mine) + len(words), weights=[1.0, VI_WEIGHT]))
+    return [(next(order), s) if c in vi else (c, s) for c, s in top]
+
+
 def foreign_query(query: str, flt: Filters) -> bool:
     """The question's own words will not be in the books: Vietnamese, or a language filter
     that differs from the question language."""
@@ -2103,6 +2270,11 @@ def bm25_search(fc, plan: list[Term], paths: list[str] | None, n: int) -> list[t
     q, _ = fts_match(plan)
     if not q or (paths is not None and not paths):
         return []
+    return fts_rank(fc, q, paths, n)
+
+
+def fts_rank(fc, q: str, paths: list[str] | None, n: int) -> list[tuple[int, float]]:
+    """The chunks matching the FTS5 expression `q`, best bm25 first."""
     rank = f"bm25(fts, 1.0, {float(HEAD_WEIGHT)})" if fts_has_head(fc) else "bm25(fts)"
     sql, args = f"select rowid, {rank} from fts where fts match ?", [q]
     if paths is not None:
@@ -2343,6 +2515,8 @@ def run_search(con, emb, query: str, k: int, flt: Filters, mode: str, pool: int 
     lex = lex or LEX_DEFAULT
     if lex not in LEX_CHOICES:
         raise ValueError(f"lex must be one of {LEX_CHOICES}")
+    if mode in ("semantic", "hybrid", "rerank"):
+        query = restore_marks(con, query)
     if mode == "rerank":
         depth = rerank_depth or RERANK_DEPTH
         ranked = run_search(con, emb, query, max(k, depth), flt, "hybrid", pool,
@@ -2460,6 +2634,9 @@ def _hybrid(con, emb, query: str, n: int, k: int, flt: Filters, timing: dict | N
     if timing is not None:
         for st_, v in lt.items():
             timing[st_] = timing.get(st_, 0.0) + v
+    asked, vi = k, vietnamese(query)
+    if vi:
+        k = max(k, n)           # the whole list, so that vi_order has the Vietnamese passages
     if not router:
         out = fuse(lex, sem, k, lexical_strength(plan), foreign, named, author)
     else:
@@ -2472,6 +2649,8 @@ def _hybrid(con, emb, query: str, n: int, k: int, flt: Filters, timing: dict | N
             extra = verse_legs(con, plan, flt, n, knobs) if want_verse else []
         t0 = _add(timing, "verse", t0)
         out = fuse_routed(lex, sem, k, lexical_strength(plan), foreign, named, knobs, extra, author)
+    if vi:
+        out = vi_order(con, query, flt, out, asked)
     _add(timing, "fuse", t0)
     return out
 
