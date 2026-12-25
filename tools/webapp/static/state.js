@@ -71,7 +71,7 @@ export function restoreScroll() {
   if (y) window.scrollTo(0, y);
 }
 /** @type {Record<'search' | 'verse' | 'read' | 'bible', string>} the last URL of each sidebar place */
-export const LAST = Object.assign({ search: '#/search', verse: '#/verse', read: '#/read', bible: '#/bible' }, SS.get('last') || {});
+export const LAST = Object.assign({ search: '#/search', verse: '#/verse', read: '#/read', bible: '#/bible', visual: '#/visual' }, SS.get('last') || {});
 export function setLast(/** @type {string} */ name, /** @type {string} */ h) {
   if (!(name in LAST)) return;
   LAST[name] = h; SS.set('last', LAST);

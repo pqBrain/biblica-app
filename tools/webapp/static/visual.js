@@ -1,15 +1,14 @@
-/* Verse workspace, Visuals: the places of the passage on a map, its cross references as arcs over
-   the 73 books, and its Gospel parallels (tools/visual.py, data/viz/). Loaded on demand: nothing
-   is asked of the server until the reader opens one. */
+/* The views of the Visuals page (visuals.js): the places of the passage on a map, its cross references as arcs over
+   the 73 books, and its Gospel parallels, genealogy and timeline (tools/visual.py, data/viz/). */
 import { apiCached } from './api.js';
-import { $, $$, esc } from './dom.js';
+import { esc } from './dom.js';
 import { drawGenealogy } from './genealogy.js';
 import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
 import { GOSPEL_VI, bk, osisLabel } from './text.js';
 import { drawTimeline } from './timeline.js';
 
-const KINDS = [['map', 'Map'], ['xref', 'Cross references'], ['par', 'Gospel parallels'], ['gen', 'Genealogy'], ['time', 'Timeline']];
+export const KINDS = [['map', 'Map'], ['xref', 'Cross references'], ['par', 'Gospel parallels'], ['gen', 'Genealogy'], ['time', 'Timeline']];
 const GOSPELS = ['Matt', 'Mark', 'Luke', 'John'];
 /* Views whose text and Vietnamese wording AI drafted and the owner has not reviewed: each gets a line
    saying so. Remove a view from this list once it is reviewed. */
@@ -17,42 +16,28 @@ const UNREVIEWED = ['par', 'gen', 'time'];
 const href = (/** @type {string} */ osis) => '#/verse?ref=' + encodeURIComponent(osis);
 const label = (/** @type {string} */ osis) => esc(osisLabel(osis));
 
-/** @returns {string} the empty card the Verse workspace puts under the Bible texts */
-export function visualCard() {
-  return `<section class="card viz" id="viz" aria-label="${tr('Visuals')}">
-    <div class="viz-bar"><span class="viz-l">${tr('Visuals')}</span><div class="vseg" role="tablist">${KINDS.map(([k, n]) => `<button type="button" role="tab" data-viz="${k}" aria-selected="false">${tr(n)}</button>`).join('')}</div></div>
-    <div id="viz-body"></div></section>`;
-}
-
-/** @param {string} ref @param {string} open the visual to show at once ('' for none) @param {(k: string) => void} remember */
-export function bindVisuals(ref, open, remember) {
-  const card = $('#viz'); if (!card) return;
-  let shown = '';
-  const show = async (/** @type {string} */ kind) => {
-    shown = kind;
-    $$('[data-viz]', card).forEach(b => b.setAttribute('aria-selected', String(b.dataset.viz === kind)));
-    const el = $('#viz-body', card);
-    if (!kind) { setHTML(el, ''); return; }
-    setHTML(el, `<div class="viz-pad"><span class="spinner"></span>${tr('Loading…')}</div>`);
-    try {
-      const d = await apiCached('/api/visual', { ref });
-      const map = kind === 'map' && d.places?.length ? await apiCached('/api/visual', { map: '1' }) : null;
-      if (shown !== kind || !el.isConnected) return;
-      if (d.error) throw new Error(d.error);
-      if (kind === 'map') drawMap(el, d, map);
-      else if (kind === 'xref') drawArcs(el, d);
-      else if (kind === 'par') drawParallels(el, d);
-      else if (kind === 'gen') drawGenealogy(el, d);
-      else drawTimeline(el, d);
-      if (UNREVIEWED.includes(kind)) {
-        const note = el.appendChild(document.createElement('div'));
-        note.className = 'viz-foot';
-        note.textContent = tr('Draft written by AI, not yet reviewed by the library owner.');
-      }
-    } catch (e) { if (shown === kind) setHTML(el, `<div class="viz-pad err">${esc(e.message)}</div>`); }
-  };
-  $$('[data-viz]', card).forEach(b => b.onclick = () => { const k = b.dataset.viz === shown ? '' : b.dataset.viz; remember(k); show(k); });
-  if (KINDS.some(([k]) => k === open)) show(open);
+/** Draws one view of a passage into `el`; a later call on the same page wins (the element is gone).
+ * @param {Element} el @param {string} ref @param {string} kind one of KINDS */
+export async function drawVisual(el, ref, kind) {
+  setHTML(el, `<div class="viz-pad"><span class="spinner"></span>${tr('Loading…')}</div>`);
+  try {
+    const d = await apiCached('/api/visual', { ref });
+    if (d.error) throw new Error(d.error);
+    const map = kind === 'map' && d.places?.length ? await apiCached('/api/visual', { map: '1' }) : null;
+    if (!el.isConnected) return;
+    if (kind === 'map') drawMap(el, d, map);
+    else if (kind === 'xref') drawArcs(el, d);
+    else if (kind === 'par') drawParallels(el, d);
+    else if (kind === 'gen') drawGenealogy(el, d);
+    else drawTimeline(el, d);
+    if (UNREVIEWED.includes(kind)) {
+      const note = el.appendChild(document.createElement('div'));
+      note.className = 'viz-foot';
+      note.textContent = tr('Draft written by AI, not yet reviewed by the library owner.');
+    }
+  } catch (e) {
+    if (el.isConnected) setHTML(el, `<div class="viz-pad err">${e.status === 400 ? tr('Not a Bible reference: {ref}. Write it like {ex}.', { ref: esc(ref), ex: '<code>Mc 4,35-41</code>' }) : esc(e.message)}</div>`);
+  }
 }
 
 /* ---------- map ---------- */

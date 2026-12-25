@@ -8,6 +8,7 @@ import { DOCK, MQ, applyLayout } from './layout.js';
 import { Settings } from './settings.js';
 import { Sources } from './sources.js';
 import { ME, SCROLL, SS, STATE, saveScroll, setLast } from './state.js';
+import { Visuals } from './visuals.js';
 import { Workspace, leaveWorkspace } from './workspace.js';
 
 export function route() {
@@ -15,6 +16,8 @@ export function route() {
   const [path, qs] = h.slice(1).split('?');
   const params = Object.fromEntries(new URLSearchParams(qs || ''));
   const name = (path.replace(/^\//, '') || 'search');
+  // the visuals were a card of the Verse workspace until P8.56: its links open the Visuals page
+  if (name === 'verse' && params.viz && params.ref) { location.replace('#/visual?' + new URLSearchParams({ ref: params.ref, view: params.viz })); return; }
   // P8.20: the pipeline page is folded into Library sources; its old link opens it there
   if (name === 'pipeline') { location.replace('#/sources?pipeline=1'); return; }
   // P8.16: with the roles on, Library sources, the pipeline and Settings are tabs of /admin; a reader goes to Library
@@ -30,12 +33,12 @@ export function route() {
   if (adm) { openAdmin(name, params); return; }
   if (MANAGE) MANAGE.leaveAdmin();
   SS.set('appHash', h);
-  const ws = !['settings', 'sources', 'pipeline', 'bible'].includes(name);   // search, read, ask, verse (P8.3s) and unknown routes
+  const ws = !['settings', 'sources', 'pipeline', 'bible', 'visual'].includes(name);   // search, read, ask, verse (P8.3s) and unknown routes
   // the pages (Verse, Settings); the three panes' switches are set by applyLayout
   // P8.3s: two pages in the top bar, Library (search, read, ask) and Verse workspace
-  const page = name === 'pipeline' ? 'sources' : ['verse', 'bible', 'settings', 'sources'].includes(name) ? name : 'search';   // P4.40: the pipeline page sits under Library sources
+  const page = name === 'pipeline' ? 'sources' : ['verse', 'bible', 'visual', 'settings', 'sources'].includes(name) ? name : 'search';   // P4.40: the pipeline page sits under Library sources
   $$('[data-nav]').forEach(a => { a.classList.toggle('on', a.dataset.nav === page); if (a.dataset.nav === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  if (name === 'search' || name === 'verse' || name === 'read' || name === 'bible') setLast(name, h);
+  if (name === 'search' || name === 'verse' || name === 'read' || name === 'bible' || name === 'visual') setLast(name, h);
   if (name !== 'ask') { STATE.from = h; SS.set('from', h); }   // where Ask's back link goes
   if ($('#rp-float')) $('#rp-float').hidden = true;
   const sh = $('#shell');
@@ -55,6 +58,7 @@ export function route() {
   document.onkeydown = null;
   applyLayout();
   if (name === 'bible') { Bible(params); return; }      // unlocks the scroll itself, once drawn
+  if (name === 'visual') { Visuals(params); SCROLL.locked = false; return; }
   if (name === 'sources') Sources(params); else Settings(params);
   SCROLL.locked = false;
 }

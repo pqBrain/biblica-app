@@ -257,3 +257,9 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
 @media (pointer: coarse), (max-width: 767px) {
   .settings .ai-now, .settings .ai-rank, .settings .ai-st, .settings .ai-row .btn.sm, .settings .st-foot, .settings .label, .ai-body .note, .ai-body .hint, .ai-body .fld > span, .ai-out { font-size: 14px }
 }
+/* four pages in the bar (Visuals, P8.56): closer together on the narrowest phones, still 14 px and 40 px wide */
+@media (max-width: 374px) {
+  .side.top .pages a[data-nav], .side.top[data-fit="3"] .pages a[data-nav] { padding: 0 2px; min-width: 40px }
+  .side.top .pages, .side.top[data-fit="3"] .pages { padding: 4px 2px }
+  .side.top .brand, .side.top:is([data-fit="2"], [data-fit="3"]) .brand { min-width: 40px }
+}

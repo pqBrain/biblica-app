@@ -20,7 +20,7 @@ import { readOuterHTML, replaceHTML, setHTML } from './html.js';
 export const SEARCH_KEYS = ['q', 'mode', 'where', 'gospel', 'lang', 'genre', 'author', 'xauthor', 'xbook', 'year_from', 'year_to', 'k', 'group', 'sort', 'lemma'];
 export const READ_KEYS = ['book', 'pdf', 'hl', 'line', 'printed', 'at', 'file'];
 /** P8.3s: the Verse workspace's own params (its left pane), beside the Reader's */
-export const VERSE_KEYS = ['ref', 'versions', 'tab', 'cmp', 'pin', 'w', 'viz'];
+export const VERSE_KEYS = ['ref', 'versions', 'tab', 'cmp', 'pin', 'w'];
 /** the workspace: keys of the search and book on screen, the narrow-screen tab, the params */
 export const WS = { sKey: /** @type {string | null} */ (null), rKey: /** @type {string | null} */ (null), tab: 'res', /** @type {string | null} */ want: null, last: '#/search', name: 'search',
   sp: /** @type {Record<string, string>} */ ({}), rp: /** @type {Record<string, string>} */ ({}), st: 0, /** @type {IntersectionObserver | null} */ moreIo: null };

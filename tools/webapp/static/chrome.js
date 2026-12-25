@@ -9,9 +9,9 @@ import { ME, STATE, beta, saveScroll } from './state.js';
 import { WS, wsTabs } from './workspace.js';
 
 import { appendHTML, setHTML } from './html.js';
-export const NAV = { search: 'Library', bible: 'Bible', verse: 'Verse', settings: 'Settings', sources: 'Library sources' };
+export const NAV = { search: 'Library', bible: 'Bible', verse: 'Verse', visual: 'Visuals', settings: 'Settings', sources: 'Library sources' };
 /** the pages' names on a narrow phone (below 420 px) */
-export const NAV_SHORT = { search: 'Library', bible: 'Bible', verse: 'Verse' };
+export const NAV_SHORT = { search: 'Library', bible: 'Bible', verse: 'Verse', visual: 'Visual' };
 /** three pages must fit a 320 px bar: "Câu Kinh Thánh" beside "Kinh Thánh" does not (P8.36) */
 const SHORT_VI = /** @type {Record<string, string>} */ ({ verse: 'Câu' });
 export function applyChrome() {
