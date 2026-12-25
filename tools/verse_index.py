@@ -32,12 +32,14 @@ from __future__ import annotations
 
 import argparse
 import collections
+import functools
 import json
 import multiprocessing as mp
 import os
 import re
 import sqlite3
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -266,6 +268,21 @@ def span_keys(book: str, a: tuple[int, int], z: tuple[int, int]) -> tuple[int, i
     return key(book, *a), key(book, *z)
 
 
+# The web server keeps one read connection per index and its request threads share it. Two
+# threads running the same statement on it get each other's rows (TypeError, InterfaceError),
+# so the query functions take turns; each takes milliseconds.
+_LOCK = threading.RLock()
+
+
+def _serial(fn):
+    @functools.wraps(fn)
+    def run(*args, **kw):
+        with _LOCK:
+            return fn(*args, **kw)
+    return run
+
+
+@_serial
 def citing(con, a: int, z: int, explicit_only: bool = True, max_extra: int | None = 30) -> list[tuple]:
     """(chunk_id, book_id, osis, k1, k2, line, pdf, printed, ref) of references overlapping [a, z]. `explicit_only` drops
     implicit references (book taken from context, 0.904 precise); `max_extra` drops references
@@ -281,6 +298,7 @@ def citing(con, a: int, z: int, explicit_only: bool = True, max_extra: int | Non
     return con.execute(sql + " order by book_id, chunk_id", args).fetchall()
 
 
+@_serial
 def citing_spans(con, a: int, z: int, max_extra: int = 30) -> list[tuple[int, int, int]]:
     """(chunk_id, k1, k2) of the references `citing` gives with explicit_only=False, from the span
     index alone. A reference at most `w` wide that overlaps [a, z] starts at a - w or later."""
@@ -305,6 +323,7 @@ def query_span(ref: str) -> tuple[int, int] | None:
 _WIDTH: dict[int, tuple] = {}
 
 
+@_serial
 def widest(con, table: str = "verses") -> int:
     """The widest reference (k2 - k1) in `table`, once per connection. A reference overlapping
     [a, z] has k1 >= a - widest, so the k1 index scan can start there (P8.5x: `k1 <= z` alone
@@ -324,6 +343,7 @@ def widest(con, table: str = "verses") -> int:
     return got[1][table]
 
 
+@_serial
 def overlapping(con, table: str, a: int, z: int, cols: str = "chunk_id, k1, k2", where: str = "",
                 limit: int | None = None) -> list[tuple]:
     """Rows of `table` whose [k1, k2] overlaps [a, z], through the k1 index."""

@@ -967,5 +967,7 @@ def test_named_author_is_a_family_name_not_a_title(monkeypatch):
 
 def test_author_questions_name_their_author():
     path = Path(__file__).resolve().parents[1] / "feedback" / "rag-eval" / "questions.author.jsonl"
+    if not path.exists():
+        pytest.skip("the evaluation questions are not in the public app repo")
     qs = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
     assert len(qs) == 24 and all(q["author"] in q["question"] for q in qs)
