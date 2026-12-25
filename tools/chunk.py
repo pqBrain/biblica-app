@@ -18,7 +18,7 @@ per language, sizes, kinds). A new Gospel or a new language is a new row or file
 How a book is cut:
 
 1. Blocks are read in order. Running headers and page numbers are left out; every other block
-   lands in exactly one chunk.
+   lands in exactly one chunk (`text_errors` checks it word by word; `build` stops on a loss).
 2. **Sections** start at headings. A heading run (consecutive headings) closes the current
    piece and updates a heading stack; the nearest heading that matches a kind rule gives the
    section its kind (introduction, excursus, bibliography, index, notes, front matter), else
@@ -1017,13 +1017,22 @@ def chunk_book(book: dict, rules: dict | None = None, bible: Bible | None = None
 # ---------------------------------------------------------------------------------------------
 # Invariants
 
-def check_chunks(book: dict, chunks: list[dict], rules: dict | None = None) -> list[str]:
-    """Errors (empty = all invariants hold). See decision 0016."""
+class LostText(RuntimeError):
+    """The chunks do not hold every word of the book once, in reading order."""
+
+
+def text_errors(book: dict, chunks: list[dict], rules: dict | None = None) -> list[str]:
+    """Lost, repeated or reordered text (empty = none): every block that is not left out is in
+    one chunk (a split block's parts tile it), every word of a chunk's blocks is in its text,
+    and the blocks run in reading order (footnotes follow the chunk that calls them)."""
     rules = rules or load_rules()
     errs = []
     excluded = set(rules["excluded_block_types"])
     blocks = {b["id"]: b for p in book["pages"] for b in p["blocks"] if b["type"] not in excluded}
     want = list(blocks)
+    n_blocks = sum(1 for p in book["pages"] for b in p["blocks"] if b["type"] not in excluded)
+    if n_blocks != len(blocks):
+        errs.append(f"{n_blocks - len(blocks)} blocks share an id with another block")
     seen: dict[str, str] = {}
     parts: dict[str, list] = {}
     for c in chunks:
@@ -1055,9 +1064,31 @@ def check_chunks(book: dict, chunks: list[dict], rules: dict | None = None) -> l
     missing = [b for b in want if b not in seen]
     if missing:
         errs.append(f"{len(missing)} blocks in no chunk, e.g. {missing[:5]}")
-    extra = [b for b in seen if b not in set(want)]
+    extra = [b for b in seen if b not in blocks]
     if extra:
         errs.append(f"{len(extra)} excluded or unknown blocks in chunks, e.g. {extra[:5]}")
+        return errs
+    place = {bid: i for i, bid in enumerate(want)}
+    last = (-1, 0)
+    for c in chunks:
+        words: list[str] = []
+        for bid in c["block_ids"]:
+            t = Unit(blocks[bid], {}, 0).full_text
+            a, b = c.get("spans", {}).get(bid) or (0, len(t))
+            words += t[a:b].split()
+            if blocks[bid]["type"] != "footnote":
+                if (place[bid], a) <= last:
+                    errs.append(f"{c['chunk_id']}: block {bid} is out of reading order")
+                last = (place[bid], a)
+        if words != c["text"].split():
+            errs.append(f"{c['chunk_id']}: its text has {len(c['text'].split())} words, its blocks {len(words)}")
+    return errs
+
+
+def check_chunks(book: dict, chunks: list[dict], rules: dict | None = None) -> list[str]:
+    """Errors (empty = all invariants hold). See decision 0016."""
+    rules = rules or load_rules()
+    errs = text_errors(book, chunks, rules)
     ids = [c["chunk_id"] for c in chunks]
     if len(set(ids)) != len(ids):
         errs.append("duplicate chunk_id")
@@ -1115,6 +1146,9 @@ def _build_one(args) -> dict:
         if all(old.get(k) == v for k, v in manifest.items() if k != "book_json"):
             return {"book_id": bid, "skipped": True, "chunks": old.get("chunks"), "seconds": 0.0}
     chunks = chunk_book(book, rules, Bible.load(), review)
+    lost = text_errors(book, chunks, rules)
+    if lost:                                # never write a book with a hole in it
+        raise LostText(f"{path}: {len(lost)} errors: " + "; ".join(lost[:5]))
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".jsonl.tmp")
     tmp.write_text("".join(dumps(c) + "\n" for c in chunks), encoding="utf-8")
@@ -1129,7 +1163,7 @@ def _build_one(args) -> dict:
 
 
 def read_chunks(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line]
 
 
 def stats(chunks_by_book: dict[str, list[dict]]) -> str:

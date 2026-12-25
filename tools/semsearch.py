@@ -16,18 +16,21 @@
     uv run tools/semsearch.py fts-index [--db build/index/semsearch.sqlite]   # P6.3 FTS5 + P7.3 lemmas
     uv run tools/semsearch.py eval [-k 10] [--questions feedback/rag-eval/questions.draft.jsonl]
     uv run tools/semsearch.py chunks FILE.md          # print the chunks of one file (no model)
+    uv run tools/semsearch.py verify                  # every word of the library is in the index (no model)
     uv run tools/semsearch.py stats                   # index size, chunks, token spread
     uv run tools/semsearch.py precision -n 96         # MPS fp16 vs CPU fp32 on indexed chunks
 
 Chunks: 300–600 estimated tokens (tools/chunk.py `est_tokens`), cut only at paragraph and
 page-marker boundaries of a `library/**/*.md` file, preferring a cut before a heading. A
-paragraph over the maximum is split at line ends. Running headers, `toc` and `index` blocks are
+paragraph over the maximum is split at line ends. `check_chunks` compares the words of the file and
+of its chunks after every cut and stops on a difference. Running headers, `toc` and `index` blocks are
 left out; every other paragraph lands in one chunk. Each chunk keeps its file, line range, the
 pdf and printed pages it touches (from `<!-- p. X | pdf Y -->`) and the front-matter fields
 gospel, lang, author, year, book_id, pipeline.
 
 Embeddings: BAAI/bge-m3 (MIT licence, revision pinned in MODEL_REV), dense CLS vector,
-L2-normalised, 1024 dims; text = "Author, Title (year)" line + chunk text. Device `auto` =
+L2-normalised, 1024 dims; text = "Author, Title (year)" line + chunk text; a text longer than
+the model reads (MAX_LEN) is embedded in windows and averaged (`embed_windows`). Device `auto` =
 MPS fp16 (checked against CPU fp32 with `precision`), else CPU fp32. CPU threads are capped
 (`--threads`, default 2) because P5 shares the machine.
 
@@ -257,6 +260,48 @@ def pack(paras: list[Para], tmin: int = TMIN, tmax: int = TMAX) -> list[list[Par
     return merged
 
 
+class LostText(RuntimeError):
+    """A chunker or index invariant broke: words of a book are missing, repeated or out of order."""
+
+
+def indexed_words(lines: list[str], body: int) -> list[str]:
+    """The words of a library file that the index must hold, in reading order: everything but
+    comments and the `toc` and `index` blocks. A plain scan, written apart from `paragraphs`, so
+    that it can check it."""
+    out: list[str] = []
+    skip = False
+    for ln in lines[body:]:
+        if ln.startswith("<!--") and ln.endswith("-->"):
+            if not LS.MARKER_RE.match(ln):
+                m = TYPE_RE.match(ln)
+                skip = bool(m) and m.group(1) in SKIP_TYPES and m.group(1) != "running_header"
+        elif not ln.strip():
+            skip = False
+        elif not skip:
+            out += ln.replace("\\<!--", "<!--").split()
+    return out
+
+
+def words_differ(want: list[str], got: list[str]) -> str | None:
+    """None when both word lists are the same, else where they part (for an error message)."""
+    if want == got:
+        return None
+    i = next((k for k, (a, b) in enumerate(zip(want, got)) if a != b), min(len(want), len(got)))
+    return (f"{len(want)} words in the file, {len(got)} in its chunks; they part at word {i + 1}: "
+            f"file {' '.join(want[i:i + 6])!r}, chunks {' '.join(got[i:i + 6])!r}")
+
+
+def check_chunks(lines: list[str], body: int, chunks: list[Chunk]) -> None:
+    """Every word of the file is in exactly one chunk and the chunks are in reading order, else
+    LostText (a wrong chunker must stop the run, not index a book with a hole)."""
+    bad = words_differ(indexed_words(lines, body), [w for c in chunks for w in c.text.split()])
+    if bad:
+        raise LostText(bad)
+    for a, b in zip(chunks, chunks[1:]):
+        if b.line_start <= a.line_end:
+            raise LostText(f"chunk lines {b.line_start}-{b.line_end} do not follow {a.line_start}-{a.line_end}")
+
+
 def chunk_lines(lines: list[str], tmin: int = TMIN, tmax: int = TMAX) -> tuple[dict, list[Chunk]]:
     meta, body = read_front(lines)
     out = []
@@ -268,6 +313,7 @@ def chunk_lines(lines: list[str], tmin: int = TMIN, tmax: int = TMAX) -> tuple[d
                     pages.append(pg)
         text = "\n\n".join(p.text for p in g)
         out.append(Chunk(g[0].start, g[-1].end, text, pages, est_tokens(text)))
+    check_chunks(lines, body, out)
     return meta, out
 
 
@@ -337,6 +383,28 @@ def limit_threads(n: int) -> None:
     os.environ.setdefault("HF_HUB_OFFLINE", "1")      # the model is cached; never call out
 
 
+def embed_windows(text: str, count, cap: int = MAX_LEN) -> list[str]:
+    """The pieces of an embed text (book line, then the chunk) that the model reads one by one,
+    each at most `cap` model tokens by `count(text)`. The model stops reading at MAX_LEN, so a
+    paragraph printed as one long line (DOCX, imported texts) had only its start in its vector.
+    A text that fits is returned as it is; else it is cut between words into parts of about the
+    same length, each after the book line. Joined, the parts hold every word of the text."""
+    if len(text) <= cap - 2 or (n := count(text)) <= cap:        # a token is at least one character
+        return [text]
+    head, _, body = text.partition("\n")
+    if not body or count(head) > cap // 4:                       # no book line, or a very long one
+        head, body = "", text
+    words = re.findall(r"\S+\s*", body)
+    k = min(len(words), max(2, math.ceil(n / (cap * 0.9))))
+    out: list[str] = []
+    for i in range(k):
+        run = words[i * len(words) // k:(i + 1) * len(words) // k]
+        piece = (head + "\n" if head else "") + "".join(run).rstrip()
+        # one part can hold the dense words (Greek, numbers): cut it again. A single word stays.
+        out += [piece] if len(run) < 2 else embed_windows(piece, count, cap)
+    return out
+
+
 class Embedder:
     def __init__(self, device: str = "auto", fp16: bool | None = None, threads: int = 2):
         limit_threads(threads)
@@ -365,6 +433,21 @@ class Embedder:
         return f"{MODEL}@{MODEL_REV[:8]}"
 
     def encode(self, texts: list[str], batch: int = 8):
+        """One unit vector per text. A text longer than the model reads (MAX_LEN) gets the
+        normalised mean of its windows' vectors, so no part of it is left out."""
+        import numpy as np
+        wins = [embed_windows(t, lambda x: self.n_tokens([x])[0]) for t in texts]
+        flat = self._encode([w for ws in wins for w in ws], batch)
+        if len(flat) == len(texts):
+            return flat
+        out, at = np.zeros((len(texts), DIM), dtype=np.float32), 0
+        for i, ws in enumerate(wins):
+            v = flat[at:at + len(ws)]
+            at += len(ws)
+            out[i] = v[0] if len(ws) == 1 else v.mean(axis=0) / (np.linalg.norm(v.mean(axis=0)) or 1)
+        return out
+
+    def _encode(self, texts: list[str], batch: int = 8):
         import numpy as np
         torch = self.torch
         order = sorted(range(len(texts)), key=lambda i: -len(texts[i]))
@@ -595,10 +678,13 @@ def _log(msg: str) -> None:
 
 
 def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_log,
-                rel_of=None) -> dict:
+                rel_of=None, reembed_over: int | None = None) -> dict:
     """Chunk and embed `files`; returns counts and timings. `rel_of(path)` gives the path
     stored in the index when the file is read from elsewhere (P8.21: a book package's library
-    file, written to a staging folder before it goes live); default `rel(path)`."""
+    file, written to a staging folder before it goes live); default `rel(path)`.
+    `reembed_over`: also redo unchanged files that hold a chunk of more estimated tokens than
+    this, and embed those chunks anew instead of reusing a vector (vectors made before
+    `embed_windows` cover only the first MAX_LEN tokens of a chunk)."""
     import numpy as np
     st = {"files": 0, "skipped": 0, "chunks": 0, "embedded": 0, "reused": 0, "dropped": 0,
           "embed_s": 0.0, "chunk_s": 0.0}
@@ -607,7 +693,9 @@ def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_lo
     f32 = has_f32(con)                  # an index from before P8.31 keeps its float32 table too
     for path in files:
         r = rel_of(path) if rel_of else rel(path)
-        if known.get(r) == file_key(path, LS.front(path)):
+        redo = set() if reembed_over is None else {
+            h for (h,) in con.execute("select hash from chunks where path = ? and tokens > ?", (r, reembed_over))}
+        if known.get(r) == file_key(path, LS.front(path)) and not redo:
             st["skipped"] += 1
             continue
         t0 = time.perf_counter()
@@ -621,20 +709,21 @@ def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_lo
         hashes = [text_hash(t) for t in texts]
         keep_ids, new_idx = [], []
         for i, h in enumerate(hashes):
-            if old.get(h):
+            if h not in redo and old.get(h):
                 keep_ids.append((i, old[h].pop()))
             else:
                 new_idx.append(i)
         # vectors for text already embedded elsewhere (another path with the same text)
         reuse = {}
         for i in new_idx:
-            v = _f32_of_hash(con, hashes[i], f32, vq)
+            v = None if hashes[i] in redo else _f32_of_hash(con, hashes[i], f32, vq)
             if v is not None:
                 reuse[i] = v
         todo = [i for i in new_idx if i not in reuse]
         # P5.8: vectors embedded on a remote GPU (vec-cache.sqlite) for the same text and model
-        got = cached_vectors([texts[i] for i in todo], emb.tag)
-        cached = {todo[k]: v for k, v in got.items()}
+        ask = [i for i in todo if hashes[i] not in redo]
+        got = cached_vectors([texts[i] for i in ask], emb.tag)
+        cached = {ask[k]: v for k, v in got.items()}
         reuse |= cached
         todo = [i for i in todo if i not in cached]
         st["cached"] = st.get("cached", 0) + len(cached)
@@ -643,10 +732,6 @@ def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_lo
         st["embed_s"] += time.perf_counter() - t1
         gone = [cid for ids in old.values() for cid in ids]
         fresh = vq and _vq_fresh(con)
-        con.executemany("delete from chunks where id = ?", [(c,) for c in gone])
-        if f32:
-            con.executemany("delete from vec where rowid = ?", [(c,) for c in gone])
-        n_vq = -_vq_del(con, gone) if vq else 0
         fm = {k: meta.get(k) for k in ("gospel", "lang", "author", "year", "book_id", "pipeline")}
 
         def row(i):
@@ -672,8 +757,19 @@ def index_files(con, files: list[Path], emb: "Embedder", batch: int = 8, log=_lo
             if f32:
                 con.execute("insert into vec(rowid, embedding) values (?, ?)", (cur.lastrowid, vec_of[i]))
             added.append((cur.lastrowid, vec_of[i]))
+        n_vq = _vq_put(con, added) if vq else 0
+        # The old chunks go after the new ones came in: SQLite gives a freed largest id out again,
+        # and a file re-chunked into as many chunks then kept the index's chunk count and largest
+        # id, so side files holding the old text (FTS5, verse index) passed as fresh.
+        con.executemany("delete from chunks where id = ?", [(c,) for c in gone])
+        if f32:
+            con.executemany("delete from vec where rowid = ?", [(c,) for c in gone])
         if vq:
-            n_vq += _vq_put(con, added)
+            n_vq -= _vq_del(con, gone)
+        n_db = con.execute("select count(*) from chunks where path = ?", (r,)).fetchone()[0]
+        if n_db != len(chunks):
+            con.rollback()
+            raise LostText(f"{r}: {n_db} chunks in the index, the file has {len(chunks)}")
         con.execute("insert or replace into files values (?,?,?,?,?,?,?,?,?,?)",
                     (r, fm["book_id"], key, len(chunks), time.strftime("%Y-%m-%dT%H:%M:%S"),
                      json.dumps(fm["gospel"] or []), fm["lang"],
@@ -2724,7 +2820,7 @@ def cmd_index(a) -> int:
     con = connect(a.db)
     check_model(con, emb)
     t0 = time.perf_counter()
-    st = index_files(con, files, emb, a.batch)
+    st = index_files(con, files, emb, a.batch, reembed_over=a.reembed_over)
     if a.all or a.prune:
         present = {rel(p) for p in LS.lib_files(ROOT / "library")}
         st["dropped"] += prune(con, present)
@@ -2986,6 +3082,46 @@ def cmd_eval(a) -> int:
     return 0
 
 
+def verify_index(con, lib: Path) -> dict:
+    """Every word of every library file against the index, read only: files with no row, rows with
+    no file, files whose chunks do not hold the file's words in order (`lost`; a file changed
+    since it was indexed shows here too, `stale` says so), and the chunks over the size limit."""
+    out: dict = {"files": 0, "chunks": 0, "not_indexed": [], "no_file": [], "lost": [], "stale": [],
+                 "chunks_over_max": 0, "largest_chunk": 0}
+    have = {LS.path_key(p): (p, k) for p, k in con.execute("select path, key from files")}
+    for f in LS.lib_files(lib):
+        r = "library/" + f.relative_to(lib).as_posix()
+        out["files"] += 1
+        p, key = have.pop(LS.path_key(r), None) or have.pop(LS.path_key(f.as_posix()), (None, None))
+        if p is None:
+            out["not_indexed"].append(r)
+            continue
+        lines = f.read_text(encoding="utf-8").split("\n")
+        meta, body = read_front(lines)
+        rows = con.execute("select text, tokens from chunks where path = ? order by line_start", (p,)).fetchall()
+        out["chunks"] += len(rows)
+        out["chunks_over_max"] += sum(t > TMAX for _, t in rows)
+        out["largest_chunk"] = max([out["largest_chunk"]] + [t for _, t in rows])
+        if key != file_key(f, meta):
+            out["stale"].append(r)
+        bad = words_differ(indexed_words(lines, body), [w for t, _ in rows for w in t.split()])
+        if bad:
+            out["lost"].append({"path": r, "why": bad})
+    out["no_file"] = sorted(p for p, _ in have.values())
+    return out
+
+
+def cmd_verify(a) -> int:
+    """Exit 1 when a library file is not whole in the index."""
+    con = sqlite3.connect(ro_uri(a.db), uri=True)
+    try:
+        res = verify_index(con, a.library)
+    finally:
+        con.close()
+    print(json.dumps(res, ensure_ascii=False, indent=1))
+    return 1 if res["lost"] or res["not_indexed"] or res["no_file"] else 0
+
+
 def cmd_chunks(a) -> int:
     meta, chunks = chunk_file(Path(a.file))
     for c in chunks:
@@ -3060,6 +3196,10 @@ def main(argv: list[str] | None = None) -> int:
     i.add_argument("--book-id", action="append")
     i.add_argument("--all", action="store_true", help="every library file; drops removed files")
     i.add_argument("--prune", action="store_true", help="drop chunks of files no longer on disk")
+    i.add_argument("--reembed-over", type=int, metavar="TOKENS",
+                   help="also embed anew the chunks of more estimated tokens than this (600 finds most "
+                        "vectors that cover only their start, not dense text under 600; run once, then "
+                        "update the FTS and verse files)")
     model_args(i)
     dr = sub.add_parser("drop", help="delete these library paths' chunks, vectors and file rows")
     dr.add_argument("paths", nargs="+", help="index paths, e.g. 'library/Commentari - Marco/X.pdf.md'")
@@ -3117,6 +3257,10 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("file")
     st = sub.add_parser("stats")
     st.add_argument("--db", type=Path, default=DEFAULT_DB)
+    ve = sub.add_parser("verify", help="every word of every library file is in the index, once and in order "
+                        "(read only, no model); lists files that are not")
+    ve.add_argument("--db", type=Path, default=DEFAULT_DB)
+    ve.add_argument("--library", type=Path, default=ROOT / "library")
     p = sub.add_parser("precision")
     p.add_argument("-n", type=int, default=96)
     p.add_argument("-q", type=int, default=20)
@@ -3124,7 +3268,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     return {"index": cmd_index, "drop": cmd_drop, "fts-index": cmd_fts_index, "vecq-index": cmd_vecq_index,
             "strip-vec": cmd_strip_vec, "search": cmd_search, "eval": cmd_eval, "score": cmd_eval, "chunks": cmd_chunks,
-            "stats": cmd_stats, "precision": cmd_precision}[a.cmd](a)
+            "stats": cmd_stats, "verify": cmd_verify, "precision": cmd_precision}[a.cmd](a)
 
 
 if __name__ == "__main__":

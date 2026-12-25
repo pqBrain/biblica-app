@@ -50,6 +50,10 @@ Rules the writer applies (so that every consumer sees the same text):
   tools/ocr/extract_text.py and docs/groundtruth.md); `footnote_calls` lists them. Verse numbers in
   running text stay as `[n]` (tools/corpus/verses.py).
 - Headings are one line (newlines become spaces).
+- A vertical tab, form feed or lone carriage return is a line break, U+001E a hyphen: dropping
+  them would glue two words together.
+- Every word handed in comes out: `build_book` compares the words of the page inputs with the
+  words of the blocks (`lost_words`) and logs a missing one to stderr as `TEXT LOSS`.
 - `refs` are always derived from the text with tools/bibleref.py (input refs are ignored), with
   the book's language and first covered book as context, and the chapter of the last reference
   to that book carried from block to block (for `v. 10`). `scripture_quote` blocks get the
@@ -67,6 +71,7 @@ CLI:
 from __future__ import annotations
 
 import argparse
+import collections
 import copy
 import csv
 import json
@@ -113,10 +118,19 @@ VERSE_REF_RE = re.compile(r"^([1-4]?[A-Z][A-Za-z]+)\.(\d+)\.(\d+)$")
 # ---------------------------------------------------------------------------------------------
 # Text normalisation
 
+BREAKS = str.maketrans({"\r": "\n", "\x0b": "\n", "\x0c": "\n", "\x1e": "-"})
+
+
+def _breaks(s: str) -> str:
+    """Control characters that stand between two words, as what they mean (Word writes U+001E
+    for a non-breaking hyphen); the others are removed by CONTROL_RE."""
+    return s.replace("\r\n", "\n").translate(BREAKS)
+
+
 def norm_text(s: str | None, one_line: bool = False) -> str:
     """NFC, no control marks, lines stripped, no blank lines (see module docstring)."""
     s = unicodedata.normalize("NFC", s or "")
-    s = CONTROL_RE.sub("", s.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " "))
+    s = CONTROL_RE.sub("", _breaks(s).replace("\t", " "))
     lines = [re.sub(r" {2,}", " ", ln.strip()) for ln in s.split("\n")]
     lines = [ln for ln in lines if ln]
     return " ".join(lines) if one_line else "\n".join(lines)
@@ -124,13 +138,63 @@ def norm_text(s: str | None, one_line: bool = False) -> str:
 
 def split_paragraphs(text: str) -> list[str]:
     """Paragraphs of a plain page text (split at blank lines), normalised, empty ones dropped."""
-    s = CONTROL_RE.sub("", unicodedata.normalize("NFC", text or "").replace("\r\n", "\n"))
+    s = CONTROL_RE.sub("", _breaks(unicodedata.normalize("NFC", text or "")))
     out = []
     for para in re.split(r"\n[ \t]*\n", s):
         t = norm_text(para)
         if t:
             out.append(t)
     return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Lost words (the invariant of every step from page blocks to markdown)
+
+WORD_RE = re.compile(r"[^\W_]+")
+SUP_DIGITS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
+
+
+def word_counts(text: str) -> collections.Counter:
+    """The words and numbers of a text, however it is broken into lines."""
+    s = CONTROL_RE.sub("", _breaks(text or "").translate(SUP_DIGITS))
+    return collections.Counter(WORD_RE.findall(unicodedata.normalize("NFC", s)))
+
+
+def block_words(b: dict) -> collections.Counter:
+    """Words of one block: text, verses (the same words in both forms count once, and the verse
+    numbers in the text are the refs of the verses), marker."""
+    text = word_counts(b.get("text"))
+    if b.get("verses"):
+        text = collections.Counter({w: n for w, n in text.items() if not w.isdigit()})
+        text |= word_counts(" ".join(v.get("text") or "" for v in b["verses"]))
+    return text + word_counts(str(b.get("marker") or ""))
+
+
+def words_of(blocks: list[dict]) -> collections.Counter:
+    out: collections.Counter = collections.Counter()
+    for b in blocks:
+        out.update(block_words(b))
+    return out
+
+
+def lost_words(before: list[dict], after: list[dict]) -> collections.Counter:
+    """Words of the blocks `before` a step that are not in the blocks `after` it."""
+    return words_of(before) - words_of(after)
+
+
+def pass_loss(where: str, before: collections.Counter, blocks: list[dict]) -> dict:
+    """The check of an assembly pass that edits blocks in place (scripture, footnotes): words of
+    letters that were there `before` (`words_of`) and are gone. Numbers are left out: these
+    passes repair and move them."""
+    lost = collections.Counter({w: n for w, n in (before - words_of(blocks)).items() if w.isalpha()})
+    log_loss(where, lost)
+    return dict(lost.most_common(20))
+
+
+def log_loss(where: str, lost: collections.Counter) -> None:
+    if lost:
+        print(f"TEXT LOSS {where}: {sum(lost.values())} words, for example "
+              + ", ".join(f"{w!r} x{n}" for w, n in lost.most_common(8)), file=sys.stderr, flush=True)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -334,7 +398,15 @@ def block_refs(b: dict, lang: str | None, book: str | None, chapter: int | None,
         out.append({"osis": r.osis, "span": [r.start, r.end], "implicit": bool(r.implicit)})
         if r.book == book and r.chapter is not None:
             chapter = r.end_chapter or r.chapter
+    if not out and b["type"] == "scripture_quote" and match_valid(b.get("match_ref")):
+        # P5.23: no number and no printed reference: the verses the Bible match found
+        out.append({"osis": b["match_ref"], "span": None, "implicit": True})
     return out, chapter
+
+
+def match_valid(ref: str | None) -> bool:
+    return bool(ref) and all((m := VERSE_REF_RE.fullmatch(x)) and valid(m.group(1), int(m.group(2)), int(m.group(3)))
+                             for x in ref.split("-"))
 
 
 MARKER_RE = re.compile(r"\[(\d{1,3})\]")
@@ -410,10 +482,16 @@ def norm_block(b: dict) -> dict:
         out["marker"] = None if b.get("marker") in (None, "") else str(b["marker"]).strip()
     if t == "scripture_quote":
         out["translation"] = b.get("translation")
+        if b.get("match_ref"):
+            out["match_ref"] = b["match_ref"]
         if b.get("verses"):
-            out["verses"] = [{"ref": v["ref"], "text": norm_text(v.get("text"), one_line=True)}
-                             for v in b["verses"]]
-            return out
+            verses = [{"ref": v["ref"], "text": norm_text(v.get("text"), one_line=True)}
+                      for v in b["verses"]]
+            # the schema holds one form: text that says more than the verses do is kept instead
+            more = word_counts(b.get("text")) - word_counts(" ".join(v["text"] for v in verses))
+            if not any(not w.isdigit() for w in more):
+                out["verses"] = verses
+                return out
     out["text"] = norm_text(b.get("text"), one_line=t in ONE_LINE)
     return out
 
@@ -437,8 +515,10 @@ def build_book(meta: dict, pages: list[dict], strip_furniture: bool = True) -> d
     pages = sorted(pages, key=lambda p: int(p["pdf_page"]))
     furniture = repeated_furniture(pages) if strip_furniture else set()
     out_pages = []
+    words_in: list[dict] = []
     for pg in pages:
         n = int(pg["pdf_page"])
+        words_in += pg["blocks"] if pg.get("blocks") is not None else [{"text": pg.get("text")}]
         printed = pg.get("printed_page")
         printed = None if printed in (None, "") else str(printed).strip()
         src = pg.get("printed_page_source") or ("page" if printed else "none")
@@ -473,6 +553,8 @@ def build_book(meta: dict, pages: list[dict], strip_furniture: bool = True) -> d
             **{k: pg[k] for k in PAGE_GEOMETRY if k in pg},
             "blocks": blocks,
         })
+    log_loss(f"book_json.build_book {meta.get('id')}",
+             lost_words(words_in, [b for p in out_pages for b in p["blocks"]]))
     book = {"schema_version": SCHEMA_VERSION,
             "book": {k: copy.deepcopy(meta.get(k)) for k in BOOK_KEYS},
             "pages": out_pages}

@@ -369,3 +369,45 @@ def test_lazy_books_dry_run_writes_nothing(tmp_path, key):
     root, dest = make_root(tmp_path / "data"), tmp_path / "od"
     r = publish_lazy(root, dest, key, dry_run=True)
     assert r["new_books"] == 5 and r["new_books_raw_bytes"] > 0 and not dest.exists()
+
+
+def test_check_items_names_what_a_reader_would_miss(tmp_path):
+    """Library files no search finds, hits without a file, files not shipped, old side files."""
+    root = tmp_path / "data"
+    lib = root / "library" / "Commentari - Marco"
+    lib.mkdir(parents=True)
+    for n in ("a.pdf.md", "New book.pdf.md", ".hidden.pdf.md"):
+        (lib / n).write_text("x", encoding="utf-8")
+    (root / "library" / "INDEX.md").write_text("index", encoding="utf-8")
+    db = root / "build" / "index" / "semsearch.sqlite"
+    db.parent.mkdir(parents=True)
+    c = sqlite3.connect(db)
+    c.executescript("create table chunks(id integer primary key, path text); create table files(path text);")
+    paths = ["library/commentari - Marco/a.pdf.md", "library/Commentari - Marco/.hidden.pdf.md",
+             "library/Commentari - Marco/Gone.pdf.md"]
+    c.executemany("insert into chunks(path) values (?)", [(p,) for p in paths])
+    c.executemany("insert into files values (?)", [(p,) for p in paths])
+    c.commit(), c.close()
+    side = db.with_name("semsearch.fts5.sqlite")
+    c = sqlite3.connect(side)
+    c.execute("create table meta(k text, v text)")
+    c.executemany("insert into meta values (?, ?)", [("chunks", "2"), ("max_id", "2")])
+    c.commit(), c.close()
+    items = [P.Item("build/index/semsearch.sqlite", db, "file"), P.Item("library", root / "library", "tree"),
+             P.Item("build/index/semsearch.fts5.sqlite", side, "file")]
+    got = P.check_items(items)
+    assert len(got) == 4
+    assert "not shipped" in got[0] and ".hidden" in got[0]
+    assert "not in the index" in got[1] and "New book" in got[1] and "a.pdf" not in got[1]
+    assert "have no library file" in got[2] and "Gone" in got[2]
+    assert "another index (2 chunks, the index has 3)" in got[3]
+    for f in (lib / "New book.pdf.md", lib / ".hidden.pdf.md"):
+        f.unlink()
+    c = sqlite3.connect(db)
+    c.execute("delete from chunks where id > 1")
+    c.execute("delete from files where path not like '%/a.pdf.md'")
+    c.commit(), c.close()
+    c = sqlite3.connect(side)
+    c.execute("update meta set v = '1'")
+    c.commit(), c.close()
+    assert P.check_items(items) == []

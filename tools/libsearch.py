@@ -44,7 +44,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from oscompat import argv_batches, find_exe  # noqa: E402
 ABBREV = ROOT / "data" / "bible_abbrev"
 LIB = ROOT / "library"
-MARKER_RE = re.compile(r"^<!-- p\. (\S*) \| pdf (\d+)((?: \| [^|>]+)*) -->$")
+MARKER_RE = re.compile(r"^<!-- p\. ([^|]*?) \| pdf (\d+)((?: \| [^|>]+)*) -->$")
 ROMANS = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv",
           "xv", "xvi", "xvii", "xviii", "xix", "xx", "xxi", "xxii", "xxiii", "xxiv", "xxv",
           "xxvi", "xxvii", "xxviii"]
@@ -325,7 +325,10 @@ def grep(pat: str, files: list[Path], max_count: int | None = None, threads: int
                 continue
             proc = subprocess.run(fixed + batch, capture_output=True, text=True,
                                   encoding="utf-8", errors="replace")
-            for line in proc.stdout.splitlines():
+            if proc.returncode == 2:            # a bad pattern or an unreadable file: say so, the
+                why = proc.stderr.strip().split("\n")        # hits below may not be all of them
+                print(f"libsearch: rg failed, hits are missing: {' '.join(why)[:300]}", file=sys.stderr)
+            for line in filter(None, proc.stdout.split("\n")):    # a line may hold U+2028 or U+0085
                 ev = json.loads(line)
                 if ev["type"] == "match":
                     d = ev["data"]

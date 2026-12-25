@@ -467,6 +467,13 @@ def collect(items: list[Path]) -> list[Path]:
     return out
 
 
+def book_chunks(con, book_id: str, path: str | None = None) -> int:
+    """Chunks of a book (and of whatever book is at `path`), from the small `files` table:
+    `chunks` has no index on book_id, so a count there reads the whole index, once per package."""
+    return con.execute("select coalesce(sum(n_chunks), 0) from files where book_id = ? or path = ?",
+                       (book_id, path)).fetchone()[0]
+
+
 def plan(root: Path, files: list[Path], keys: list | None = None, app_version: str | None = None) -> dict:
     """Which packages to apply: verified, newest per book, newer than the registry's."""
     reg = registry(root)["books"]
@@ -487,6 +494,40 @@ def plan(root: Path, files: list[Path], keys: list | None = None, app_version: s
             continue
         if pkg.book_id not in best or best[pkg.book_id].version < pkg.version:
             best[pkg.book_id] = pkg
+    # a package without text must not replace a book that has some (this one, or another at its path)
+    empty = [p for p in best.values() if p.meta["op"] == "add" and not p.meta.get("n_chunks")]
+    if empty and (root / INDEX).exists():
+        c = sqlite3.connect(f"file:{root / INDEX}?mode=ro", uri=True)
+        try:
+            for pkg in empty:
+                if had := book_chunks(c, pkg.book_id, pkg.meta["path"]):
+                    refused.append({"file": pkg.name(), "error": f"{pkg.name()}: no text in the package, the "
+                                                                 f"index has {had} chunks for this book or file"})
+                    del best[pkg.book_id]
+        finally:
+            c.close()
+    # Two books for one library file: only one can be there, the other would vanish in silence.
+    # The newest wins, also over later runs: the package folder keeps the older package, which
+    # the registry does not know, so without `holds` the next run would put the old book back.
+    holds: dict[str, tuple[str, str]] = {}
+    for bid, r in reg.items():
+        if r.get("op") == "add" and r.get("path"):
+            holds[r["path"]] = max(holds.get(r["path"], ("", "")), (r.get("version") or "", bid))
+    by_path: dict[str, Package] = {}
+    for pkg in sorted((p for p in best.values() if p.meta["op"] == "add"), key=lambda p: (p.version, p.book_id)):
+        path = pkg.meta["path"]
+        ver, holder = holds.get(path, ("", pkg.book_id))
+        if holder != pkg.book_id and ver >= pkg.version:
+            refused.append({"file": pkg.name(), "error": f"{pkg.name()}: the newer book {holder} ({ver}) "
+                                                         f"has the same file {path}"})
+            del best[pkg.book_id]
+            continue
+        other = by_path.get(path)
+        if other is not None:
+            refused.append({"file": other.name(), "error": f"{other.name()}: {pkg.name()} brings another "
+                                                           f"book for the same file {path}"})
+            del best[other.book_id]
+        by_path[path] = pkg
     todo = sorted(best.values(), key=lambda p: (p.version, p.book_id))
     return {"todo": todo, "refused": refused, "skipped": skipped, "waiting": waiting}
 
@@ -513,6 +554,14 @@ def _write_atomic(p: Path, data: bytes) -> None:
     os.replace(tmp, p)
 
 
+SHRINK_WARN = 0.5                   # a new version with fewer than this share of the old chunks is reported
+
+
+def warn(out: dict, msg: str) -> None:
+    out["warnings"].append(msg)
+    print(f"bookpkg: WARNING: {msg}", file=sys.stderr, flush=True)
+
+
 def merge(base: Path, stage: Path, todo: list[Package]) -> dict:
     """Merge the packages into a staged copy (`stage`, laid out like a data root) of `base`'s
     index, side files and catalog. Writes the new library and book files under `stage` too."""
@@ -528,7 +577,7 @@ def merge(base: Path, stage: Path, todo: list[Package]) -> dict:
         clone(base / CATALOG, stage / CATALOG)
     im = index_meta(sdb)
     con = S.connect(sdb)
-    out = {"books": {}}
+    out = {"books": {}, "warnings": []}
     try:
         for pkg in todo:
             m = pkg.meta
@@ -543,8 +592,18 @@ def merge(base: Path, stage: Path, todo: list[Package]) -> dict:
                     raise PackageError(f"{pkg.name()}: index built with {bad}")
             olds = [p for (p,) in con.execute("select path from files where book_id = ? and path != ?",
                                               (pkg.book_id, m["path"]))]
-            dropped = S.drop_paths(con, olds + ([m["path"]] if m["op"] == "remove" else []))
+            had = book_chunks(con, pkg.book_id)
+            # the book whose text is at this path now: a removal must not take another book's text
+            holder = (con.execute("select book_id from files where path = ?", (m["path"],)).fetchone() or (None,))[0]
+            other = holder if holder and holder != pkg.book_id else None
+            dropped = S.drop_paths(con, olds + ([m["path"]] if m["op"] == "remove" and not other else []))
             rec = {"op": m["op"], "version": pkg.version, "path": m["path"], "moved_from": olds, **dropped}
+            if other and m["op"] == "remove":
+                rec["path_kept_for"] = other
+                warn(out, f"{pkg.name()}: {m['path']} now holds book {other}; that file was kept")
+            elif other:
+                rec["replaced_book"] = other
+                warn(out, f"{pkg.name()}: replaces book {other} at {m['path']}")
             if m["op"] == "add":
                 md = stage / m["path"]
                 _write_atomic(md, pkg.members["library.md"])
@@ -554,6 +613,8 @@ def merge(base: Path, stage: Path, todo: list[Package]) -> dict:
                 st = S.index_files(con, [md], PkgEmbedder(pkg), log=lambda s: None,
                                    rel_of=lambda p, r=m["path"]: r)
                 rec |= {"chunks": st["chunks"], "embedded": st["embedded"], "reused": st["reused"]}
+                if st["chunks"] < had * SHRINK_WARN:
+                    warn(out, f"{pkg.name()}: the book had {had} chunks, now {st['chunks']}")
                 if "book.json" in pkg.members:
                     _write_atomic(stage / "build" / "books" / f"{pkg.book_id}.json", pkg.members["book.json"])
             out["books"][pkg.book_id] = rec
@@ -650,29 +711,52 @@ def counts(db: Path) -> dict:
         c.close()
 
 
-def check_stage(stage: Path, todo: list[Package]) -> None:
-    """Every added book is in the staged index with its chunk count and an FTS row; every
-    removed book is gone."""
+def path_counts(db: Path) -> dict[str, int]:
+    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        return dict(c.execute("select path, count(*) from chunks group by path"))
+    finally:
+        c.close()
+
+
+def check_stage(stage: Path, todo: list[Package], base: Path | None = None, res: dict | None = None) -> None:
+    """Every added book is in the staged index with its chunk count, every removed book is gone,
+    every other book kept its chunk count (against `base`, with `res` from `merge`), and the
+    side files hold as many chunks as the index."""
     sdb = stage / INDEX
+    if base is not None:
+        recs = ((res or {}).get("books") or {}).values()
+        touched = {p.meta["path"] for p in todo} | {p for rec in recs for p in rec.get("moved_from", [])}
+        old, new = path_counts(base / INDEX), path_counts(sdb)
+        off = [f"{p} {old.get(p, 0)} -> {new.get(p, 0)}" for p in sorted(set(old) | set(new))
+               if p not in touched and old.get(p, 0) != new.get(p, 0)]
+        if off:
+            raise PackageError(f"{len(off)} books outside the packages changed their chunk count: "
+                               + "; ".join(off[:5]))
     c = sqlite3.connect(f"file:{sdb}?mode=ro", uri=True)
     try:
         for pkg in todo:
-            n = c.execute("select count(*) from chunks where path = ?", (pkg.meta["path"],)).fetchone()[0]
+            n = c.execute("select count(*) from chunks where path = ? and book_id = ?",
+                          (pkg.meta["path"], pkg.book_id)).fetchone()[0]
             if pkg.meta["op"] == "add" and n != pkg.meta.get("n_chunks"):
                 raise PackageError(f"{pkg.name()}: {n} chunks in the index, package has {pkg.meta.get('n_chunks')}")
             if pkg.meta["op"] == "remove" and n:
                 raise PackageError(f"{pkg.name()}: {n} chunks still in the index")
     finally:
         c.close()
-    fts = sdb.with_name(sdb.stem + ".fts5.sqlite")
-    if fts.exists():
-        f = sqlite3.connect(f"file:{fts}?mode=ro", uri=True)
+    n = counts(sdb)["chunks"]
+    for name, suf, what in (("FTS file", ".fts5.sqlite", "chunks"), ("verse index", ".refs.sqlite", "chunks"),
+                            ("vecq file", ".vecq.sqlite", "chunks"), ("vecq file", ".vecq.sqlite", "vectors")):
+        side = sdb.with_name(sdb.stem + suf)
+        if not side.exists():
+            continue
+        f = sqlite3.connect(f"file:{side}?mode=ro", uri=True)
         try:
             meta = {k: json.loads(v) for k, v in f.execute("select k, v from meta")}
         finally:
             f.close()
-        if meta.get("chunks") != counts(sdb)["chunks"]:
-            raise PackageError(f"FTS file has {meta.get('chunks')} chunks, index {counts(sdb)['chunks']}")
+        if meta.get(what) != n:
+            raise PackageError(f"{name} has {meta.get(what)} {what}, index {n} chunks")
 
 
 def finish_files(target: Path, stage: Path, todo: list[Package], res: dict) -> None:
@@ -692,6 +776,8 @@ def finish_files(target: Path, stage: Path, todo: list[Package], res: dict) -> N
                     t.unlink()                       # a hard link shared with the previous version
                 os.replace(s, t)
             elif m["op"] == "remove":
+                if p == m["path"] and (res.get("books", {}).get(pkg.book_id) or {}).get("path_kept_for"):
+                    continue                         # another book's file by now
                 with contextlib.suppress(FileNotFoundError):
                     t.unlink()
 
@@ -760,6 +846,8 @@ def apply(root: Path, items: list[Path], *, reload: str | None = None, keys: lis
         cur, base = None, root
     if not (base / INDEX).exists():
         raise SystemExit(f"bookpkg: no index at {base / INDEX}")
+    if (base / "build" / "index" / ".slice-swap.json").exists():     # tools/corpus/slice_ship.py was cut in the middle
+        raise SystemExit("bookpkg: a slice swap is not finished; run `slice_ship.py --work <slice> swap --go` first")
     p = plan(base, collect(items), keys, app_version)
     res = {"root": str(root), "mode": "version" if versioned else "live",
            "apply": [x.name() for x in p["todo"]], "refused": p["refused"], "skipped": p["skipped"],
@@ -774,7 +862,7 @@ def apply(root: Path, items: list[Path], *, reload: str | None = None, keys: lis
     stage.mkdir(parents=True)
     try:
         res |= merge(base, stage, p["todo"])
-        check_stage(stage, p["todo"])
+        check_stage(stage, p["todo"], base, res)
         base_reg = registry(base)
         if versioned:
             v = cur["data_version"]
@@ -820,7 +908,7 @@ def apply(root: Path, items: list[Path], *, reload: str | None = None, keys: lis
             write_index_md(root)
             update_registry(root, base_reg, p["todo"], res)
             res["backup"] = str(prev)
-            olds = sorted(d for d in prev.parent.iterdir() if d.name.startswith("pkg-"))
+            olds = sorted(d for d in prev.parent.iterdir() if d.name.startswith("pkg-") and not kept_copy(d.name))
             for d in olds[:-KEEP_PKG_VERSIONS]:
                 shutil.rmtree(d, ignore_errors=True)
             if reload:
@@ -830,6 +918,15 @@ def apply(root: Path, items: list[Path], *, reload: str | None = None, keys: lis
         shutil.rmtree(stage, ignore_errors=True)
     res["seconds"] = round(time.perf_counter() - t0, 2)
     return res
+
+
+# Copies of the index in `build/index/.prev` that no tool may delete (decision of 2026-12-25): the state
+# before the rebuild. Copies named `rebuild-*` belong to tools/corpus/prune_prev.py.
+PREV_KEPT = frozenset({"2026-12-25-senior-vie", "pkg-20261224180702001873"})
+
+
+def kept_copy(name: str) -> bool:
+    return name in PREV_KEPT or name.startswith("rebuild-")
 
 
 def prune_pkg_versions(root: Path, keep: set[str]) -> list[str]:

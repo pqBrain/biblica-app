@@ -935,6 +935,93 @@ def test_eval_mode_reference_side_options():
     assert S.eval_mode("hybrid:refrg")[1]["globals"] == {"REF_LEX": "rg"}
 
 
+# ---------------------------------------------------------------- no text lost on the way
+
+def test_check_chunks_stops_on_lost_repeated_or_moved_text(tmp_path, monkeypatch):
+    """A chunker that drops, repeats or moves a paragraph stops the run (LostText)."""
+    lines = book(tmp_path, "a", BODY).read_text(encoding="utf-8").split("\n")
+    _, body = S.read_front(lines)
+    real = S.paragraphs
+    S.chunk_lines(lines)
+    for wrong in (lambda ps: ps[:2] + ps[3:], lambda ps: ps[:3] + ps[2:], lambda ps: ps[:-2] + ps[-2:][::-1]):
+        monkeypatch.setattr(S, "paragraphs", lambda *a, f=wrong, **k: f(real(*a, **k)))
+        with pytest.raises(S.LostText):
+            S.chunk_lines(lines)
+
+
+def test_embed_windows_keep_every_word_within_the_cap():
+    count = lambda t: len(t) // 4 + 2                                   # noqa: E731
+    head = "Doe, J. (1990): A Title"
+    short = head + "\nA short chunk."
+    assert S.embed_windows(short, count, 100) == [short]
+    dense = " ".join(["ab"] * 200 + ["x" * 37] * 60 + ["cd"] * 100)      # uneven words
+    for body in (dense, dense.replace(" ", "\n"), dense.replace(" ", "\n\n", 40)):
+        got = S.embed_windows(head + "\n" + body, count, 100)
+        assert len(got) > 1 and all(count(w) <= 100 for w in got)
+        assert all(w.startswith(head + "\n") for w in got)
+        assert [x for w in got for x in w[len(head) + 1:].split()] == body.split()
+
+
+def test_the_end_of_a_long_chunk_reaches_its_vector():
+    """The model reads MAX_LEN tokens: two long one-line paragraphs with the same start and
+    another end had the same vector, so nothing after the cut could be found by meaning."""
+    e = S.Embedder.__new__(S.Embedder)
+    e.n_tokens = lambda ts: [len(t.split()) for t in ts]
+    fake = FakeEmb()
+    e._encode = lambda ts, batch=8: fake.encode([" ".join(t.split()[:S.MAX_LEN]) for t in ts])
+    start = "Book line\n" + " ".join(f"same{i % 90}" for i in range(S.MAX_LEN + 50)) + " "
+    a, b, c = e.encode([start + "the mustard seed " * 40, start + "a storm at night " * 40, "Book line\nshort"])
+    assert not np.allclose(a, b) and np.allclose([np.linalg.norm(v) for v in (a, b, c)], 1)
+    assert np.allclose(c, fake.encode(["Book line\nshort"])[0])
+
+
+def test_rechunked_file_with_the_same_count_makes_the_side_files_stale(tmp_path):
+    """The last file changes its text but not its number of chunks: SQLite used to give the
+    freed largest ids out again, so the FTS file with the old text passed as current."""
+    con, emb, a, b = fts_index(tmp_path)
+    db = str(tmp_path / "i.sqlite")
+    S.build_fts(db, log=lambda *_: None)
+    n = con.execute("select count(*) from chunks").fetchone()[0]
+    b = book(tmp_path, "b", ["<!-- p. 8 | pdf 9 -->", "La tempesta sul lago.", "", para(320, "altro")],
+             book_id="bb", lang="it", input_hash="h2")
+    S.index_files(con, [b], emb, log=lambda *_: None)
+    assert con.execute("select count(*) from chunks").fetchone()[0] == n
+    with pytest.raises(S.FtsMissing, match="stale"):
+        S.fts_connect(db)
+
+
+def test_reembed_over_makes_only_the_long_chunks_vectors_anew(tmp_path):
+    con, emb = S.connect(tmp_path / "i.sqlite"), FakeEmb()
+    S.check_model(con, emb)
+    a = book(tmp_path, "a", ["<!-- p. 1 | pdf 1 -->", para(1500, "long"), "", para(300, "short")])
+    b = book(tmp_path, "b", BODY, book_id="bb")
+    S.index_files(con, [a, b], emb, log=lambda *_: None)
+    n, emb.calls = con.execute("select count(*) from chunks").fetchone()[0], 0
+    st = S.index_files(con, [a, b], emb, log=lambda *_: None, reembed_over=S.TMAX)
+    assert emb.calls == 1 and st["skipped"] == 1
+    assert con.execute("select count(*) from chunks").fetchone()[0] == n
+    assert len(vq_ids(tmp_path / "i.sqlite")) == n
+
+
+def test_verify_index_names_lost_missing_and_orphan_files(tmp_path, monkeypatch):
+    lib = tmp_path / "library"
+    lib.mkdir()
+    con, emb = S.connect(tmp_path / "i.sqlite"), FakeEmb()
+    S.check_model(con, emb)
+    files = [book(lib, n, BODY, book_id="b" + n) for n in "abc"]
+    S.index_files(con, files, emb, log=lambda *_: None, rel_of=lambda p: "library/" + p.name)
+    ok = S.verify_index(con, lib)
+    assert ok["files"] == 3 and not (ok["lost"] or ok["not_indexed"] or ok["no_file"] or ok["stale"])
+    con.execute("delete from chunks where id = (select max(id) from chunks where book_id = 'bb')")
+    files[2].unlink()
+    book(lib, "d", BODY, book_id="bd")
+    con.commit()
+    bad = S.verify_index(con, lib)
+    assert [x["path"] for x in bad["lost"]] == ["library/b.pdf.md"] and "words in the file" in bad["lost"][0]["why"]
+    assert bad["not_indexed"] == ["library/d.pdf.md"] and bad["no_file"] == ["library/c.pdf.md"]
+    assert S.main(["verify", "--db", str(tmp_path / "i.sqlite"), "--library", str(lib)]) == 1
+
+
 def test_named_paths_ignores_biblical_names(tmp_path):
     """P6.13: a library author called "Paul" or "Jesus" must not make every question name a book."""
     con = S.connect(tmp_path / "i.sqlite")

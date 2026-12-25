@@ -507,6 +507,56 @@ def snapshot(items: list[Item], snap: Path, tries: int = 3) -> list[Item]:
     return out
 
 
+def check_items(items: list[Item]) -> list[str]:
+    """What readers would miss in this data: library files the index does not know (never found
+    by a search), index rows whose library file is not shipped (hits that cannot be opened),
+    files the tree walk leaves out, and side files built for another state of the index. The
+    publish goes on (a file added since the last indexing is normal) but says so loudly."""
+    import libsearch as LS
+    at = {it.target: it.source for it in items}
+    lib, db = at.get("library"), at.get("build/index/semsearch.sqlite")
+    if db is None or lib is None:
+        return []
+
+    def some(xs: list[str]) -> str:
+        return "; ".join(xs[:5]) + (f"; and {len(xs) - 5} more" if len(xs) > 5 else "")
+
+    out = []
+    c = sqlite3.connect(OSC.ro_uri(db), uri=True)
+    try:
+        if not c.execute("select 1 from sqlite_master where name = 'chunks'").fetchone():
+            return []
+        rows = dict(c.execute("select path, count(*) from chunks group by path"))
+        known = {LS.path_key(p) for (p,) in c.execute("select path from files")} | {LS.path_key(p) for p in rows}
+        n, mx = c.execute("select count(*), coalesce(max(id), 0) from chunks").fetchone()
+    finally:
+        c.close()
+    shipped = {LS.path_key(f"library/{r}"): r for r, _ in tree_files(lib)}
+    books = {LS.path_key("library/" + f.relative_to(lib).as_posix()): f.relative_to(lib).as_posix()
+             for f in LS.lib_files(lib)}
+    if x := sorted(r for k, r in books.items() if k not in shipped):
+        out.append(f"{len(x)} library files are not shipped (a name that starts with a dot): {some(x)}")
+    if x := sorted(r for k, r in books.items() if k not in known):
+        out.append(f"{len(x)} library files are not in the index (no search finds them): {some(x)}")
+    if x := sorted(p for p in rows if LS.path_key(p) not in shipped):
+        out.append(f"{len(x)} indexed books have no library file (their hits do not open): {some(x)}")
+    for suf in ("fts5", "refs", "vecq"):
+        side = at.get(f"build/index/semsearch.{suf}.sqlite")
+        if side is None:
+            continue
+        c = sqlite3.connect(OSC.ro_uri(side), uri=True)
+        try:
+            m = {k: json.loads(v) for k, v in c.execute("select k, v from meta where k in ('chunks', 'max_id')")}
+        except sqlite3.Error as e:
+            out.append(f"{side.name} cannot be read ({e})")
+            continue
+        finally:
+            c.close()
+        if m != {"chunks": n, "max_id": mx}:
+            out.append(f"{side.name} was built for another index ({m.get('chunks')} chunks, the index has {n})")
+    return out
+
+
 # ---------------------------------------------------------------- shards
 
 @dataclass
@@ -996,6 +1046,9 @@ def cmd_publish(a) -> int:
         log(f"snapshot of {src} into {snap} ({len(items)} items)")
         items = snapshot(items, snap)
         t_snap = time.time() - t0
+        problems = check_items(items)
+        for x in problems:
+            log(f"WARNING: {x}")
         log(f"snapshot done in {t_snap:.1f} s; scanning and writing shards to {dest}")
         if not a.dry_run:
             dest.mkdir(parents=True, exist_ok=True)
@@ -1003,7 +1056,7 @@ def cmd_publish(a) -> int:
                                threads=a.threads, dry_run=a.dry_run)
         rep["snapshot_s"] = round(t_snap, 1)
         rep["min_app_version"], rep["min_app_reasons"] = min_app, why
-        rep["notes"] = notes
+        rep["notes"], rep["problems"] = notes, problems
         written = [Path(p) for p in rep.pop("written_paths", [])]
         if written and not a.no_wait and sys.platform == "darwin":
             log(f"waiting for OneDrive to upload {len(written)} new files")

@@ -166,8 +166,11 @@ def _tables(lang: str | None):
     alt = "|".join(re.escape(n) for n in names)
     head = re.compile(
         r"(?<![\w&/.])"
-        r"(?:(?P<ord>[1-5]|III|II|I|First|Second|Third|1st|2nd|3rd)(?:\.\s?|\s)?(?=[A-ZÄÖÜÉÀ-ÝΑ-Ω]))?"
-        rf"(?P<alias>{alt})(?![^\W\d_])"
+        # P5.19: no ordinal right after "digit," ("11,1\nC′ … 11,2"), and across a line break
+        # only before a word of two letters or more (a one-letter alias "C" is no book there)
+        r"(?:(?<!\d,)(?P<ord>[1-5]|III|II|I|First|Second|Third|1st|2nd|3rd)"
+        r"(?:\.[ \t]?|\.?\n(?=[^\W\d_]{2})|[ \t])?(?=[A-ZÄÖÜÉÀ-ÝΑ-Ω]))?"
+        rf"(?P<alias>{alt})(?![^\W\d_])(?![-‐][^\W\d_])"   # P5.19: not "Re-read"
         r"(?P<dot>\.)?,?"
         r"(?:[ \t]+(?P<chap>chapters?|chaps?\.|ch\.|cap\.|capp\.|capitolo|chapitre|Kap\.))?")
     _TABLE_CACHE[key] = (plain, ordinal, ocr, head)
@@ -651,6 +654,8 @@ def _ocr_digits(s: str, head) -> str:
         if not (re.search(r"\d", a) or re.search(r"\d", c)):
             continue                         # "Is I, l": no real digit at all
         for g in (1, 3):
+            if re.fullmatch(r"I{2,3}", m.group(g)):
+                continue                     # P5.19: "Dan., II, 23" is roman 2, not 11
             for j in range(m.start(g), m.end(g)):
                 if out[j] in "lI":
                     out[j] = "1"
@@ -819,6 +824,19 @@ def find_refs(text: str, lang: str | None = None, context_book: str | None = Non
     covered: list[tuple[int, int]] = []
     mentions: list[tuple[int, int, str]] = []   # every book name seen: (start, end, book)
 
+    # P5.19: the number list after a non-biblical work ("Lev. Rab. 6:6; 15:2"); an item never
+    # ends before a capital, so the ordinal of the next book stays ("1 Esd 6:14; 2 Macc 7:34")
+    _NUMLIST = re.compile(r"[ \t.,]*\(?[ \t]*\d{1,3}(?:[ \t]?[,:.][ \t]?\d{1,3}[a-d]?)?(?:[ \t]?[-–][ \t]?\d{1,3})?"
+                          r"(?:[ \t]?[;,.][ \t]?(?:and |e |et )?\d{1,3}(?:[ \t]?[,:.][ \t]?\d{1,3}[a-d]?)?(?:[ \t]?[-–][ \t]?\d{1,3})?"
+                          r"(?![ \t]*\.?[ \t]*[A-ZÀ-ÝΑ-Ω]))*")
+
+    def _swallow(j):
+        mm = _NUMLIST.match(s, j)
+        if mm and re.search(r"\d", mm.group(0)):
+            covered.append((j, mm.end()))
+            return mm.end()
+        return j
+
     # 1. explicit references: book name + numbers, and the lists that follow
     for mh in head.finditer(s):
         alias, ordn = mh.group("alias"), mh.group("ord")
@@ -845,6 +863,12 @@ def find_refs(text: str, lang: str | None = None, context_book: str | None = Non
                 # a plain book name (review 2026-11-24)
                 book, st0 = plain.get(alias) or ocr.get(alias, "").split("|")[0], mh.start("alias")
             elif alias in plain:
+                # P5.19: "4 Esdra 7,28; 13,32": the list is no reference; not after a number on
+                # the line before ("DAY 3\nMatthew 10:16") or before a Gospel ("1 Matt")
+                if (alias not in PERSON_NAMES and not re.match(r"[ \t.,]*\(", s[mh.end():])
+                        and "\n" not in s[mh.end("ord"):mh.start("alias")]
+                        and plain[alias] not in ("Matt", "Mark", "Luke", "John", "Acts")):
+                    _swallow(mh.end())
                 continue                     # "4 Ezra", "1 Matt": not a biblical book
         else:
             if alias in plain:
@@ -854,6 +878,11 @@ def find_refs(text: str, lang: str | None = None, context_book: str | None = Non
                 opts = ocr[alias].split("|")
                 book = context_book if context_book in opts else opts[0]
             elif alias in ordinal:
+                # P5.19: "[4] Maccabees 15:16, 30; 16:14"; not a short alias ("M, 5, 38" is OCR
+                # of Mt, "Ch. 5:5" a chapter)
+                if (len(alias) >= 4 and alias not in PERSON_NAMES
+                        and not re.match(r"[ \t.,]*\(", s[mh.end():])):
+                    _swallow(mh.end())
                 continue                     # "Cor 3:4" without ordinal: not trusted
         if book is None or book.startswith("{"):
             continue
@@ -902,7 +931,8 @@ def find_refs(text: str, lang: str | None = None, context_book: str | None = Non
             if not (it and it[0].get("verse") is not None):
                 continue
             opts = (ocr.get(alias) or "").split("|")
-            opts = sorted(opts, key=lambda o: o != context_book)
+            if not (alias == "Mr" and lang == "en"):    # P5.19: English "Mr" is Mark first
+                opts = sorted(opts, key=lambda o: o != context_book)
             fit = [o for o in opts if not o.startswith("{") and _ref_ok(o, dict(it[0]))]
             if not fit:
                 continue
@@ -951,11 +981,24 @@ def find_refs(text: str, lang: str | None = None, context_book: str | None = Non
             # a lemma: a number at a line start right after a reference line with nothing
             # between ("Testo parallelo: Mt 15,21-28\n7,24 Di là"); a wrapped list has its ";"
             lemma = "\n" in gap and not gap.strip()
+            # P5.19: the gap closes a bracket in which last's book was named: "(cf. 3:10; Luke
+            # 3:9); 13:30" goes back to the context book; "Acts 11:27-28a (11:28b-30); 21:10"
+            # and "1 Kgs 20:23 [21:19]; 22:38" (book named before the bracket) stay
+            closes = gap.count(")") + gap.count("]") > gap.count("(") + gap.count("[")
+            opened_before = False
+            if closes:
+                ob = max(s.rfind("(", 0, last.start), s.rfind("[", 0, last.start))
+                if ob > max(s.rfind(")", 0, last.start), s.rfind("]", 0, last.start),
+                            s.rfind("\n\n", 0, last.start)):
+                    named = [a for a, _b, bk, _al in mentions if bk == last.book and a <= last.start]
+                    opened_before = not named or max(named) > ob
             if (last.book != context_book and not lemma and len(gap) <= 30 and _LIST_GAP.fullmatch(gap)
+                    and not (closes and opened_before)    # P5.19: "(cf. 3:10; Luke 3:9); 13:30"
                     and _ref_ok(last.book, f)):
                 return last.book
             # a list with a short gloss after an item: "Sap. 5,2: «vedere»; 5,4"
             if (last.book != context_book and len(gap) <= 60 and gap.rstrip().endswith(";")
+                    and not (closes and opened_before)    # P5.19: same bracket guard
                     and not _SENT_END.search(s, last.end, i) and _ref_ok(last.book, f)):
                 return last.book
         nb = named_book(i, f)
@@ -1013,6 +1056,9 @@ def find_refs(text: str, lang: str | None = None, context_book: str | None = Non
                     re.search(r"\b(cf|see|in|and)\.?$", before)):
                 continue
         if _blocked(s, i, prev_end):
+            mt = re.search(r"(\S+)\s*\(?\s*$", s[max(0, i - 41):i])
+            if mt and mt.group(1).strip("([“\"'*,;:").rstrip(".") in NONBIBLICAL:
+                _swallow(i)                   # P5.19: "Lev. Rab. 6:6; 15:2": the whole list
             continue
         it = p.item(i, "r" if want == "R" else want)
         if not it:

@@ -166,7 +166,7 @@ def file_refs(args) -> list[tuple]:
     lang, book = rows[0][2], context_book(rows[0][3])
     styles = BR.book_styles([r[5] for r in rows[:200]], lang, book)
     tr = BR.PassageTracker(lang, book, styles)
-    out, last_pdf = [], None
+    out, last_pdf, failed = [], None, []
     for cid, bid, _, _, pdf, text, ls, le, pr in rows:
         if pdf != last_pdf:
             tr.new_page([])
@@ -186,7 +186,8 @@ def file_refs(args) -> list[tuple]:
                         None, None, None, None))
         try:
             refs = BR.find_refs(text, lang, book, passage=ps, styles=styles)
-        except Exception:
+        except Exception as e:                    # the chunk's references are lost: say so below
+            failed.append((cid, f"{type(e).__name__}: {e}"))
             continue
         for r in refs:
             if not (r.book and r.chapter) or r.book not in BOOK_NO:
@@ -197,6 +198,9 @@ def file_refs(args) -> list[tuple]:
             (c1, v1), (c2, v2) = sp
             out.append((cid, bid, r.osis, key(r.book, c1, v1), key(r.book, c2, v2), int(r.implicit), r.kind)
                        + locate(r.text, ls, le, pdf, pr) + (r.text,))
+    if failed:
+        print(f"verse_index: {path}: no references read from {len(failed)} of {len(rows)} chunks "
+              f"(first: chunk {failed[0][0]}, {failed[0][1]})", file=sys.stderr, flush=True)
     return out
 
 

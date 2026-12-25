@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -989,3 +990,86 @@ def test_index_rel_matches_another_case():
     c.execute("insert into chunks values ('library/Padre Nostro/a.pdf.md')")
     assert S.index_rel(c, "library/Padre nostro/a.pdf.md") == "library/Padre Nostro/a.pdf.md"
     assert S.index_rel(c, "library/none.md") == "library/none.md"
+
+
+# ---------------------------------------------------------------- cut text says so and reads on
+
+@pytest.fixture
+def long_docx(lib):
+    """A DOCX source without page markers, one long paragraph per line."""
+    lines = [f"Paragraph {n}. " + filler(f"k{n}z", 60) if n % 2 else "" for n in range(1, 121)]
+    (lib / "Commentari - Marco" / "Long, L., Notes (2010).docx.md").write_text(
+        front(book_id="eeeeeeeeeeee", author=["Long, L."], title="Notes", year="2010", lang="en",
+              gospel=["Mark"], source="Commentari - Marco/Long, L., Notes (2010).docx") + "\n".join(lines) + "\n",
+        encoding="utf-8")
+    B.reset()
+    return "eeeeeeeeeeee"
+
+
+def test_read_docx_window_holds_the_asked_line_and_true_line_numbers(long_docx, monkeypatch):
+    """The window was cut at PAGE_CHARS from its first line, with no word about it: with long
+    paragraphs the asked line itself was gone, while `lines` named the whole window."""
+    monkeypatch.setattr(B, "PAGE_CHARS", 1500)
+    lines, _ = B.load(B.resolve(long_docx).path)
+    ln = next(i for i, x in enumerate(lines, 1) if x.startswith("Paragraph 61."))
+    r = B.tool_read(long_docx, line=ln)
+    a, z = r["lines"]
+    assert "Paragraph 61." in r["markdown"] and a <= ln <= z and len(r["markdown"]) <= 1500
+    assert r["markdown"] == "\n".join(lines[a - 1:z]) and f"line={z + 1}" in r["note"]
+    whole = B.tool_read(long_docx, line=ln, whole=True)
+    assert whole["lines"] == [ln - 19, ln + 40] and whole["markdown"] == "\n".join(lines[ln - 20:ln + 40])
+    # one paragraph longer than the cap: cut, said, read on
+    monkeypatch.setattr(B, "PAGE_CHARS", 100)
+    parts, at = [], 0
+    while at is not None:
+        r = B.tool_read(long_docx, line=ln, offset=at)
+        parts.append(r["markdown"])
+        at = r.get("cut_at")
+        assert r["lines"] == [ln, ln] and (at is None or f"cut at character {at}" in r["note"])
+    assert len(parts) > 1 and "".join(parts) == lines[ln - 1]
+
+
+def test_a_cut_page_or_passage_reads_on_with_offset(long_book, index, monkeypatch):
+    full = B.tool_read(long_book, printed_page="23")["pages"][0]["markdown"]
+    cid = B.tool_search(queries=["sinagoga Cafarnao"], mode="rg", author="Verdi", k=1)["hits"][0]["chunk_id"]
+    chunk = B.tool_read(chunk_id=cid)["chunks"][0]["markdown"]
+    monkeypatch.setattr(B, "PAGE_CHARS", 300)
+
+    def rest(call, pick):
+        parts, at = [], 0
+        while at is not None:
+            r = call(at)
+            p = pick(r)
+            assert len(p["markdown"]) <= 300 and bool(p.get("truncated")) == ("cut_at" in p)
+            parts.append(p["markdown"])
+            at = p.get("cut_at")
+            assert at is None or f"cut at character {at}" in r["note"]
+        assert len(parts) > 1
+        return "".join(parts)
+
+    assert rest(lambda o: B.tool_read(long_book, printed_page="23", offset=o), lambda r: r["pages"][0]) == full
+    assert rest(lambda o: B.tool_read(chunk_id=cid, offset=o), lambda r: r["chunks"][0]) == chunk
+
+
+def test_a_long_page_reads_on_by_line(lib, monkeypatch):
+    """What the MCP client can do with the parameters it has: `line` gives the part of a long
+    page that holds that line (it always gave the page's start), and the note names the next."""
+    paras = [f"Paragraph {n}. " + filler(f"q{n}w", 20) for n in range(1, 13)]
+    (lib / "Commentari - Marco" / "Wide, W., Page (2011).pdf.md").write_text(
+        front(book_id="ffffffffffff", author=["Wide, W."], title="Page", year="2011", lang="en",
+              gospel=["Mark"], source="Commentari - Marco/Wide, W., Page (2011).pdf")
+        + "\n<!-- p. 1 | pdf 1 -->\n\n" + "\n\n".join(paras) + "\n\n<!-- p. 2 | pdf 2 -->\nEnd.\n",
+        encoding="utf-8")
+    B.reset()
+    monkeypatch.setattr(B, "PAGE_CHARS", 400)
+    lines, _ = B.load(B.resolve("ffffffffffff").path)
+    for ln, x in enumerate(lines, 1):
+        if x.startswith("Paragraph"):
+            r = B.tool_read("ffffffffffff", line=ln)
+            assert x[:12] in r["pages"][0]["markdown"] and r["pages"][0]["pdf_page"] == 1
+    r = B.tool_read("ffffffffffff", pdf_page=1)
+    parts = [r["pages"][0]["markdown"]]
+    while m := re.search(r"line=(\d+)", r.get("note", "")):
+        r = B.tool_read("ffffffffffff", line=int(m.group(1)))
+        parts.append(r["pages"][0]["markdown"])
+    assert len(parts) > 3 and "".join(parts) == "\n\n".join(paras)

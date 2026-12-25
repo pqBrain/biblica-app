@@ -441,3 +441,127 @@ def test_package_does_not_overwrite_shared_catalog_rows(tmp_path):
     assert c.execute("select title from editions").fetchone() == ("new",)     # the book's own row is replaced
     assert c.execute("select work_id, person_id from work_people order by 1, 2").fetchall() == [
         ("w_1", "p_x"), ("w_2", "p_x"), ("w_2", "p_y")]
+
+
+# ---------------------------------------------------------------- a merge loses no other book
+
+OTHER = ("dddddddddddd", NEW[1], [f"Un autre livre sur Marc 6,30-44, les pains. {LONG}"])     # same file name
+
+
+def texts_of(db: Path, book_id: str) -> list[str]:
+    return [t for (t,) in rows(db, f"select text from chunks where book_id = '{book_id}' order by line_start")]
+
+
+def test_removing_a_book_keeps_the_book_that_took_its_file(tmp_path, keys):
+    """A corrected PDF is a new book id under the same file name; the late `remove` of the old id
+    used to delete the new book from the index and from the library."""
+    key, pubs = keys
+    live = tmp_path / "live"
+    db = full_index(live, BOOKS)
+    B.apply(live, [make_pkg(tmp_path, key)], keys=pubs)
+    res = B.apply(live, [make_pkg(tmp_path / "o", key, OTHER, version="20261210000000")], keys=pubs)
+    assert res["books"][OTHER[0]]["replaced_book"] == NEW[0] and NEW[0] in res["warnings"][0]
+    path = "library/Commentari - Marco/La parabole.pdf.md"
+    rm = B.build_remove(NEW[0], path, tmp_path / "rm", key=key, version="20261211000000")
+    res = B.apply(live, [rm], keys=pubs)
+    assert any("les pains" in t for t in texts_of(db, OTHER[0])) and not texts_of(db, NEW[0])
+    assert OTHER[0] in (live / path).read_text(encoding="utf-8")
+    assert res["books"][NEW[0]]["path_kept_for"] == OTHER[0] and OTHER[0] in res["warnings"][0]
+
+
+def test_two_books_for_one_file_in_one_batch(tmp_path, keys):
+    key, pubs = keys
+    live = tmp_path / "live"
+    db = full_index(live, BOOKS)
+    a, b = make_pkg(tmp_path, key), make_pkg(tmp_path / "o", key, OTHER, version="20261210000000")
+    res = B.apply(live, [a, b], keys=pubs)
+    assert res["apply"] == [b.name] and res["refused"][0]["file"] == a.name
+    assert "same file" in res["refused"][0]["error"] and texts_of(db, OTHER[0])
+
+
+def test_a_package_without_text_does_not_empty_a_book(tmp_path, keys, capsys):
+    key, pubs = keys
+    live = tmp_path / "live"
+    db = full_index(live, BOOKS)
+    B.apply(live, [make_pkg(tmp_path, key)], keys=pubs)
+    empty = make_pkg(tmp_path / "e", key, (NEW[0], NEW[1], []), version="20261210000000")
+    res = B.apply(live, [empty], keys=pubs)
+    assert res["apply"] == [] and "no text" in res["refused"][0]["error"] and len(texts_of(db, NEW[0])) == 2
+    # a much shorter version is applied, and said
+    many = (NEW[0], NEW[1], [f"Page {i} sur Marc 4. {LONG}" for i in range(6)])
+    B.apply(live, [make_pkg(tmp_path / "m", key, many, version="20261211000000")], keys=pubs)
+    res = B.apply(live, [make_pkg(tmp_path / "s", key, version="20261212000000")], keys=pubs)
+    assert "had 6 chunks, now 2" in res["warnings"][0] and "had 6 chunks" in capsys.readouterr().err
+
+
+def test_check_stage_sees_a_hole_in_another_book_and_a_side_file_behind(tmp_path, keys):
+    key, pubs = keys
+    live, stage = tmp_path / "live", tmp_path / "stage"
+    full_index(live, BOOKS)
+    todo = B.plan(live, [make_pkg(tmp_path, key)], pubs)["todo"]
+    res = B.merge(live, stage, todo)
+    B.check_stage(stage, todo, live, res)
+    for f in (V.refs_path(stage / B.INDEX), S.vecq_path(stage / B.INDEX)):
+        c = sqlite3.connect(f)
+        old = c.execute("select v from meta where k = 'chunks'").fetchone()[0]
+        c.execute("update meta set v = '1' where k = 'chunks'")
+        c.commit()
+        with pytest.raises(B.PackageError, match="has 1 chunks"):
+            B.check_stage(stage, todo, live, res)
+        c.execute("update meta set v = ? where k = 'chunks'", (old,))
+        c.commit()
+        c.close()
+    c = sqlite3.connect(stage / B.INDEX)
+    c.execute("delete from chunks where id = (select max(id) from chunks where book_id = 'aaaaaaaaaaaa')")
+    c.commit()
+    c.close()
+    with pytest.raises(B.PackageError, match="outside the packages.*Il vangelo.*2 -> 1"):
+        B.check_stage(stage, todo, live, res)
+
+
+def test_the_older_of_two_books_for_one_file_stays_out_on_the_next_run(tmp_path, keys):
+    """The package folder is read again on every update. The refused older package was not in the
+    registry, so the second run applied it over the newer book, whose text vanished for good."""
+    key, pubs = keys
+    live = tmp_path / "live"
+    db = full_index(live, BOOKS)
+    a, b = make_pkg(tmp_path, key), make_pkg(tmp_path / "o", key, OTHER, version="20261210000000")
+    B.apply(live, [a, b], keys=pubs)
+    res = B.apply(live, [a, b], keys=pubs)
+    assert res["apply"] == [] and res["skipped"] == [b.name]
+    assert res["refused"][0]["file"] == a.name and OTHER[0] in res["refused"][0]["error"]
+    assert texts_of(db, OTHER[0]) and not texts_of(db, NEW[0])
+    # a newer version of the first book still takes the file back
+    c = make_pkg(tmp_path / "c", key, version="20261211000000")
+    assert B.apply(live, [a, b, c], keys=pubs)["apply"] == [c.name] and texts_of(db, NEW[0])
+
+
+def test_a_package_without_text_does_not_empty_another_books_file(tmp_path, keys):
+    key, pubs = keys
+    live = tmp_path / "live"
+    db = full_index(live, BOOKS)
+    B.apply(live, [make_pkg(tmp_path, key)], keys=pubs)
+    res = B.apply(live, [make_pkg(tmp_path / "e", key, (OTHER[0], NEW[1], []), version="20261210000000")], keys=pubs)
+    assert res["apply"] == [] and "no text" in res["refused"][0]["error"] and len(texts_of(db, NEW[0])) == 2
+
+
+def test_merge_never_reads_the_whole_chunks_table_per_package(tmp_path, keys, monkeypatch):
+    """`chunks` holds the texts (16 GB) and has no index on book_id: a count by book_id read all
+    of it for every package."""
+    key, pubs = keys
+    live = tmp_path / "live"
+    db = full_index(live, BOOKS)
+    sql, real = [], S.connect
+
+    def connect(*a, **k):
+        c = real(*a, **k)
+        c.set_trace_callback(sql.append)
+        return c
+    monkeypatch.setattr(S, "connect", connect)
+    B.merge(live, tmp_path / "stage", B.plan(live, [make_pkg(tmp_path, key)], pubs)["todo"])
+    c = sqlite3.connect(db)
+    seen = [q for q in dict.fromkeys(sql) if q.lower().startswith("select") and "chunks" in q and "vq." not in q]
+    slow = [q for q in seen if any(r[3].startswith("SCAN") and "chunks" in r[3] and "INDEX" not in r[3]
+                                   for r in c.execute("explain query plan " + q))]
+    c.close()
+    assert seen and slow == []

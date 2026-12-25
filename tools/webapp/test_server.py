@@ -194,6 +194,24 @@ def test_read_pageless_book_by_line(lib):
     assert first["prev_line"] is None
 
 
+def test_reader_shows_long_texts_whole(lib, monkeypatch):
+    """The Reader showed the first PAGE_CHARS of a page or window and nothing said so; the next
+    window started after the part left out."""
+    app = W.App(preload=False)
+    monkeypatch.setattr(W.M, "PAGE_CHARS", 200)
+    for book in ("bbbb00000002", "aaaa00000001"):
+        lines, pages = W.M.load(W.M.resolve(book).path)
+        if pages:
+            i = max(range(len(pages) - 1), key=lambda j: pages[j + 1].line - pages[j].line)
+            got = app.read({"book": book, "pdf": str(pages[i].pdf)})["pages"][0]
+            want = "\n".join(lines[pages[i].line:pages[i + 1].line - 1]).strip("\n")
+        else:
+            got = app.read({"book": book, "line": "60"})
+            want = "\n".join(lines[got["lines"][0] - 1:got["lines"][1]]).strip("\n")
+        assert got["markdown"] == want and "truncated" not in got
+        assert pages or len(want) > 200
+
+
 def test_read_pageless_through_http_is_200(lib):
     app = W.App(preload=False)
     srv, base = serve(app)
@@ -548,6 +566,73 @@ def test_load_more_passes_the_shown_ids_and_says_when_the_list_ends(fakes, monke
         assert body["end"] is True and body["hits"] == [] and "at most" in body["error"]
     finally:
         srv.shutdown()
+
+
+def test_reader_windows_of_a_book_without_pages_meet_exactly(lib):
+    """Next, Next, … to the end shows every line once: a window asked for past the last line was
+    moved back and showed up to 19 lines again."""
+    app = W.App(preload=False)
+    f = W.M.resolve("bbbb00000002").path
+    head = f.read_text(encoding="utf-8").split("\n---\n")[0] + "\n---\n"
+    for n in range(30, 130, 7):
+        f.write_text(head + "\n".join(f"line {i}" for i in range(n)), encoding="utf-8")
+        W.M.file_pages.cache_clear()
+        total, at, line = len(W.M.load(f)[0]), None, 1
+        while line:
+            r = app.read({"book": "bbbb00000002", "line": str(line)})
+            # the first window starts under the front matter
+            assert r["lines"][0] == (head.count("\n") + 1 if at is None else at + 1), (total, line, r["lines"])
+            at, line = r["lines"][1], r["next_line"]
+        assert at == total
+    # a chat's shorter window past the end holds the last lines too; far past it, the last line
+    r = W.M.tool_read("bbbb00000002", line=total + 5)
+    assert r["markdown"].endswith(f"line {n - 1}") and r["lines"][1] == total
+    assert W.M.tool_read("bbbb00000002", line=total + 500)["lines"][1] == total
+
+
+def kinds_search(monkeypatch, kinds: list[str]):
+    """An index of len(kinds) passages, ranked in order; `kinds` says what part each is in."""
+    calls = []
+
+    def tool_search(query, mode="hybrid", k=10, ref=None, exclude_ids=None, **kw):
+        left = [i for i in range(len(kinds)) if i not in set(exclude_ids or [])]
+        calls.append(len(left[:k]))
+        return {"mode": mode, "elapsed_s": 0.0,
+                "hits": [{"path": "x.md", "line": i, "chunk_id": i} for i in left[:k]]}
+
+    class Book:
+        path, meta = "x.md", {}
+    monkeypatch.setattr(W.M, "tool_search", tool_search)
+    monkeypatch.setattr(W.M, "_by_rel", lambda: {"x.md": Book})
+    monkeypatch.setattr(W.M, "load", lambda p: ([], []))
+    monkeypatch.setattr(W, "block_kind", lambda lines, line: kinds[line])
+    monkeypatch.setattr(W, "has_pdf", lambda b: False)
+    monkeypatch.setattr(W, "hit_refs", lambda *a: [])
+    return calls
+
+
+def load_all(app, k: int) -> list[int]:
+    """Every passage the page shows when the user presses "load more" to the end (search.js:
+    it stops at `end`, or when a page brings nothing new)."""
+    shown = []
+    for _ in range(50):
+        r = app.search({"q": "x", "k": str(k), "after": ",".join(map(str, shown))})
+        new = [h["chunk_id"] for h in r["hits"]]
+        shown += new
+        if r["end"] or not new:
+            return shown
+    raise AssertionError("no end")
+
+
+def test_load_more_reaches_every_passage_the_filter_lets_through(fakes, monkeypatch):
+    """`end` was read off the fetched hits before the cut to k: 8 fetched, 5 shown, "the end".
+    And a batch wholly in bibliographies gave an empty page, after which nothing came."""
+    app = W.App(preload=False)
+    kinds_search(monkeypatch, ["body"] * 8)
+    assert load_all(app, 5) == list(range(8))
+    calls = kinds_search(monkeypatch, ["back"] * 25 + ["body"] * 12)
+    assert load_all(app, 5) == list(range(25, 37))
+    assert len(calls) < 20
 
 
 # ---------------------------------------------------------------- citation graph (P7.1)

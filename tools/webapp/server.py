@@ -155,6 +155,7 @@ BOOK_DIRS = GF.ALL   # P5.9: tools/gospel_folders.py (P5.12: multi-Gospel folder
 MODES = ("hybrid", "semantic", "rg", "rerank")
 WHERE_ALL = ("body", "footnote", "scripture", "heading", "back")
 WHERE_ROUNDS = 4                    # searches at most for one page of results kept by `where`
+WHERE_SECONDS = 2.0                 # past this, a page with something to show is not filled further
 KIND_OF_MARKER = {
     "footnote": "footnote", "scripture_quote": "scripture", "pericope_heading": "heading",
     "heading": "heading", "bibliography": "back", "index": "back", "toc": "back",
@@ -942,11 +943,13 @@ class App:
         if len(after) >= MAX_AFTER:
             return {"error": f"at most {MAX_AFTER} passages per search: refine the query or the filters",
                     "detected": info, "hits": [], "n": 0, "end": True}
-        fetch = (min(M.MAX_K, k * 3) if q.get("where") else min(M.MAX_K, k + max(5, k // 2))) if filt_where else k
+        fetch = (M.MAX_K if q.get("where") else min(M.MAX_K, k + max(5, k // 2))) if filt_where else k
         # the passages outside `where` are dropped after the ranking: when they leave the page short,
-        # the search goes on below them (a page of footnotes only), a few rounds at most
+        # the search goes on below them (a page of footnotes only), a few rounds at most. One large
+        # fetch costs less than several small ones; a short page is shown soon, "load more" goes on
         rounds, seen, hits, res, end = 1 if mode == "rerank" or not filt_where else WHERE_ROUNDS, set(after), [], None, False
-        while rounds and not end and len(hits) < k and len(seen) <= M.MAX_EXCLUDE:
+        while (rounds and not end and len(hits) < k and len(seen) <= M.MAX_EXCLUDE
+               and (not hits or time.perf_counter() - t0 < WHERE_SECONDS)):
             rounds -= 1
             with SEARCH_LOCK:                   # one model, one query at a time
                 if genre:
@@ -1040,11 +1043,14 @@ class App:
         if not pages:
             if lines[0] == "---" and "---" in lines[1:]:
                 top = lines.index("---", 1) + 2
-            line = min(max(line or top, top), len(lines))    # no line in the link (or a page): the start
+            line = max(line or top, top)    # no line in the link (or a page): the start
+            if line > len(lines) + 19:      # up to 19 past the end is the last `next_line`: tool_read
+                line = len(lines)           # shows only the lines not shown yet
         elif pdf is None and not printed and line is None:
             line = 1                        # a link to the book: its first page
         res = M.tool_read(book, printed_page=printed if pdf is None else None, pdf_page=pdf,
-                          context_pages=0, line=line if not pages or (pdf is None and not printed) else None)
+                          context_pages=0, line=line if not pages or (pdf is None and not printed) else None,
+                          whole=True)            # the Reader has no "cut here": show it all
         if "error" in res:
             return res
         if "pages" not in res:              # DOCX and TXT: no page markers, read by line

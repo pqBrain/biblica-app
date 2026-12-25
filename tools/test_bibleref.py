@@ -420,3 +420,63 @@ def test_query_refs_vietnamese_first(query, expected):
 def test_query_refs_with_lang_unchanged():
     from bibleref import query_refs
     assert [r.osis for r in query_refs("Ga 1,6", "fr")] == ["Gal.1.6"]
+
+
+def osis(text, lang, book):
+    return [r.osis for r in find_refs(text, lang=lang, context_book=book) if r.osis]
+
+
+@pytest.mark.parametrize("text,lang,book,expected", [
+    # P5.19, layout-judge pattern refs_book_wrong (spec section 8, pages in the comments)
+    # roman II / III after a book name is a chapter, not OCR of 11 / 111 (06e2dfc9fdcd:4, 13, 14)
+    ("Dan., II, 23", "fr", "Matt", ["Dan.2.23"]),
+    ("cf. Ps. II, 7", "fr", "Matt", ["Ps.2.7"]),
+    ("Mt l,5", "it", "Matt", ["Matt.1.5"]),                     # OCR digits still mended
+    # the whole number list after a non-biblical work is no reference
+    ("Lev. Rab. 6:6; 15:2", "en", "John", []),                   # d26cea0bb398:101
+    ("4 Esdra 7,28; 13,32", "it", "John", []),                   # 441fc46aa5db:32
+    ("Didache 11,5; 12,2", "it", "Mark", []),
+    ("[4] Maccabees 15:16, 30; 16:14", "en", "Matt", []),        # 221dcc3035be:906
+    ("Didascalia Apostolorum (2,24)", "it", "John", []),         # 441fc46aa5db:16
+    ("Hodayot 3,7; 4,2", "it", "Matt", []),
+    ("Hermas, Mand. 5.1.2–4; Sim. 5.6.5; 5.6.7", "en", "Matt", []),
+    ("Jub 1:21; Mt 5:3", "en", "Matt", ["Matt.5.3"]),            # an explicit ref after it stays
+    ("Ac 1, 13 et Pierre (3, 1.11 ; 4, 1.23) dont", "fr", "Matt",  # a person, then a bracket
+     ["Acts.1.13", "Matt.3.1", "Matt.3.11", "Matt.4.1", "Matt.4.23"]),
+    # a list does not continue a book named inside a bracket that has closed (1b02f90cde5a:51)
+    ("Matt 7:19 (cf. 3:10; Luke 3:9); 13:30, 41–42, 48; 15:13; 22:13", "en", "Matt",
+     ["Matt.7.19", "Matt.3.10", "Luke.3.9", "Matt.13.30", "Matt.13.41-Matt.13.42", "Matt.13.48",
+      "Matt.15.13", "Matt.22.13"]),
+    # English "Mr" is Mark first; a ref that fits only Matthew still goes there (6fdbf62c17f5:43)
+    ("#Mr 6:7; #Lu 9:2.", "en", "Matt", ["Mark.6.7", "Luke.9.2"]),
+    ("Remorse Mr 26:57-27:10", "en", "Matt", ["Matt.26.57-Matt.27.10"]),
+    # English "Re", Italian "Apc" are Revelation (b678d0bba3c2:471)
+    ("cf. Re 7:2; 7:6", "en", "Matt", ["Rev.7.2", "Rev.7.6"]),
+    ("Apc 5,13", "it", "Luke", ["Rev.5.13"]),
+    ("MT. 22,34-40", "it", "Matt", ["Matt.22.34-Matt.22.40"]),  # MT stays Matthew (gold s072)
+    # no ordinal from the last digit of "11,1" across a line break (66c122534e27:197)
+    ("Jünger 9,36–11,1\nC′ „The Ministry …“/ 11,2–19", "de", "Matt", ["Matt.11.2-Matt.11.19"]),
+    ("cf. 1\nCor 2,3", "en", "Matt", ["1Cor.2.3"]),             # a wrapped ordinal still reads
+    # found on the all-pages diff: the book was named before the bracket, so the list goes on
+    ("Acts 11:27-28a (11:28b-30); 21:10-11", "en", "Luke",       # da315aa15b4a:35
+     ["Acts.11.27-Acts.11.28", "Acts.11.28-Acts.11.30", "Acts.21.10-Acts.21.11"]),
+    ("Dan. 2.2,27;4.4 (4.7 LXx); 5.7, 15; Josephus", "en", "Matt",  # 3fb0973131f7:125
+     ["Dan.2.2", "Dan.2.27", "Dan.4.4", "Dan.4.7", "Dan.5.7", "Dan.5.15"]),
+    ("Luke 4:24 (4:28-30); 16:31 (Acts 13:46-47; 18:6); 19:29-31", "en", "Luke",
+     ["Luke.4.24", "Luke.4.28-Luke.4.30", "Luke.16.31", "Acts.13.46-Acts.13.47", "Acts.18.6",
+      "Luke.19.29-Luke.19.31"]),
+    # short ordinal aliases and a number on the line before swallow nothing (all-pages diff)
+    ("l'antithèse précédente : M., 5, 27-28", "fr", "Matt", ["Matt.5.27-Matt.5.28"]),  # f34932a70086:40
+    ("DAY 3\nMatthew 10:16-23; 28:19, 20.", None, "Matt",       # d72f5183610a:19 (10:16-23 is
+     ["Matt.28.19", "Matt.28.20"]),                              # lost before P5.19 too)
+    # the swallowed list stops before the next book's ordinal (ca31d6b75131:70)
+    ("(1 Esd 6:14; 2 Macc 7:34; 9:10; [4] Macc 4:11; 9:15)", "en", "Matt", ["2Macc.7.34", "2Macc.9.10"]),
+])
+def test_refs_book_wrong_p519(text, lang, book, expected):
+    assert osis(text, lang, book) == expected
+
+
+def test_re_read_is_no_revelation_p519():
+    # 814d2521f9a9:318, a book that writes "2. 23": "Re-read" is a word, not Revelation
+    got = find_refs("a. Re-read also 2. 23, 24. Give", "en", "Mark", styles={".", "d"})
+    assert [r.osis for r in got] == ["Mark.2.23", "Mark.2.24"]

@@ -1903,9 +1903,62 @@ def page_span(first: str | None, last: str | None) -> str | None:
     return first or last
 
 
-def read_chunks(chunk_id, neighbours: int = 0) -> dict:
+def capped(text: str, offset: int = 0, cap: int | None = None) -> dict:
+    """`text` from character `offset`, at most `cap` characters, cut between words. A cut is never
+    silent: the answer then has `truncated`, the full length `chars` and `cut_at`, the `offset`
+    the next part starts at, so the parts joined are the whole text."""
+    offset = min(max(0, int(offset or 0)), len(text))
+    end = len(text) if cap is None else min(len(text), offset + cap)
+    if end < len(text):
+        ws = max(text.rfind(" ", offset, end), text.rfind("\n", offset, end))
+        if ws > offset:                     # else one long run without a space: cut inside it
+            end = ws + 1
+    out = {"markdown": text[offset:end]}
+    if offset:
+        out["offset"] = offset
+    if end < len(text):
+        out.update(truncated=True, chars=len(text), cut_at=end)
+    return out
+
+
+def cut_note(part: dict, text: str = "", first_line: int | None = None) -> str | None:
+    """What a cut text leaves out, in words (a flag alone is easily overlooked), and, when
+    `text` starts at line `first_line` of the file, the `line` that reads the next part."""
+    if not part.get("truncated"):
+        return None
+    note = f"text cut at character {part['cut_at']} of {part['chars']}"
+    if first_line is not None:
+        nl = text.find("\n", part["cut_at"] - 1)      # the first line that starts in the next part
+        if nl >= 0 and nl + 1 < len(text):
+            note += f": read this book with line={first_line + text.count(chr(10), 0, nl + 1)} for the rest"
+    return note
+
+
+def line_window(lines: list[str], ln: int, cap: int | None) -> tuple[int, int]:
+    """The lines [a, z) shown around line `ln` (1-based) of a source without page markers: 19
+    before and 40 after, fewer (whole lines, the asked one always) when they exceed `cap`.
+    `ln` may lie up to 19 lines past the end: the Reader's next window (`next_line`) asks so."""
+    lo, hi = max(0, ln - 20), min(len(lines), ln + 40)
+    if cap is None:
+        return lo, hi
+    a = ln - 1 if ln <= len(lines) else lo
+    z = a + 1
+    size = sum(len(x) + 1 for x in lines[a:z])
+    down = up = True
+    while down or up:
+        down = down and z < hi and size + len(lines[z]) + 1 <= cap
+        if down:
+            size, z = size + len(lines[z]) + 1, z + 1
+        up = up and a > lo and size + len(lines[a - 1]) + 1 <= cap
+        if up:
+            size, a = size + len(lines[a - 1]) + 1, a - 1
+    return a, z
+
+
+def read_chunks(chunk_id, neighbours: int = 0, offset: int = 0) -> dict:
     """A search hit's chunk whole (P8.1b), with `neighbours` chunks before and after it in the
-    same book (at most MAX_NEIGHBOURS), each with its pages and markdown."""
+    same book (at most MAX_NEIGHBOURS), each with its pages and markdown. A text over PAGE_CHARS
+    is cut and says so; `offset` reads the hit's chunk on from there."""
     import semsearch as S
     if not index_db().exists():
         return {"error": f"semantic index not found at {index_db()}; read by book and page"}
@@ -1936,18 +1989,16 @@ def read_chunks(chunk_id, neighbours: int = 0) -> dict:
     chunks = []
     for r in rows:
         i, l1, l2, p1, p2, pr1, pr2, text = r
-        trunc = len(text) > PAGE_CHARS
         chunks.append({"id": i, "position": "hit" if i == cid else ("before" if l1 < ls_ else "after"),
                        "printed_pages": page_span(pr1, pr2),
                        "pdf_pages": f"{p1}-{p2}" if p1 and p2 and p1 != p2 else p1,
-                       "lines": [l1, l2], "markdown": text[:PAGE_CHARS],
-                       **({"truncated": True} if trunc else {})})
+                       "lines": [l1, l2], **capped(text, offset if i == cid else 0, PAGE_CHARS)})
     hit = next(c for c in chunks if c["id"] == cid)
     t = this[0]
     out = {"book": b.brief() if b else {"path": path}, "chunks": chunks,
            "cite": short_cite(b, page_span(t[5], t[6]), t[3]) if b else None}
-    if note:
-        out["note"] = note
+    if notes := [n for n in (note, cut_note(hit)) if n]:
+        out["note"] = "; ".join(notes)
     if hit["printed_pages"] is None:
         out["warning"] = "printed page unknown: cite the pdf page and say so"
     return out
@@ -1955,11 +2006,14 @@ def read_chunks(chunk_id, neighbours: int = 0) -> dict:
 
 def tool_read(book: str | None = None, printed_page: str | None = None, pdf_page: int | None = None,
               context_pages: int = 0, line: int | None = None, *, chunk_id=None,
-              neighbours: int = 0) -> dict:
+              neighbours: int = 0, offset: int = 0, whole: bool = False) -> dict:
     """One page of a book (with `context_pages` or `neighbours` pages either side, at most 1),
-    or with `chunk_id` the hit's chunk whole with `neighbours` chunks either side."""
+    or with `chunk_id` the hit's chunk whole with `neighbours` chunks either side. Each text is
+    capped at PAGE_CHARS for a chat; a cut one says so and `offset` reads on. `whole` (the
+    Reader) never cuts."""
     if chunk_id not in (None, ""):
-        return read_chunks(chunk_id, neighbours)
+        return read_chunks(chunk_id, neighbours, offset)
+    cap = None if whole else PAGE_CHARS
     if not book:
         return {"error": "give book (with printed_page, pdf_page or line) or chunk_id"}
     context_pages = max(int(context_pages or 0), int(neighbours or 0))
@@ -1977,10 +2031,19 @@ def tool_read(book: str | None = None, printed_page: str | None = None, pdf_page
             return {"error": "this book has no page markers (DOCX); give `line` from a search hit",
                     "book": b.brief()}
         ln = max(1, int(line))
-        a, z = max(0, ln - 20), min(len(lines), ln + 40)
-        text = "\n".join(lines[a:z])[:PAGE_CHARS]
-        return {"book": b.brief(), "lines": [a + 1, z], "markdown": text,
-                "cite": short_cite(b, None, None) + " (no page numbers in this source)"}
+        if offset or ln - 20 >= len(lines):         # else the window still holds the last lines
+            ln = min(ln, len(lines))
+        # reading on inside a line that alone exceeds the cap: that line only
+        a, z = (ln - 1, ln) if offset else line_window(lines, ln, cap)
+        part = capped("\n".join(lines[a:z]), offset, cap)
+        out = {"book": b.brief(), "lines": [a + 1, z], **part,
+               "cite": short_cite(b, None, None) + " (no page numbers in this source)"}
+        if note := cut_note(part):
+            out["note"] = note
+        elif z < min(len(lines), ln + 40) or a > max(0, ln - 20):
+            out["note"] = (f"lines {a + 1}-{z} of {len(lines)} (long paragraphs): read line={z + 1} "
+                           "for what follows") if z < len(lines) else f"lines {a + 1}-{z}"
+        return out
     idx = None
     others = []
     if printed_page not in (None, ""):
@@ -2005,17 +2068,24 @@ def tool_read(book: str | None = None, printed_page: str | None = None, pdf_page
     for i in range(max(0, idx - ctx), min(len(pages), idx + ctx + 1)):
         p = pages[i]
         end = pages[i + 1].line - 1 if i + 1 < len(pages) else len(lines)
-        body = "\n".join(lines[p.line:end]).strip("\n")
-        trunc = len(body) > PAGE_CHARS
-        out_pages.append({"printed_page": p.printed, "pdf_page": p.pdf, "flags": p.flags,
-                          "markdown": body[:PAGE_CHARS], **({"truncated": True} if trunc else {})})
+        first = next((k for k in range(p.line, end) if lines[k]), end)
+        body = "\n".join(lines[first:end]).strip("\n")
+        at = offset if i == idx else 0
+        if i == idx and line is not None and not offset and pdf_page in (None, "") and printed_page in (None, ""):
+            pos = sum(len(x) + 1 for x in lines[first:max(first, int(line) - 1)])
+            while (nxt := capped(body, at, cap).get("cut_at")) and nxt <= pos:
+                at = nxt                               # the part of a long page that holds the line
+        part = capped(body, at, cap)
+        out_pages.append({"printed_page": p.printed, "pdf_page": p.pdf, "flags": p.flags, **part})
+        if i == idx:
+            cut = cut_note(part, body, first + 1)
     target = pages[idx]
     out = {"book": b.brief(), "pages": out_pages,
            "cite": short_cite(b, target.printed, target.pdf)}
     if others:
         out["other_pdf_pages_with_this_printed_page"] = others
-    if note:
-        out["note"] = note
+    if notes := [n for n in (note, cut) if n]:
+        out["note"] = "; ".join(notes)
     return out
 
 

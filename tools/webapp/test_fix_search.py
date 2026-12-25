@@ -110,3 +110,14 @@ def test_accents_written_apart_find_the_same(srv, monkeypatch):  # noqa: F811
     assert call(srv[1] + "/api/search?" + urlencode({"q": apart}))[0] == 200
     assert call(srv[1] + "/api/positions?" + urlencode({"claim": apart}))[0] == 200
     assert seen == ["hạt giống", "hạt giống"]
+
+
+def test_a_slow_filtered_search_shows_what_it_has(ranked, monkeypatch):
+    """Four rounds took 5 to 15 s on the server: past WHERE_SECONDS a short page is shown as it is,
+    "load more" goes on from there, and only an empty page is searched further."""
+    box, search = ranked
+    monkeypatch.setattr(W, "WHERE_SECONDS", 0)
+    ids, end = search(where="footnote", k=10)
+    assert ids == [10, 20, 30, 40, 50] and end is False and box["calls"] == 1
+    more, _ = search(where="footnote", k=10, after=",".join(map(str, ids)))
+    assert more and not set(more) & set(ids)
