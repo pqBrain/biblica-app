@@ -3,12 +3,14 @@
    (tools/viz_genealogy.py; data: Theographic, CC BY-SA 4.0, data/viz/). */
 import { esc } from './dom.js';
 import { setHTML } from './html.js';
+import { readLinks } from './pick.js';
 import { UILANG, tr } from './i18n.js';
 import { GOSPEL_VI, osisLabel } from './text.js';
 
 const href = (/** @type {string} */ osis) => '#/verse?ref=' + encodeURIComponent(osis);
 /** verses "A;B" as links @param {string} refs */
 const links = refs => refs.split(';').filter(Boolean).map(r => `<a href="${href(r)}">${esc(osisLabel(r))}</a>`).join(', ');
+const family = (/** @type {string} */ id) => '#/visual?' + new URLSearchParams({ view: 'gen', item: id });
 const SHORT_LINE = 16;   // an ancestor line longer than this starts folded
 
 /** @param {Element} el @param {any} d the /api/visual answer; d.genealogy is viz_genealogy.genealogy() */
@@ -16,13 +18,13 @@ export function drawGenealogy(el, d) {
   const g = d.genealogy;
   const P = g.people;
   const name = (/** @type {string} */ id) => (UILANG === 'vi' && P[id].vi) || P[id].en;
-  const person = (/** @type {string} */ id, /** @type {string} */ ref = P[id].ref) =>
-    ref ? `<a href="${href(ref)}">${esc(name(id))}</a>` : esc(name(id));
+  /* a tap on a name shows that person's family: the reader stays among the pictures */
+  const person = (/** @type {string} */ id) => `<a href="${family(id)}">${esc(name(id))}</a>`;
   const box = (/** @type {string} */ id, /** @type {string} */ refs = '', /** @type {boolean} */ me = false) => {
     const p = P[id];
     const cls = `viz-gen-p${p.g === 'F' ? ' f' : ''}${me ? ' me' : ''}`;
     const inner = `<b>${esc(name(id))}</b>${p.ref ? `<small>${esc(osisLabel(p.ref))}</small>` : ''}`;
-    return `<li class="viz-gen-box">${p.ref ? `<a class="${cls}" href="${href(p.ref)}">${inner}</a>` : `<span class="${cls}">${inner}</span>`}${refs ? `<span class="viz-gen-src">${links(refs)}</span>` : ''}</li>`;
+    return `<li class="viz-gen-box">${me ? `<span class="${cls}">${inner}</span>` : `<a class="${cls}" href="${family(id)}">${inner}</a>`}${refs ? `<span class="viz-gen-src">${links(refs)}</span>` : ''}</li>`;
   };
   const group = (/** @type {string} */ label, /** @type {string[]} */ boxes) =>
     boxes.length ? `<div class="viz-gen-group"><span class="viz-gen-label">${label}</span><ul class="viz-gen-row">${boxes.join('')}</ul></div>` : '';
@@ -62,6 +64,7 @@ export function drawGenealogy(el, d) {
     return `<div class="viz-gen-tree">
       ${parents.length ? group(tr('Parents'), parents) + stem : ''}
       <div class="viz-gen-couple">${group(tr('Person'), [box(id, '', true)])}${group(tr('Spouse'), spouses)}</div>
+      ${p.ref ? `<p class="viz-gen-read">${esc(name(id))}, ${esc(osisLabel(p.ref))}: ${readLinks(p.ref)}</p>` : ''}
       ${children.length ? stem + group(tr('Children ({n})', { n: children.length }), children) : ''}
       ${bro.length ? group(id === 'jesus_905' ? tr('Called his brothers') : tr('Called a brother of'), bro) : ''}
     </div>${ancestors(id)}`;
@@ -69,14 +72,14 @@ export function drawGenealogy(el, d) {
 
   const gospel = (/** @type {string} */ b, /** @type {string} */ en) => esc(UILANG === 'vi' ? GOSPEL_VI[b] : en);
   const cell = (/** @type {string} */ id, /** @type {string} */ ref, /** @type {string} */ mother = '') => id && P[id]
-    ? `${person(id, ref)} <small>${links(ref)}</small>${mother && P[mother] ? `<small class="viz-gen-mo">${tr('mother: {name}', { name: person(mother, ref) })}</small>` : ''}` : '';
+    ? `${person(id)} <small>${links(ref)}</small>${mother && P[mother] ? `<small class="viz-gen-mo">${tr('mother: {name}', { name: person(mother) })}</small>` : ''}` : '';
   const comparison = () => {
     if (!g.lines) return '';
     /** @type {string[][]} */
     const rows = g.lines.rows;
     const before = rows.filter(r => r[0] === 'before').map(r => `<li>${cell(r[4], r[5])}</li>`).join('');
     const body = rows.filter(r => r[0] !== 'before').map(([kind, a, ar, mother, b, br]) => kind === 'same'
-      ? `<tr class="same"><td colspan="2">${person(a, ar)} <small>${links(ar)} · ${links(br)}</small>${mother ? `<small class="viz-gen-mo">${tr('mother: {name}', { name: person(mother, ar) })} (${gospel('Matt', 'Matthew')})</small>` : ''}</td></tr>`
+      ? `<tr class="same"><td colspan="2">${person(a)} <small>${links(ar)} · ${links(br)}</small>${mother ? `<small class="viz-gen-mo">${tr('mother: {name}', { name: person(mother) })} (${gospel('Matt', 'Matthew')})</small>` : ''}</td></tr>`
       : `<tr class="${kind}"><td>${cell(a, ar, mother)}</td><td>${cell(b, br)}</td></tr>`).join('');
     return `<details class="viz-gen-lines"${g.lines.open ? ' open' : ''}><summary>${tr('Two genealogies of Jesus: Matthew 1 and Luke 3')}</summary>
       <p class="viz-gen-key">${tr('A full row: one person in both. Dashed: the same name, perhaps not the same person. Two columns: the lines differ.')}</p>

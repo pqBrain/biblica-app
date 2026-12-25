@@ -6,6 +6,7 @@ import { drawGenealogy } from './genealogy.js';
 import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
 import { GOSPEL_VI, bk, osisLabel } from './text.js';
+import { picker, readLinks } from './pick.js';
 import { drawTimeline } from './timeline.js';
 
 export { drawArcs, drawGenealogy, drawMap, drawParallels, drawTimeline };
@@ -61,7 +62,7 @@ function drawMap(/** @type {Element} */ el, /** @type {any} */ d, /** @type {any
   setHTML(el, `<div class="viz-map"><svg role="img" aria-label="${tr('Map of the places of this passage')}">
       <g transform="scale(${COS} -1)">${shapes(map.land, 'viz-land', true)}${shapes(map.lakes, 'viz-water', true)}${shapes(map.rivers, 'viz-river', false)}</g><g class="viz-pts"></g></svg>
     <div class="viz-zoom"><button type="button" data-z="0.6" aria-label="${tr('Zoom in')}">+</button><button type="button" data-z="1.667" aria-label="${tr('Zoom out')}">−</button><button type="button" data-z="0" aria-label="${tr('Fit the places')}">⤢</button></div></div>
-    <ul class="viz-places">${d.places.map((/** @type {any} */ p) => `<li><b>${esc(name(p))}</b>${UILANG === 'vi' && p.name !== p.en ? ` <span class="mute">${esc(p.en)}</span>` : ''}${p.score < 500 ? ` <span class="mute">(${tr('location uncertain')})</span>` : ''} ${p.verses.slice(0, 4).map((/** @type {string} */ v) => `<a href="${href(v)}">${label(v)}</a>`).join(', ')}${p.n > 4 ? '…' : ''}</li>`).join('')}</ul>
+    <ul class="viz-places">${d.places.map((/** @type {any} */ p) => `<li><button type="button" class="viz-place" data-place="${d.places.indexOf(p)}">${esc(name(p))}</button>${UILANG === 'vi' && p.name !== p.en ? ` <span class="mute">${esc(p.en)}</span>` : ''}${p.score < 500 ? ` <span class="mute">(${tr('location uncertain')})</span>` : ''} ${p.verses.slice(0, 4).map((/** @type {string} */ v) => `<a href="${href(v)}">${label(v)}</a>`).join(', ')}${p.n > 4 ? '…' : ''}</li>`).join('')}</ul>
     <div class="viz-foot">${d.places_total > d.places.length ? tr('{n} of {t} places shown.', { n: d.places.length, t: d.places_total }) + ' ' : ''}${tr('Places: OpenBible.info (CC BY 4.0). Base map: Natural Earth.')}</div>`);
   const svg = /** @type {SVGSVGElement} */ (el.querySelector('svg'));
   const pts = /** @type {Element} */ (el.querySelector('.viz-pts'));
@@ -72,6 +73,19 @@ function drawMap(/** @type {Element} */ el, /** @type {any} */ d, /** @type {any
     return { cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2, w };
   };
   let view = fit();
+  /** @type {any} */
+  let chosen = null;
+  const show = picker(el, () => { chosen = null; draw(); });
+  const choose = (/** @type {number} */ i) => {
+    chosen = d.places[i];
+    draw();
+    show(`<b>${esc(name(chosen))}</b> <span class="mute">${chosen.verses.slice(0, 6).map((/** @type {string} */ v) => label(v)).join(', ')}${chosen.n > 6 ? '…' : ''}</span> ${readLinks(chosen.verses[0])}`);
+  };
+  el.querySelectorAll('button[data-place]').forEach(b => b.addEventListener('click', () => {
+    const p = d.places[Number(/** @type {HTMLElement} */ (b).dataset.place)];
+    view = { ...view, cx: px(p.lon), cy: py(p.lat) };
+    choose(d.places.indexOf(p));
+  }));
   const draw = () => {
     const h = view.w * ratio;
     svg.setAttribute('viewBox', `${view.cx - view.w / 2} ${view.cy - h / 2} ${view.w} ${h}`);
@@ -83,7 +97,7 @@ function drawMap(/** @type {Element} */ el, /** @type {any} */ d, /** @type {any
       // the label right of its point, else left of it; left out when both would cover another
       const spot = [[x + 6 * u, y - hh / 2], [x - 6 * u - w, y - hh / 2]].find(([lx, ly]) => !taken.some(t => lx < t[0] + t[2] && t[0] < lx + w && ly < t[1] + hh && t[1] < ly + hh));
       if (spot) taken.push([spot[0], spot[1], w]);
-      return `<g><title>${esc(text)}</title><circle class="viz-dot${p.score < 500 ? ' unsure' : ''}" cx="${x}" cy="${y}" r="${4 * u}" vector-effect="non-scaling-stroke"/>${spot ? `<text class="viz-name" x="${spot[0]}" y="${y + 4 * u}" font-size="${12 * u}" stroke-width="${3 * u}">${esc(text)}</text>` : ''}</g>`;
+      return `<g data-place="${d.places.indexOf(p)}"><title>${esc(text)}</title><circle class="viz-dot${p.score < 500 ? ' unsure' : ''}${p === chosen ? ' on' : ''}" cx="${x}" cy="${y}" r="${4 * u}" vector-effect="non-scaling-stroke"/>${spot ? `<text class="viz-name" x="${spot[0]}" y="${y + 4 * u}" font-size="${12 * u}" stroke-width="${3 * u}">${esc(text)}</text>` : ''}</g>`;
     }).join('');
     setHTML(pts, marks);
   };
@@ -95,7 +109,16 @@ function drawMap(/** @type {Element} */ el, /** @type {any} */ d, /** @type {any
   }));
   /** @type {{ x: number, y: number } | null} */
   let drag = null;
-  svg.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; svg.setPointerCapture(e.pointerId); });
+  /* a press that did not move is a tap: on a point it selects the place */
+  let press = { x: 0, y: 0, at: /** @type {Element | null} */ (null) };
+  svg.addEventListener('pointerdown', e => {
+    press = { x: e.clientX, y: e.clientY, at: /** @type {Element} */ (e.target).closest('[data-place]') };
+    drag = { x: e.clientX, y: e.clientY };
+    svg.setPointerCapture(e.pointerId);
+  });
+  svg.addEventListener('pointerup', e => {
+    if (press.at && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6) choose(Number(press.at.getAttribute('data-place')));
+  });
   svg.addEventListener('pointermove', e => {
     if (!drag) return;
     const u = view.w / (svg.clientWidth || 600);
@@ -120,11 +143,12 @@ function drawArcs(/** @type {Element} */ el, /** @type {any} */ d) {
   const xOf = (/** @type {string} */ osis) => { const [b, c, v] = osis.split('-')[0].split('.'); return at[b] ? (at[b].at + Number(c) - 1 + Math.min(Number(v) || 1, 60) / 60) / total * W : null; };
   const from = xOf(d.osis) ?? 0;
   const top = Math.max(...d.xrefs.items.map((/** @type {any} */ i) => i.votes));
-  const arcs = d.xrefs.items.slice(0, 150).reverse().map((/** @type {any} */ i) => {
+  const drawn = d.xrefs.items.slice(0, 150).reverse();
+  const arcs = drawn.map((/** @type {any} */ i, /** @type {number} */ k) => {
     const to = xOf(i.to); if (to === null) return '';
     const rx = Math.abs(to - from) / 2, ry = Math.min(H - 12, Math.max(6, rx * 0.8));
     const s = Math.sqrt(i.votes / top);
-    return `<a href="${href(i.to)}"><path class="viz-arc" d="M${from} ${H}A${rx} ${ry} 0 0 ${to > from ? 1 : 0} ${to} ${H}" stroke-width="${(0.7 + 2.6 * s).toFixed(2)}" opacity="${(0.25 + 0.6 * s).toFixed(2)}"><title>${label(i.to)}</title></path></a>`;
+    return `<path class="viz-arc" data-i="${k}" role="button" tabindex="0" d="M${from} ${H}A${rx} ${ry} 0 0 ${to > from ? 1 : 0} ${to} ${H}" stroke-width="${(0.7 + 2.6 * s).toFixed(2)}" opacity="${(0.25 + 0.6 * s).toFixed(2)}"><title>${label(i.to)}</title></path>`;
   }).join('');
   let free = 0;   // where the next book name may start: a name that would touch the one before is left out
   const axis = d.books.map((/** @type {[string, number]} */ [b, n], /** @type {number} */ k) => {
@@ -138,6 +162,16 @@ function drawArcs(/** @type {Element} */ el, /** @type {any} */ d) {
     <ol class="viz-refs">${d.xrefs.items.slice(0, 24).map(row).join('')}</ol>
     ${d.xrefs.items.length > 24 ? `<details class="viz-more"><summary>${tr('All {n} cross references', { n: d.xrefs.items.length })}</summary><ol class="viz-refs">${d.xrefs.items.slice(24).map(row).join('')}</ol></details>` : ''}
     <div class="viz-foot">${d.deutero ? tr('The open cross-reference data does not cover the deuterocanonical books.') + ' ' : ''}${tr('Cross references: OpenBible.info (CC BY 4.0); the number is its readers’ votes. The data has none from or to the deuterocanonical books.')}</div>`);
+  const show = picker(el, () => el.querySelectorAll('.viz-arc').forEach(a => a.classList.remove('on')));
+  el.querySelectorAll('.viz-arc').forEach(a => {
+    const act = () => {
+      const i = drawn[Number(a.getAttribute('data-i'))];
+      el.querySelectorAll('.viz-arc').forEach(x => x.classList.toggle('on', x === a));
+      show(`<b>${label(i.from)} → ${label(i.to)}</b> <span class="mute">${i.votes}</span> ${readLinks(i.to)}`);
+    };
+    a.addEventListener('click', act);
+    a.addEventListener('keydown', e => { if (/** @type {KeyboardEvent} */ (e).key === 'Enter') act(); });
+  });
 }
 
 /* ---------- Gospel parallels ---------- */
@@ -147,10 +181,19 @@ function drawParallels(/** @type {Element} */ el, /** @type {any} */ d) {
   const cell = (/** @type {string} */ g, /** @type {string[]} */ parts) => parts.length ? parts.map(p => {
     const [, c, v] = p.split('-')[0].split('.');
     const where = ((Number(c) - 1 + Number(v) / 80) / chapters[g] * 100).toFixed(1);
-    return `<a href="${href(p)}">${label(p)}</a><span class="viz-pos" aria-hidden="true"><i style="left:${where}%"></i></span>`;
+    return `<button type="button" class="viz-cell" aria-pressed="false" data-ref="${esc(p)}">${label(p)}</button><span class="viz-pos" aria-hidden="true"><i style="left:${where}%"></i></span>`;
   }).join('') : '<span class="mute">—</span>';
   const gname = (/** @type {string} */ g) => UILANG === 'vi' ? GOSPEL_VI[g] : g;
   setHTML(el, `<div class="viz-scroll"><table class="viz-par"><thead><tr><th>${tr('Passage')}</th>${GOSPELS.map(g => `<th>${esc(gname(g))}</th>`).join('')}</tr></thead>
     <tbody>${d.parallels.map((/** @type {any} */ r) => `<tr><th scope="row">${esc(UILANG === 'vi' ? r.title_vi : r.title)}</th>${GOSPELS.map(g => `<td>${cell(g, r[g])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <div class="viz-foot">${tr('The mark under a reference shows where the passage sits in its Gospel.')}</div>`);
+  const cells = /** @type {HTMLElement[]} */ ([...el.querySelectorAll('.viz-cell')]);
+  const clear = () => cells.forEach(c => c.setAttribute('aria-pressed', 'false'));
+  const show = picker(el, clear);
+  cells.forEach(c => c.addEventListener('click', () => {
+    clear();
+    c.setAttribute('aria-pressed', 'true');
+    const title = c.closest('tr')?.querySelector('th')?.textContent || '';
+    show(`<b>${esc(title)}</b> <span class="mute">${label(c.dataset.ref || '')}</span> ${readLinks(c.dataset.ref || '')}`);
+  }));
 }

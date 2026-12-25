@@ -76,6 +76,7 @@ body::before { content: ""; position: fixed; z-index: 70; left: 0; right: 0; top
 
   /* heights between the header and the tab bar */
   body { padding-bottom: var(--tab-h) }
+  .viz-pick { bottom: var(--tab-h) }
   .shell.ws-mode #view { height: calc(var(--app-h) - var(--top-h) - var(--tab-h)) }
   .shell, .shell.side-mini { min-height: calc(var(--app-h) - var(--tab-h)) }
   .shell.ask-full .dock, .kb .shell.ask-full .dock { height: calc(var(--app-h) - var(--top-h) - var(--tab-h)) }

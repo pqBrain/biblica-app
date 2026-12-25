@@ -489,6 +489,16 @@ a.bb-n:hover { color: var(--acc); text-decoration: underline }
 .viz-l { font-size: 12px; font-weight: 600; color: var(--mute) }
 #viz-body:not(:empty) { border-top: 1px solid var(--line2) }
 .viz-pad { padding: 14px }
+.viz-pick { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 2px solid var(--acc); background: var(--panel); font-size: 13px }
+.viz-pick > div { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px }
+.viz-pick a.btn { display: inline-flex; align-items: center; text-decoration: none }
+.viz-gen-read a.btn { display: inline-flex; align-items: center; text-decoration: none }
+.viz-pick-x { border: 0; background: none; font-size: 20px; color: var(--mute); cursor: pointer; min-width: 32px; min-height: 32px }
+.viz-cell, .viz-place { border: 0; background: none; padding: 0; font: inherit; color: var(--acc-ink); cursor: pointer; text-align: left }
+.viz-cell { display: block; min-height: 24px }
+.viz-cell[aria-pressed="true"] { font-weight: 700; text-decoration: underline }
+.viz-place { font-weight: 700 }
+.viz-dot.on { stroke: var(--warn); stroke-width: 4 }
 .viz-foot { padding: 8px 14px 10px; font-size: 12px; color: var(--mute) }
 .viz-map { position: relative }
 .viz-map svg { display: block; width: 100%; aspect-ratio: 1 / .62; background: var(--acc-bg); cursor: grab; touch-action: none; user-select: none }
@@ -505,7 +515,8 @@ a.bb-n:hover { color: var(--acc); text-decoration: underline }
 .viz .vseg { flex-wrap: wrap }
 .viz-arcs { display: block; width: 100%; padding: 10px 10px 0; box-sizing: border-box }
 .viz-arc { fill: none; stroke: var(--acc) }
-.viz-arcs a:hover .viz-arc { opacity: 1; stroke: var(--warn) }
+.viz-arc { cursor: pointer }
+.viz-arc:hover, .viz-arc.on { opacity: 1; stroke: var(--warn) }
 .viz-bk { fill: var(--line) }
 .viz-bk.alt { fill: var(--mute) }
 .viz-bkn { fill: var(--mute); font-size: 12px; font-family: var(--sans) }
@@ -540,6 +551,7 @@ a.bb-n:hover { color: var(--acc); text-decoration: underline }
 .viz-gen-p.f { border-radius: 18px }
 .viz-gen-p.me { border: 2px solid var(--acc); background: var(--acc-bg) }
 a.viz-gen-p:hover { border-color: var(--acc) }
+.viz-gen-read { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; font-size: 13px; color: var(--mute) }
 .viz-gen-p small { font-size: 11px; color: var(--mute) }
 .viz-gen-src { font-size: 11px; color: var(--mute); text-align: center }
 .viz-gen-anc, .viz-gen-lines { font-size: 13px; margin: 8px 0 }
@@ -577,9 +589,11 @@ a.viz-gen-p:hover { border-color: var(--acc) }
 .viz-tl-src a { text-decoration: none; padding: 0 1px }
 .viz-tl-strip { margin: 10px 0 0 }
 .viz-tl-row { position: relative; height: 12px }
-.viz-tl-bands { position: relative; height: 34px }
-.viz-tl-band { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; container-type: inline-size;
+.viz-tl-bands { position: relative; height: 34px; overflow: hidden }
+.viz-tl-band { box-sizing: border-box; min-width: 0; padding: 0; margin: 0; font: inherit; font-size: 11px; cursor: pointer; position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; container-type: inline-size;
   background: var(--line2); border: 1px solid var(--panel); border-width: 0 1px 0 0; color: var(--ink2); font-size: 11px; line-height: 1.15; text-align: center; text-decoration: none }
+.viz-tl-band[aria-pressed="true"] { box-shadow: inset 0 0 0 2.5px var(--acc-ink); color: var(--acc-ink); font-weight: 700 }
+.viz-tl-ev.off { display: none }
 .viz-tl-band.alt { background: var(--line) }
 .viz-tl-band.undated { background: repeating-linear-gradient(135deg, var(--line2) 0 4px, var(--panel) 4px 8px); color: var(--mute) }
 .viz-tl-band.on { background: var(--acc-bg); color: var(--acc-ink); font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--acc) }
@@ -630,7 +644,7 @@ a.viz-gen-p:hover { border-color: var(--acc) }
   .viz li a, .viz td a, .viz small a, .viz-foot a, .viz a.viz-gen-or, .viz a.viz-gen-mo, .viz a.viz-gen-src, .viz a.viz-tl-src { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; vertical-align: middle }
   .viz-places { max-height: 260px }
   .viz-tl-bands, .viz-tl-band { min-height: 44px }
-  .viz-arcs a path { stroke-linecap: round }
+  .viz-arcs path { stroke-linecap: round }
 }
 
 /* the Visuals page (static/visuals.js) */

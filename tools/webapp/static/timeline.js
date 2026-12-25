@@ -4,6 +4,7 @@
 import { esc } from './dom.js';
 import { safeUrl, setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
+import { picker, readLinks } from './pick.js';
 import { osisLabel } from './text.js';
 
 const href = (/** @type {string} */ osis) => '#/verse?ref=' + encodeURIComponent(osis);
@@ -79,7 +80,7 @@ export function drawTimeline(el, d) {
 
   const on = (/** @type {any} */ p) => t.passages.some((/** @type {any} */ r) => r.start !== undefined && (r.start === r.end ? p.start <= r.start && r.start < p.end : r.start < p.end && p.start < r.end));
   const band = (/** @type {string} */ ref, /** @type {string} */ name, /** @type {string} */ span, /** @type {number} */ a, /** @type {number} */ b, /** @type {string} */ cls) =>
-    `<a class="viz-tl-band${cls}" href="${href(ref)}" style="left:${pc(a)};width:${pc(b - a)}" title="${esc(name + (span ? ', ' + span : ''))}"><span>${esc(name)}</span></a>`;
+    `<button type="button" aria-pressed="false" class="viz-tl-band${cls}" data-ref="${esc(ref)}" data-name="${esc(name)}" data-span="${esc(span)}" style="left:${pc(a)};width:${pc(b - a)}" title="${esc(name + (span ? ', ' + span : ''))}"><span>${esc(name)}</span></button>`;
   const zones = ZONES.map(([id, name, ref], i) => band(ref, tr(name), tr('Cannot be dated'), i * (LEFT - 1) / 3, (i + 1) * (LEFT - 1) / 3,
     ' undated' + (t.passages.some((/** @type {any} */ r) => r.zone === id) ? ' on' : ''))).join('');
   const periods = t.periods.map((/** @type {any} */ p, /** @type {number} */ i) => band(p.ref, field(p, 'title'), when({ ...p, form: 'about' }), x(p.start), x(p.end), (i % 2 ? ' alt' : '') + (on(p) ? ' on' : ''))).join('');
@@ -102,7 +103,7 @@ export function drawTimeline(el, d) {
   const row = (/** @type {any} */ e) => {
     const tag = e.link === 'told' ? `<span class="viz-tl-tag">${tr('in this passage')}</span>` : e.link === 'see' ? `<span class="viz-tl-tag see">${tr('related to this passage')}</span>` : '';
     const refs = e.refs.map(link).join('; ');
-    return `<li class="viz-tl-ev ${e.link || 'near'}"><span class="viz-tl-when">${esc(when(e))}${span ? `<span class="viz-tl-pos" aria-hidden="true"><i style="left:${pc(at(e.start))};width:${pc(at(e.end) - at(e.start))}"></i></span>` : ''}</span>
+    return `<li class="viz-tl-ev ${e.link || 'near'}" data-a="${e.start}" data-b="${e.end}"><span class="viz-tl-when">${esc(when(e))}${span ? `<span class="viz-tl-pos" aria-hidden="true"><i style="left:${pc(at(e.start))};width:${pc(at(e.end) - at(e.start))}"></i></span>` : ''}</span>
       <div><b>${esc(field(e, 'title'))}</b> ${tag}<div class="viz-tl-refs">${refs ? (e.told ? '' : tr('cf.') + ' ') + refs : tr('not told in the Bible')}${src(e.src)}</div>${field(e, 'note') ? `<div class="viz-tl-note">${note(e)}</div>` : ''}</div></li>`;
   };
   const events = t.events.length ? `<h4 class="viz-tl-h">${tr(d.all ? 'All dated events' : 'Events in and around the passage')}</h4><ol class="viz-tl-evs">${t.events.map(row).join('')}</ol>` : '';
@@ -112,4 +113,22 @@ export function drawTimeline(el, d) {
   setHTML(el, `<div class="viz-tl">${now ? `<ul class="viz-tl-now">${now}</ul>` : ''}${strip}${events}${written}</div>
     <div class="viz-foot">${more}${tr('Most dates before the 9th century BCE rest on the Bible’s own figures and are approximate; most others depend on a reading of the sources. No date is given for primeval history, the ancestors and the exodus.')}
     <details class="viz-tl-srcs"><summary>${tr('Sources of the dates ({n})', { n: order.length })}</summary><ol>${order.map(s => `<li><a href="${esc(safeUrl(t.sources[s].url))}" target="_blank" rel="noopener noreferrer">${esc(t.sources[s].label)}</a></li>`).join('')}</ol></details></div>`);
+  /* a tap on a period: its events alone, with its passage one tap further */
+  const bands = /** @type {HTMLElement[]} */ ([...el.querySelectorAll('.viz-tl-band')]);
+  const rows = /** @type {HTMLElement[]} */ ([...el.querySelectorAll('.viz-tl-ev')]);
+  const clear = () => { bands.forEach(b => b.setAttribute('aria-pressed', 'false')); rows.forEach(r => r.classList.remove('off')); };
+  const show = picker(el, clear);
+  bands.forEach(b => b.addEventListener('click', () => {
+    const was = b.getAttribute('aria-pressed') === 'true';
+    clear();
+    if (was) { show(''); return; }
+    b.setAttribute('aria-pressed', 'true');
+    const p = t.periods.find((/** @type {any} */ x) => x.ref === b.dataset.ref && field(x, 'title') === b.dataset.name);
+    let n = rows.length;
+    if (p) {
+      n = 0;
+      rows.forEach(r => { const out = Number(r.dataset.b) < p.start || Number(r.dataset.a) >= p.end; r.classList.toggle('off', out); if (!out) n++; });
+    }
+    show(`<b>${esc(b.dataset.name || '')}</b> <span class="mute">${esc(b.dataset.span || '')}${p ? ' · ' + tr('{n} events below', { n }) : ''}</span> ${readLinks(b.dataset.ref || '')}`);
+  }));
 }
