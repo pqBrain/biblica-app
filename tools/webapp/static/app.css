@@ -649,11 +649,24 @@ a.viz-gen-p:hover { border-color: var(--acc) }
 .vz-list a { display: block; height: 100%; padding: 6px 10px; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; text-decoration: none; color: var(--ink) }
 .vz-list a small { display: block; color: var(--mute) }
 .vz-list a:hover, .vz-list a[aria-current] { border-color: var(--acc); background: var(--acc-bg2) }
-.vz-books { grid-template-columns: repeat(auto-fill, minmax(min(140px, 45%), 1fr)) }
-.vz-books a { display: flex; align-items: center }
-.vz-item, .vz-pick { margin-bottom: 14px }
-.vz-pick { padding: 12px 14px }
-.vz-pick h2 { margin: 0 0 8px; font-size: 16px }
+.vz-item { margin-bottom: 14px }
+.vx-pick { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 10px; font-size: 13px; font-weight: 600 }
+.vx-pick select { height: 36px; margin-left: 4px; min-width: 110px }
+.vx-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 12px 14px 4px }
+.vx-key { font-size: 12px }
+.vx-key i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin: 0 4px 0 6px }
+.vx-whole { position: relative; padding: 0 6px }
+.vx-whole canvas { display: block; width: 100%; cursor: pointer; touch-action: manipulation }
+.vx-tip { position: absolute; top: 0; min-width: 48px; text-align: center; padding: 2px 6px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); font-size: 12px; pointer-events: none }
+.vx-chs { padding: 6px 14px 10px; max-height: 220px; overflow: auto }
+.vx-books { display: flex; justify-content: space-between; padding: 4px 14px; font-size: 18px; color: var(--mute) }
+.vx-pair { display: block; width: 100%; height: auto }
+.vx-pair path { fill: none; stroke: var(--acc); stroke-width: 1; opacity: var(--o); cursor: pointer }
+.vx-pair path:hover, .vx-pair path.on { opacity: 1; stroke-width: 1.8 }
+.vx-pair path.off { opacity: .05; pointer-events: none }
+.vx-pair text { fill: var(--mute); font-size: 11px; cursor: pointer }
+.vx-pair text:hover, .vx-pair text.on { fill: var(--acc-ink); font-weight: 700 }
+.vx-list h4 { margin: 8px 14px 4px; font-size: 14px }
 .vz-chs { display: flex; flex-wrap: wrap; gap: 6px }
 .vz-chs a { min-width: 44px; height: 40px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; text-decoration: none }
 .vz-about a { display: inline-block }

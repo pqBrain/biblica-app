@@ -7,12 +7,13 @@ import { $, $$, esc, view } from './dom.js';
 import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
 import { SCROLL, restoreScroll } from './state.js';
-import { bk, osisLabel } from './text.js';
+import { osisLabel } from './text.js';
 import { KINDS, draftNote, drawGenealogy, drawMap, drawParallels, drawTimeline, drawVisual } from './visual.js';
+import { drawXref } from './xref.js';
 
 const ABOUT = /** @type {Record<string, string>} */ ({
   map: 'Every place named in the Bible. Tap one to see it on the map.',
-  xref: 'Arcs linking a chapter with other places in the Bible. Every chapter of 66 books has them: pick a book, then a chapter.',
+  xref: 'Which places of the Bible point to each other. See the whole Bible, one book, two books side by side, or one chapter.',
   par: 'Every Gospel episode found in more than one Gospel, side by side. Tap a reference to read it.',
   gen: 'Every person with family recorded in the Bible. Tap a name to see the family and ancestors.',
   time: 'Every dated event of biblical history on one line.',
@@ -45,7 +46,8 @@ function searchBox(el, rows, what) {
 async function drawCatalogue(el, kind, item) {
   setHTML(el, `<div class="viz-pad"><span class="spinner"></span>${tr('Loading…')}</div>`);
   try {
-    const d = await apiCached('/api/visual', { list: kind });
+    // `v`: a tab may still hold the answer of 0.1.68 for the cross references, which had only the books
+    const d = await apiCached('/api/visual', kind === 'xref' ? { list: kind, v: '2' } : { list: kind });
     if (d.error) throw new Error(d.error);
     if (!el.isConnected) return;
     if (kind === 'time') {
@@ -61,11 +63,7 @@ async function drawCatalogue(el, kind, item) {
       draftNote(card, kind);
       searchBox(card, 'tbody tr', tr('Find an episode'));
     } else if (kind === 'xref') {
-      const book = d.books.find((/** @type {[string, number]} */ [b]) => b === item);
-      setHTML(el, `${book ? `<section class="card vz-pick"><h2>${esc(bk(book[0]))}: ${tr('choose a chapter')}</h2><div class="vz-chs">${Array.from({ length: book[1] }, (_, i) =>
-        `<a href="${link({ view: kind, ref: `${book[0]}.${i + 1}` })}">${i + 1}</a>`).join('')}</div></section>` : ''}
-        <ul class="vz-list vz-books">${d.books.map((/** @type {[string, number]} */ [b]) => `<li><a href="${link({ view: kind, item: b })}"${b === item ? ' aria-current="true"' : ''}>${esc(bk(b))}</a></li>`).join('')}</ul>`);
-      el.querySelector('.vz-pick')?.scrollIntoView({ block: 'nearest' });
+      await drawXref(el, d, item);
     } else if (kind === 'map') {
       const name = (/** @type {any} */ p) => UILANG === 'vi' ? p.name : p.en;
       const places = [...d.places].sort((a, b) => name(a).localeCompare(name(b), UILANG));

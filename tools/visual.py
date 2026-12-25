@@ -38,13 +38,99 @@ def _osis(k: int) -> str:
 def _xrefs() -> tuple[list[int], list[tuple[int, int, int]]]:
     """(source verses, [(target first, target last, votes)]), both sorted by source verse."""
     src, rows = [], []
-    for p in sorted(VIZ.glob("xref-*.tsv")):
+    for p in sorted(VIZ.glob("xref-*.tsv"), key=lambda p: int(p.stem.split("-")[1])):
         with p.open(encoding="ascii") as f:
             for line in f:
-                a, b, c, v = map(int, line.split("\t"))
-                src.append(a)
-                rows.append((b, c, v))
+                source, _, targets = line.rstrip("\n").partition("\t")
+                a = int(source)
+                for cell in targets.split(","):
+                    span, votes = cell.split(" ")
+                    b, _, c = span.partition("-")
+                    src.append(a)
+                    rows.append((int(b), int(c or b), int(votes)))
     return src, rows
+
+
+# verses of the books the cross-reference data lacks, to give them their width on the axis
+DEUTERO_VERSES = {"Tob": 244, "Jdt": 339, "1Macc": 924, "2Macc": 555, "Wis": 436, "Sir": 1388, "Bar": 213}
+BUCKETS = 600       # places along the axis of the whole-Bible picture
+
+
+@lru_cache(maxsize=1)
+def _sizes() -> dict[tuple[int, int], int]:
+    """{(book index from 1, chapter): verses}, the last verse the cross references know of."""
+    src, rows = _xrefs()
+    out: dict[tuple[int, int], int] = {}
+    for k in set(src).union(*((a, b) for a, b, _ in rows)):
+        at = (k // 1_000_000, k // 1000 % 1000)
+        out[at] = max(out.get(at, 0), k % 1000)
+    return out
+
+
+def _chapters(osis: str, n: int) -> list[int]:
+    i = BA.ORDER.index(osis) + 1
+    missing = round(DEUTERO_VERSES[osis] / n) if osis in DEUTERO_VERSES else 1
+    return [_sizes().get((i, c), missing) for c in range(1, n + 1)]
+
+
+@lru_cache(maxsize=1)
+def xref_map() -> dict:
+    """The whole Bible: books [osis, chapters, buckets] in canon order, and arcs as a flat list of
+    (source bucket, target bucket, references between them)."""
+    listed = books()
+    totals = [DEUTERO_VERSES.get(b) or sum(_chapters(b, n)) for b, n in listed]
+    out, offsets, start = [], {}, 0
+    for (b, n), total in zip(listed, totals):
+        width = max(1, round(total / sum(totals) * BUCKETS))
+        before, seen = [], 0
+        for verses in _chapters(b, n):
+            before.append(seen)
+            seen += verses
+        offsets[BA.ORDER.index(b) + 1] = (start, width, seen, before)
+        out.append([b, n, width])
+        start += width
+
+    def bucket(k: int) -> int | None:
+        at = offsets.get(k // 1_000_000)
+        if not at:
+            return None
+        first, width, total, before = at
+        i = before[k // 1000 % 1000 - 1] + max(k % 1000, 1) - 1
+        return first + min(width - 1, i * width // total)
+
+    src, rows = _xrefs()
+    arcs: dict[tuple[int, int], int] = {}
+    for a, (b, _, _) in zip(src, rows):
+        i, j = bucket(a), bucket(b)
+        if i is not None and j is not None and i != j:
+            arcs[i, j] = arcs.get((i, j), 0) + 1
+    return {"books": out, "total": len(rows), "arcs": [x for (i, j), n in arcs.items() for x in (i, j, n)]}
+
+
+def xref_pair(a: str, b: str) -> dict:
+    """The references between two books, either way: links [chapter, verse, chapter, verse, votes],
+    the first two in book a. A passage as target counts from its first verse."""
+    chapters = dict(books())
+    if a not in chapters or b not in chapters:
+        return {"error": "no such book"}
+    ia, ib = BA.ORDER.index(a) + 1, BA.ORDER.index(b) + 1
+    src, rows = _xrefs()
+    found: dict[tuple[int, int], int] = {}
+    for here, there in ((ia, ib), (ib, ia)):
+        lo = bisect.bisect_left(src, here * 1_000_000)
+        hi = bisect.bisect_left(src, (here + 1) * 1_000_000)
+        for i in range(lo, hi):
+            t, _, votes = rows[i]
+            if t // 1_000_000 != there:
+                continue
+            x, y = (src[i], t) if here == ia else (t, src[i])
+            if a == b and x > y:
+                x, y = y, x
+            found[x, y] = max(votes, found.get((x, y), 0))
+    links = [[x // 1000 % 1000, x % 1000, y // 1000 % 1000, y % 1000, v]
+             for (x, y), v in sorted(found.items(), key=lambda kv: (-kv[1], kv[0]))]
+    return {"books": [[x, _chapters(x, chapters[x])] for x in (a, b)], "links": links,
+            "deutero": [x for x in (a, b) if x in BA.DEUTERO]}
 
 
 @lru_cache(maxsize=1)
@@ -111,7 +197,7 @@ def catalogue(kind: str) -> dict:
     if kind == "par":
         return {"parallels": _parallels(), "books": books()}
     if kind == "xref":
-        return {"books": [b for b in books() if b[0] not in BA.DEUTERO]}
+        return xref_map()
     return {"error": f"no catalogue {kind}"}
 
 

@@ -76,7 +76,8 @@ def test_each_view_lists_what_it_can_show():
     assert len(people) > 1000 and "god_1324" not in [p[0] for p in people]
     assert len(V.catalogue("time")["timeline"]["events"]) > 50
     assert len(V.catalogue("par")["parallels"]) == 117
-    assert len(V.catalogue("xref")["books"]) == 66
+    whole = V.catalogue("xref")
+    assert len(whole["books"]) == 73 and whole["total"] > 340_000 and len(whole["arcs"]) % 3 == 0
     assert "error" in V.catalogue("nothing")
 
 
@@ -84,3 +85,16 @@ def test_one_person_of_the_list():
     g = V.person("david_994")["genealogy"]
     assert g["named"] == ["david_994"] and g["people"]["david_994"]["ch"]
     assert "error" in V.person("nobody")
+
+
+def test_the_references_between_two_books():
+    d = V.xref_pair("Matt", "Hos")
+    assert [2, 15, 11, 1] in [x[:4] for x in d["links"]] and not d["deutero"]
+    none = V.xref_pair("Tob", "Matt")
+    assert none["links"] == [] and none["deutero"] == ["Tob"] and len(none["books"][0][1]) == 14
+    assert "error" in V.xref_pair("Matt", "Nope")
+
+
+def test_references_follow_the_originals_numbering():
+    # Matt 27,46 quotes Ps 22,1 (English) = Tv 22,2
+    assert any(x[:4] == [27, 46, 22, 2] for x in V.xref_pair("Matt", "Ps")["links"])

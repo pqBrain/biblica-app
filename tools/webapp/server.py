@@ -1221,6 +1221,8 @@ class App:
             return VIS.map_data()
         if q.get("list"):
             return VIS.catalogue(q["list"])
+        if q.get("pair"):
+            return VIS.xref_pair(*(q["pair"].split("~") + [""])[:2])
         if q.get("person"):
             return VIS.person(q["person"])
         try:
