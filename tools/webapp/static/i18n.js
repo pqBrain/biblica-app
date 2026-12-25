@@ -211,6 +211,16 @@ export const VI = {
   'Same name, different size': 'Cùng tên, khác kích thước',
   'Listing stopped once every library book was found ({n} folders listed, commentary folders first); the rest of the folder was not read.': 'Ngừng liệt kê khi đã tìm thấy mọi sách của thư viện ({n} thư mục đã liệt kê, thư mục chú giải trước); phần còn lại của thư mục chưa được đọc.',
 
+  // the Visuals of the Verse workspace
+  'Visuals': 'Trực quan', 'Map': 'Bản đồ', 'Cross references': 'Tham chiếu chéo', 'Gospel parallels': 'Song đối Phúc Âm',
+  'No place is named in this passage.': 'Đoạn này không nhắc địa danh nào.', 'Map of the places of this passage': 'Bản đồ các địa danh trong đoạn này',
+  'Fit the places': 'Vừa khung các địa danh', 'location uncertain': 'vị trí chưa chắc chắn',
+  '{n} of {t} places shown.': 'Hiện {n} trên {t} địa danh.', 'Places: OpenBible.info (CC BY 4.0). Base map: Natural Earth.': 'Địa danh: OpenBible.info (CC BY 4.0). Nền bản đồ: Natural Earth.',
+  'The open cross-reference data does not cover the deuterocanonical books.': 'Dữ liệu tham chiếu chéo mở không có các sách đệ nhị quy điển.',
+  'No cross reference for this passage.': 'Đoạn này không có tham chiếu chéo.', 'Cross references of this passage across the books of the Bible': 'Tham chiếu chéo của đoạn này trải trên các sách Kinh Thánh',
+  'All {n} cross references': 'Tất cả {n} tham chiếu chéo',
+  'Cross references: OpenBible.info (CC BY 4.0); the number is its readers’ votes. The data has none from or to the deuterocanonical books.': 'Tham chiếu chéo: OpenBible.info (CC BY 4.0); con số là phiếu bầu của người đọc trang đó. Dữ liệu không có tham chiếu từ hay đến các sách đệ nhị quy điển.',
+  'No Gospel parallel is listed for this passage.': 'Đoạn này không có đoạn song đối trong bảng.', 'The mark under a reference shows where the passage sits in its Gospel.': 'Vạch dưới mỗi tham chiếu cho biết đoạn nằm ở đâu trong sách Phúc Âm đó.',
   // P8.36 the Bible page
   'Bible': 'Kinh Thánh', 'Old Testament': 'Cựu Ước', 'New Testament': 'Tân Ước', 'Other books': 'Sách khác', 'Vietnamese': 'Tiếng Việt',
   'Text of column {n}': 'Bản văn của cột {n}', 'Remove {v}': 'Bỏ bản {v}', 'Add a text': 'Thêm bản', 'Previous chapter': 'Chương trước', 'Next chapter': 'Chương sau',

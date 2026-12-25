@@ -6,6 +6,7 @@ import { $, $$, closest, esc, toast, view } from './dom.js';
 import { UILANG, tr } from './i18n.js';
 import { SCROLL, restoreScroll } from './state.js';
 import { cleanSnippet, cleanWord, genreClass, highlight, lemmaNote, osisLabel, pageLabel, readHref } from './text.js';
+import { bindVisuals, visualCard } from './visual.js';
 import { narrow } from './workspace.js';
 
 import { setHTML } from './html.js';
@@ -54,7 +55,7 @@ export async function Verse(p) {
   if (!$('#vref').value || $('#vref').value === ref) $('#vref').value = osisLabel(pm.osis);
   const withRefs = (pm.books || []).filter(b => b.ref_hits > 0);
   const lab = osisLabel(pm.osis);
-  setHTML($('#vbody'), `${bibleGrid(bt, pm, p)}
+  setHTML($('#vbody'), `${bibleGrid(bt, pm, p)}${visualCard()}
     <div class="vview"><h2 class="vview-h">${tr('{n} books cite or comment it', { n: withRefs.length })}${pm.truncated ? ' ' + tr('(first 200)') : ''}</h2>
       <div class="vseg" role="tablist" aria-label="${tr('View by')}"><span class="vseg-l">${tr('View by')}</span><button type="button" role="tab" data-t="genre" aria-selected="${!['year', 'compare'].includes(p.tab)}">${tr('Genre')}</button><button type="button" role="tab" data-t="year" aria-selected="${p.tab === 'year'}">${tr('Year')}</button><button type="button" role="tab" data-t="compare" aria-selected="${p.tab === 'compare'}" id="cmp-tab">${cmpLabel()}</button></div>
       <span class="grow"></span>
@@ -72,6 +73,7 @@ export async function Verse(p) {
   };
   VERSE.setTab = setTab;
   draw(p.tab);
+  bindVisuals(ref, p.viz || '', k => verseState({ viz: k }));
   $$('[data-t]', $('#vbody')).forEach(b => b.onclick = () => setTab(b.dataset.t));
   $('#vlist').addEventListener('change', e => {
     const c = /** @type {HTMLInputElement} */ (closest(e, '[data-cmp]')); if (!c) return;

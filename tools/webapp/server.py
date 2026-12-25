@@ -67,6 +67,7 @@ API (all GET, JSON unless noted)
     /api/cite?book=&printed=&pdf=&style=  full and short notes and bibliography (tools/cite.py),
                                         style chicago (default) or biblicum
     /api/passage_map?ref=               books that discuss a verse range
+    /api/visual?ref= | ?map=1           places, cross references, parallels of a passage; the base map
     /api/bible_text?ref=&versions=      the open Bible texts side by side
     /api/bible_chapter?book=&ch=&versions=&num=   a chapter in parallel, verses matched (P8.36)
     /api/book?book=                     front matter of one book
@@ -125,6 +126,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import biblica_mcp as M  # noqa: E402
 import bible_align as BA  # noqa: E402  (P8.36: the Bible page)
+import visual as VIS  # noqa: E402  (the visuals of the Verse workspace)
 import libsearch as LS  # noqa: E402
 import semsearch as S  # noqa: E402
 import oscompat as OSC  # noqa: E402  (P8.5a: Windows, macOS, Linux)
@@ -1162,6 +1164,17 @@ class App:
                 r["lang"] = b.meta.get("lang")
         return res
 
+    def visual(self, q: dict) -> dict:
+        """Verse workspace, Visuals: places, cross references and Gospel parallels of a passage
+        (tools/visual.py). `map=1` gives the base map, which does not depend on the passage."""
+        if q.get("map"):
+            return VIS.map_data()
+        try:
+            book, a, z, osis = M.parse_range(q.get("ref") or "")
+        except ValueError as e:
+            return {"error": str(e)}
+        return {"osis": osis, **VIS.visual(book, a, z)}
+
     def positions(self, q: dict) -> dict:
         """Verse workspace, Positions tab: the MCP's positions(claim, ref, k_authors) (P8.1b,
         read-only), one best passage per author. Ranked by relevance, not by stance."""
@@ -1509,7 +1522,7 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
     routes = {"/api/status": app.status, "/api/search": app.search, "/api/read": app.read,
               "/api/cite": app.cite, "/api/passage_map": app.passage_map,
               "/api/bible_text": app.bible_text, "/api/bible_chapter": app.bible_chapter, "/api/book": app.book, "/api/compare": app.compare,
-              "/api/citations": app.citations,
+              "/api/citations": app.citations, "/api/visual": app.visual,
               "/api/positions": app.positions, "/api/pdf_state": app.pdf_state,
               "/api/settings": app.settings, "/api/word": app.word, "/api/pages": app.pages,
               "/api/version": app.version,
