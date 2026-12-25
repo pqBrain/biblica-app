@@ -15,6 +15,8 @@ from pathlib import Path
 
 import bible_align as BA
 import names as N
+import viz_genealogy as G
+import viz_timeline as T
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 VIZ = DATA / "viz"
@@ -153,4 +155,5 @@ def visual(book: str, a: tuple[int, int], z: tuple[int, int]) -> dict:
     lo, hi = _key(book, *a), _key(book, *z)
     shown, n = places(lo, hi)
     return {"places": shown, "places_total": n, "xrefs": xrefs(lo, hi), "parallels": parallels(book, lo, hi),
+            "genealogy": G.genealogy(book, lo, hi), "timeline": T.timeline(book, lo, hi),
             "books": books(), "deutero": book in BA.DEUTERO}

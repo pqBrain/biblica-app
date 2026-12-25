@@ -1,0 +1,178 @@
+from	to	kind	zone	start	end	form	note_en	note_vi	src
+Gen.1.1	Gen.11.26	none	primeval				No historical date is possible. The ages in the genealogies differ between the Hebrew, Samaritan and Greek texts, so they give no chronology.	Không thể đặt niên đại lịch sử. Số tuổi trong các gia phả khác nhau giữa bản {Hebrew}, {Samaria} và Hy Lạp, nên không cho một niên đại.	usccb-gen;wp-genealogies
+Gen.11.27	Gen.50	none	ancestors				The ancestors cannot be dated, nor their stories proved or disproved; proposals run from the early second millennium to the 6th–5th century BCE.	Không thể đặt niên đại các tổ phụ, cũng không thể chứng minh hay bác bỏ các trình thuật; các đề nghị trải từ đầu thiên niên kỷ II đến thế kỷ 6–5 TCN.	usccb-gen;wp-patriarchs
+Exod.1	Exod.40	none	exodus				No agreed date and no direct evidence outside the Bible. Many who accept a historical core place it in the 13th century BCE; others propose the 12th or 16th. [1Kgs.6.1], taken literally, points to the 15th.	Không có niên đại được mọi người chấp nhận, cũng không có chứng cứ trực tiếp ngoài Kinh Thánh. Nhiều người nhận một cốt lõi lịch sử đặt vào thế kỷ 13 TCN; có người đề nghị thế kỷ 12 hoặc 16. Hiểu sát chữ, [1Kgs.6.1] dẫn đến thế kỷ 15.	usccb-gen;wp-exodus
+Lev.1	Lev.27	none	exodus				Laws given at Sinai in the story; the laws themselves are not dated.	Trong trình thuật, luật được ban tại {Sinai}; bản thân các luật không có niên đại.	wp-exodus
+Num.1	Num.36	none	exodus				The desert journey, undated like the exodus itself.	Hành trình trong hoang địa, không có niên đại như chính cuộc xuất hành.	wp-exodus
+Deut.1	Deut.34	none	exodus				Set in Moab before the crossing of the Jordan; undated like the exodus itself.	Đặt tại {Moab}, trước khi qua sông {Jordan}; không có niên đại như chính cuộc xuất hành.	wp-exodus
+Josh.1	Josh.24	told		-1200	-1030	cent	Placed only by its position between the exodus and the kings. Several conquest stories do not fit the excavations; Hazor’s destruction does.	Chỉ định vị được nhờ vị trí giữa cuộc xuất hành và thời các vua. Nhiều trình thuật chinh phục không khớp với khai quật; việc {Hazor} bị phá thì khớp.	wp-history
+Judg.1	Judg.21	told		-1200	-1030	cent	The book’s round numbers of years are a scheme, not a chronology; no judge can be dated.	Các con số tròn trong sách là lược đồ, không phải niên đại; không thể đặt niên đại cho vị thủ lãnh nào.	wp-judges
+Ruth.1	Ruth.4	story		-1200	-1030	cent	A story set “in the days of the judges” ([Ruth.1.1]).	Câu chuyện đặt “vào thời các thủ lãnh” ([Ruth.1.1]).	usccb-ruth
+1Sam.1	1Sam.8	told		-1100	-1030	about	Samuel, before the first king: only approximate.	{Samuel}, trước vị vua đầu tiên: chỉ phỏng chừng.	wp-kings
+1Sam.9	1Sam.31	told		-1050	-1010	about			wp-kings
+2Sam.1	2Sam.24	told		-1010	-970	about			wp-kings;wp-david
+1Kgs.1.1	1Kgs.2.12	told		-970	-970	about			wp-kings
+1Kgs.2.13	1Kgs.11	told		-970	-931	about			wp-kings;wp-solomon
+1Kgs.12.1	1Kgs.16.28	told		-931	-874	about			wp-judah;wp-israel
+1Kgs.16.29	1Kgs.22.40	told		-874	-852	about			wp-israel
+1Kgs.22.41	1Kgs.22	told		-873	-845	about			wp-judah
+2Kgs.1	2Kgs.8	told		-853	-841	about	Elisha and the last kings of Omri’s house.	{Elisha} và các vua cuối của nhà {Omri}.	wp-israel
+2Kgs.9	2Kgs.10	told		-841	-814	about			wp-israel
+2Kgs.11	2Kgs.12	told		-841	-796	about			wp-judah
+2Kgs.13	2Kgs.14	told		-819	-746	about			wp-israel;wp-judah
+2Kgs.15	2Kgs.16	told		-788	-715	about	The dates of these reigns differ by ten years and more between scholars.	Niên đại các triều đại này chênh nhau mười năm hoặc hơn giữa các học giả.	wp-israel;wp-judah
+2Kgs.17	2Kgs.17	told		-732	-720	about			wp-israel;wp-assyrian
+2Kgs.18	2Kgs.20	told		-726	-687	about	Hezekiah’s accession: 726 (Galil) or 716/715 (Albright, Thiele, Kitchen).	Vua {Hezekiah} lên ngôi: 726 (Galil) hoặc 716/715 (Albright, Thiele, Kitchen).	wp-judah
+2Kgs.21	2Kgs.21	told		-697	-640	about			wp-judah
+2Kgs.22.1	2Kgs.23.30	told		-640	-609	about			wp-judah;wp-josiah
+2Kgs.23.31	2Kgs.24.17	told		-609	-597	exact			wp-judah;abc5
+2Kgs.24.18	2Kgs.25.21	told		-597	-586	exact			wp-judah;wp-587
+2Kgs.25.22	2Kgs.25.26	told		-587	-582	about			wp-587;wp-gedaliah
+2Kgs.25.27	2Kgs.25	told		-562	-560	about			wp-amel
+1Chr.1	1Chr.9	none					Genealogies from Adam to the return from exile: no single time is told.	Gia phả từ {Adam} đến sau lưu đày: không kể một thời điểm nào.	
+1Chr.10	1Chr.10	told		-1010	-1010	about			wp-kings
+1Chr.11	1Chr.29	told		-1010	-970	about			wp-kings;wp-david
+2Chr.1	2Chr.9	told		-970	-931	about			wp-kings;wp-solomon
+2Chr.10	2Chr.12	told		-931	-913	about			wp-judah
+2Chr.13	2Chr.16	told		-915	-870	about			wp-judah
+2Chr.17	2Chr.20	told		-873	-845	about			wp-judah
+2Chr.21.1	2Chr.22.9	told		-851	-841	about			wp-judah
+2Chr.22.10	2Chr.24	told		-842	-796	about			wp-judah
+2Chr.25	2Chr.25	told		-805	-767	about			wp-judah
+2Chr.26	2Chr.26	told		-788	-736	about			wp-judah
+2Chr.27	2Chr.28	told		-758	-715	about			wp-judah
+2Chr.29	2Chr.32	told		-726	-687	about			wp-judah
+2Chr.33	2Chr.33	told		-697	-640	about			wp-judah
+2Chr.34	2Chr.35	told		-641	-609	about			wp-judah;wp-josiah
+2Chr.36.1	2Chr.36.10	told		-609	-597	exact			wp-judah;abc5
+2Chr.36.11	2Chr.36.21	told		-597	-586	exact			wp-judah;wp-587
+2Chr.36.22	2Chr.36	told		-539	-538	exact			wp-return
+Ezra.1.1	Ezra.4.5	told		-538	-520	about			wp-return
+Ezra.4.6	Ezra.4.23	told		-486	-424	about	Letters to Xerxes and Artaxerxes, out of chronological order: they are later than the temple’s completion.	Thư gửi vua {Ahasuerus} và {Artaxerxes}, không theo thứ tự thời gian: muộn hơn lúc hoàn thành Đền Thờ.	wp-ezra;wp-esther;wp-artaxerxes
+Ezra.4.24	Ezra.6	told		-520	-515	exact			wp-return;wp-temple
+Ezra.7	Ezra.10	told		-458	-398	or	458 under Artaxerxes I (most scholars) or 398/397 under Artaxerxes II.	458 dưới thời {Artaxerxes} I (đa số) hoặc 398/397 dưới thời {Artaxerxes} II.	wp-ezra
+Neh.1	Neh.12	told		-445	-432	about	If Ezra came only in 398, chapter 8 joins two men of different times.	Nếu {Ezra} chỉ đến vào năm 398, chương 8 đã nối hai người thuộc hai thời.	usccb-neh;wp-ezra
+Neh.13	Neh.13	told		-432	-432	after			usccb-neh
+Tob.1	Tob.14	story		-722	-612	about	A religious novel, not a chronicle: set among the deported Israelites in Nineveh, written centuries later.	Truyện giáo huấn theo thể tiểu thuyết, không phải biên niên sử: đặt giữa những người {Israel} bị lưu đày ở {Nineveh}, viết nhiều thế kỷ sau.	usccb-tob
+Jdt.1	Jdt.16	story					Historical fiction; the setting cannot be dated: the book telescopes five centuries, making Nebuchadnezzar of Babylon king of an Assyria already destroyed, after the return from exile.	Truyện hư cấu lịch sử, không thể đặt niên đại: sách dồn năm thế kỷ làm một, cho vua {Nebuchadnezzar} của {Babylon} cai trị {Assyria} đã bị diệt, lại đặt sau cuộc lưu đày.	usccb-jdt
+Esth.1	Esth.16	story		-486	-465	about	Set at the court of Ahasuerus, usually Xerxes I (the Greek text has Artaxerxes). Most scholars read it as a historical novella.	Đặt tại triều vua {Ahasuerus}, thường hiểu là Xerxes I (bản Hy Lạp ghi {Artaxerxes}). Đa số học giả coi là truyện ngắn lịch sử.	wp-esther
+1Macc.1.1	1Macc.1.9	told		-336	-175	exact	A summary from Alexander to Antiochus IV.	Tóm lược từ {Alexander} đến {Antiochus} IV.	wp-alexander;wp-antiochus
+1Macc.1.10	1Macc.1	told		-175	-167	exact			usccb-1macc;wp-antiochus
+1Macc.2	1Macc.2	told		-167	-166	about			wp-revolt
+1Macc.3	1Macc.4	told		-166	-164	about			wp-revolt
+1Macc.5	1Macc.6	told		-164	-162	about			wp-revolt
+1Macc.7.1	1Macc.9.31	told		-162	-160	about			wp-revolt
+1Macc.9.32	1Macc.9	told		-160	-152	about			wp-revolt;wp-jonathan
+1Macc.10	1Macc.12	told		-152	-143	about			wp-jonathan
+1Macc.13	1Macc.14	told		-143	-141	about			wp-simon
+1Macc.15	1Macc.16	told		-141	-134	about			wp-simon;usccb-1macc
+2Macc.1.1	2Macc.2.18	letter					Two letters to the Jews of Egypt; the first is dated to 124 BCE, the authenticity of both is debated.	Hai thư gửi người Do Thái ở {Egypt}; thư đầu đề năm 124 TCN, tính xác thực của cả hai còn tranh luận.	wp-2macc
+2Macc.2.19	2Macc.2	none					The epitomist’s preface: no event is told.	Lời tựa của người tóm lược: không kể biến cố.	wp-2macc
+2Macc.3	2Macc.3	told		-180	-175	about			wp-2macc;wp-heliodorus
+2Macc.4	2Macc.4	told		-175	-170	about			wp-antiochus;wp-onias
+2Macc.5	2Macc.7	told		-168	-167	about	The martyrdom stories of chapters 6–7 are placed in this persecution.	Các trình thuật tử đạo ở chương 6–7 được đặt vào cuộc bách hại này.	wp-antiochus;wp-temple
+2Macc.8.1	2Macc.10.8	told		-166	-164	about			wp-revolt
+2Macc.10.9	2Macc.13	told		-164	-162	about			wp-revolt
+2Macc.14	2Macc.15	told		-162	-161	about			wp-revolt;wp-2macc
+Job.1	Job.42	poem					The book gives its hero no date.	Sách không cho biết nhân vật sống vào thời nào.	
+Ps.1	Ps.151	poem					Prayers and songs. Some titles name an occasion in David’s life; they do not date the psalm.	Lời cầu nguyện và thánh ca. Vài đầu đề nêu một dịp trong đời vua {David}; chúng không cho niên đại của thánh vịnh.	wp-dating
+Prov.1	Prov.31	poem					Sayings; the name of Solomon does not date them.	Các châm ngôn; tên vua {Solomon} không cho niên đại.	wp-dating
+Eccl.1	Eccl.12	poem					The speaker takes the voice of a king like Solomon: a literary device, not a date.	Người nói mượn tiếng một vị vua như {Solomon}: thủ pháp văn chương, không phải niên đại.	wp-dating
+Song.1	Song.8	poem					Love poems; Solomon’s name does not date them.	Thơ tình; tên vua {Solomon} không cho niên đại.	wp-dating
+Wis.1	Wis.9	poem					Solomon speaks here as a literary figure, centuries after his time.	Vua {Solomon} lên tiếng ở đây như nhân vật văn chương, nhiều thế kỷ sau thời ông.	wp-dating
+Wis.10	Wis.19	poem	exodus				A meditation on Genesis and the exodus, without names or dates.	Suy niệm về sách Sáng Thế và cuộc xuất hành, không nêu tên hay niên đại.	wp-dating
+Sir.1	Sir.43	poem							
+Sir.44	Sir.49	poem					Praise of the ancestors, from Enoch to Nehemiah: many times, no single date.	Ca ngợi tổ tiên, từ {Enoch} đến {Nehemiah}: nhiều thời, không một niên đại.	usccb-sir
+Sir.50.1	Sir.50.24	told		-200	-196	about	Praise of the high priest Simon, almost certainly Simon II, whom the author still remembers.	Ca ngợi thượng tế {Simon@Sir}, gần như chắc chắn là {Simon@Sir} II, người tác giả còn nhớ.	wp-sirach
+Sir.50.25	Sir.51	poem							
+Isa.1	Isa.5	oracle		-742	-701	about	Isaiah of Jerusalem in the later 8th century; single oracles are hard to date.	{Isaiah} ở {Jerusalem}, cuối thế kỷ 8; khó đặt niên đại từng sấm ngôn.	wp-isaiah;wp-judah
+Isa.6	Isa.6	oracle		-742	-736	or	“The year King Uzziah died.”	“Năm vua {Uzziah} băng hà.”	wp-judah
+Isa.7	Isa.12	oracle		-736	-701	about			wp-syroeph;wp-isaiah
+Isa.13	Isa.23	oracle		-742	-701	about	Oracles on the nations: the setting is Isaiah’s, but some, as chapter 13 on Babylon, look to later times.	Sấm ngôn về các dân: đặt vào thời {Isaiah}, nhưng vài sấm ngôn, như chương 13 về {Babylon}, hướng đến thời sau.	wp-isaiah
+Isa.24	Isa.27	oracle					The “Isaiah apocalypse”: usually thought much later than Isaiah; names no datable event.	“Khải huyền {Isaiah}”: thường được coi là muộn hơn {Isaiah} nhiều; không nêu biến cố có niên đại.	wp-isaiah
+Isa.28	Isa.35	oracle		-725	-701	about	Isaiah’s later ministry; chapters 34–35 are perhaps a later addition.	Giai đoạn sau của {Isaiah}; chương 34–35 có lẽ được thêm về sau.	wp-isaiah
+Isa.36	Isa.39	told		-705	-701	about			wp-701;wp-isaiah
+Isa.40	Isa.55	oracle		-550	-539	about	Speaks to the exiles and names Cyrus; usually read as an anonymous prophet of the exile.	Nói với người lưu đày và nêu tên vua {Cyrus}; thường được hiểu là của một ngôn sứ vô danh thời lưu đày.	wp-isaiah
+Isa.56	Isa.66	oracle		-538	-538	after	After the return, by the usual view; no named person or dated event.	Sau cuộc hồi hương, theo ý kiến thường gặp; không nêu tên người hay biến cố có niên đại.	wp-isaiah
+Jer.1	Jer.24	oracle		-627	-587	about	Not in chronological order.	Không theo thứ tự thời gian.	wp-jeremiah
+Jer.25	Jer.36	oracle		-609	-586	about	Not in chronological order; many chapters give a king and a year.	Không theo thứ tự thời gian; nhiều chương nêu tên vua và năm.	wp-jeremiah;wp-judah
+Jer.37	Jer.39	told		-589	-586	about			wp-587
+Jer.40	Jer.44	told		-587	-582	about			wp-587;wp-gedaliah
+Jer.45	Jer.45	oracle		-605	-604	about	Fourth year of Jehoiakim ([Jer.45.1]).	Năm thứ tư đời vua {Jehoiakim} ([Jer.45.1]).	abc5
+Jer.46	Jer.51	oracle		-605	-586	about			abc5;wp-jeremiah
+Jer.52	Jer.52	told		-597	-560	about			abc5;wp-587;wp-amel
+Lam.1	Lam.5	poem		-587	-587	after	Laments over Jerusalem destroyed.	Những bài ai ca về {Jerusalem} bị tàn phá.	wp-587;wp-dating
+Bar.1	Bar.5	story		-587	-582	about	Set in Babylon in the fifth year after the fall ([Bar.1.2]); the setting is literary, the book much later.	Đặt tại {Babylon}, năm thứ năm sau khi thành thất thủ ([Bar.1.2]); khung cảnh văn chương, sách muộn hơn nhiều.	wp-baruch
+Bar.6	Bar.6	story		-597	-587	about	A letter given as Jeremiah’s to those about to be deported; the setting is literary.	Thư được đặt dưới tên {Jeremiah}, gửi những người sắp bị lưu đày; khung cảnh văn chương.	wp-dating
+Ezek.1	Ezek.24	oracle		-593	-587	about	Many oracles carry a date by the years of Jehoiachin’s exile.	Nhiều sấm ngôn ghi ngày theo năm lưu đày của vua {Jehoiachin}.	wp-ezekiel
+Ezek.25	Ezek.32	oracle		-587	-571	about			wp-ezekiel
+Ezek.33	Ezek.48	oracle		-586	-571	about			wp-ezekiel
+Dan.1	Dan.4	story		-605	-562	about	Court tales set under Nebuchadnezzar; the setting is literary. The “third year of Jehoiakim” ([Dan.1.1]) would be 606 or 605.	Truyện cung đình đặt dưới thời vua {Nebuchadnezzar}; khung cảnh văn chương. “Năm thứ ba đời vua {Jehoiakim}” ([Dan.1.1]) là năm 606 hoặc 605.	wp-daniel
+Dan.5	Dan.6	story		-539	-538	about	Belshazzar and “Darius the Mede”: no such Darius is known to history.	{Belshazzar} và “{Darius} người {Medes}”: lịch sử không biết vị {Darius} này.	wp-daniel
+Dan.7	Dan.12	vision		-553	-536	about	Set in the last years of Babylon and the first of Persia; the visions look to the persecution of Antiochus IV (167–164).	Đặt vào những năm cuối của {Babylon} và đầu thời {Persia}; các thị kiến hướng đến cuộc bách hại của {Antiochus} IV (167–164).	wp-daniel
+Dan.13	Dan.14	story		-587	-538	about	Greek additions (Susanna; Bel and the dragon), set in Babylon: stories without a date.	Phần thêm tiếng Hy Lạp ({Susanna}; {Bel} và con rồng), đặt tại {Babylon}: truyện không có niên đại.	wp-daniel
+Hos.1	Hos.14	oracle		-750	-722	about	The last decades of the northern kingdom.	Những thập niên cuối của nước {Israel} phía bắc.	wp-dating;wp-israel
+Joel.1	Joel.4	oracle					The book names no king and no datable event.	Sách không nêu tên vua hay biến cố có niên đại.	wp-dating
+Amos.1	Amos.9	oracle		-786	-746	about	Under Jeroboam II, two years before an earthquake ([Amos.1.1]) whose year is unknown.	Dưới thời vua {Jeroboam} II, hai năm trước một trận động đất ([Amos.1.1]) không rõ năm.	usccb-amos
+Obad.1	Obad.1	oracle		-586	-586	after			wp-dating
+Jonah.1	Jonah.4	story		-786	-746	about	Classed as a parable or satire; its hero is the prophet of [2Kgs.14.25], under Jeroboam II. Almost certainly written after the exile.	Thường được xếp vào dụ ngôn hoặc truyện châm biếm; nhân vật chính là vị ngôn sứ ở [2Kgs.14.25], thời vua {Jeroboam} II. Gần như chắc chắn viết sau lưu đày.	usccb-jonah
+Mic.1	Mic.7	oracle		-750	-700	about			wp-dating
+Nah.1	Nah.3	oracle		-663	-612	about	After the sack of Thebes ([Nah.3.8]) and before the fall of Nineveh.	Sau khi Thebes bị cướp phá ([Nah.3.8]) và trước khi {Nineveh} sụp đổ.	wp-thebes;abc3;wp-dating
+Hab.1	Hab.3	oracle		-605	-605	about	The rise of the Chaldeans ([Hab.1.6]).	Thời người {Chaldeans} nổi lên ([Hab.1.6]).	wp-dating
+Zeph.1	Zeph.3	oracle		-640	-609	about	Under Josiah ([Zeph.1.1]).	Dưới thời vua {Josiah} ([Zeph.1.1]).	wp-dating;wp-judah
+Hag.1	Hag.2	oracle		-520	-520	exact			wp-haggai
+Zech.1	Zech.8	oracle		-520	-518	about	Second to fourth year of Darius I ([Zech.1.1]; [Zech.7.1]).	Năm thứ hai đến thứ tư đời vua {Darius@Hag} I ([Zech.1.1]; [Zech.7.1]).	wp-zechariah;wp-haggai
+Zech.9	Zech.14	oracle					No named king and no reference that can be dated safely.	Không nêu tên vua, không có chi tiết nào đặt niên đại được chắc chắn.	wp-zechariah
+Mal.1	Mal.4	oracle		-500	-401	cent	The temple stands again; no king is named.	Đền Thờ đã được xây lại; không nêu tên vua.	wp-dating
+Matt.1.1	Matt.1.17	none					A genealogy in three times fourteen generations: a theological scheme, not a chronology.	Gia phả theo ba lần mười bốn đời: lược đồ thần học, không phải niên đại.	
+Matt.1.18	Matt.2	told		-6	-4	about			wp-jesus
+Matt.3.1	Matt.4.11	told		28	29	about			wp-jesus
+Matt.4.12	Matt.25	told		28	33	about			wp-jesus
+Matt.26	Matt.28	told		30	33	or			wp-jesus
+Mark.1.1	Mark.1.13	told		28	29	about			wp-jesus
+Mark.1.14	Mark.13	told		28	33	about			wp-jesus
+Mark.14	Mark.16	told		30	33	or			wp-jesus
+Luke.1.1	Luke.1.4	none					The evangelist’s preface: no event is told.	Lời tựa của tác giả Tin Mừng: không kể biến cố.	
+Luke.1.5	Luke.2.39	told		-6	-4	about	Under Herod ([Luke.1.5]); the census of [Luke.2.2] is dated to 6 CE.	Dưới thời {Herod} ([Luke.1.5]); cuộc kiểm tra ở [Luke.2.2] có niên đại năm 6 CN.	wp-jesus;wp-census
+Luke.2.40	Luke.2	told		7	9	about	Jesus at twelve: counted from a birth in 6–4 BCE.	Đức {Jesus} mười hai tuổi: tính từ năm sinh 6–4 TCN.	wp-jesus
+Luke.3.1	Luke.4.13	told		28	29	about			wp-jesus
+Luke.4.14	Luke.21	told		28	33	about			wp-jesus
+Luke.22	Luke.24	told		30	33	or			wp-jesus
+John.1.1	John.1.18	none					“In the beginning”: the prologue speaks from before time.	“Lúc khởi đầu”: lời tựa nói từ trước thời gian.	
+John.1.19	John.12	told		28	33	about	John tells of three Passovers.	Tin Mừng {John@Matt} nhắc ba lễ Vượt Qua.	wp-jesus
+John.13	John.21	told		30	33	or			wp-jesus
+Acts.1	Acts.8	told		30	36	about			wp-jesus;wp-paul
+Acts.9.1	Acts.9.31	told		31	40	about	Paul’s call and his first visit to Jerusalem, some three years later ([Gal.1.18]).	{Paul} được gọi và chuyến lên {Jerusalem} đầu tiên, khoảng ba năm sau ([Gal.1.18]).	wp-paul;wp-aretas
+Acts.9.32	Acts.11.18	told		31	44	about	Peter’s journeys: not dated, only bounded by the call of Paul and the death of Agrippa.	Các chuyến đi của {Peter}: không có niên đại, chỉ nằm giữa lúc {Paul} được gọi và khi {Agrippa} qua đời.	wp-paul;wp-agrippa
+Acts.11.19	Acts.12	told		41	46	about			wp-agrippa;wp-paul
+Acts.13	Acts.14	told		44	49	about	Between the death of Agrippa (44) and the meeting in Jerusalem.	Giữa khi {Agrippa} qua đời (44) và cuộc họp tại {Jerusalem}.	wp-agrippa;wp-council
+Acts.15.1	Acts.15.35	told		48	50	about			wp-council
+Acts.15.36	Acts.18.22	told		49	52	about			wp-paul;wp-gallio
+Acts.18.23	Acts.21.16	told		52	57	about			wp-paul
+Acts.21.17	Acts.23	told		57	57	about			wp-paul
+Acts.24	Acts.26	told		57	60	about			wp-paul;wp-festus
+Acts.27	Acts.28	told		60	62	about			wp-paul
+Rom.1	Rom.16	letter							
+1Cor.1	1Cor.16	letter							
+2Cor.1	2Cor.13	letter							
+Gal.1.1	Gal.1.12	letter							
+Gal.1.13	Gal.2.14	told		31	50	about	Paul looks back: his call, a first visit to Jerusalem after three years, another after fourteen ([Gal.1.18]; [Gal.2.1]).	{Paul} nhìn lại: ơn gọi, lên {Jerusalem} lần đầu sau ba năm, lần nữa sau mười bốn năm ([Gal.1.18]; [Gal.2.1]).	wp-paul;wp-council
+Gal.2.15	Gal.6	letter							
+Eph.1	Eph.6	letter							
+Phil.1	Phil.4	letter							
+Col.1	Col.4	letter							
+1Thess.1	1Thess.5	letter							
+2Thess.1	2Thess.3	letter							
+1Tim.1	1Tim.6	letter							
+2Tim.1	2Tim.4	letter							
+Titus.1	Titus.3	letter							
+Phlm.1	Phlm.1	letter							
+Heb.1	Heb.13	letter							
+Jas.1	Jas.5	letter							
+1Pet.1	1Pet.5	letter							
+2Pet.1	2Pet.3	letter							
+1John.1	1John.5	letter							
+2John.1	2John.1	letter							
+3John.1	3John.1	letter							
+Jude.1	Jude.1	letter							
+Rev.1	Rev.22	vision					Visions received on Patmos ([Rev.1.9]); they are not dated events.	Các thị kiến tại {Patmos} ([Rev.1.9]); không phải những biến cố có niên đại.	wp-dating

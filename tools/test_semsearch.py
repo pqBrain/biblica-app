@@ -947,3 +947,25 @@ def test_named_paths_ignores_biblical_names(tmp_path):
     flt = S.Filters(lib_root=Path("/"))
     assert S.named_paths(con, "What does Paul say about the law?", flt) == []
     assert S.named_paths(con, "What does Quillfeather say about the law?", flt) == [S.rel(a)]
+
+
+def test_an_author_question_gives_the_named_list_full_weight():
+    sem = [(i, 1.0) for i in range(1, 8)]
+    named = [(50, 1.0)]
+    half = [c for c, _ in S.fuse_routed([], sem, 8, "none", False, named, {}, [])]
+    full = [c for c, _ in S.fuse_routed([], sem, 8, "none", False, named, {}, [], True)]
+    assert full.index(50) < half.index(50)
+    assert S.AUTHOR_WEIGHT == 1.0 and S.NAMED_WEIGHT == 0.5
+
+
+def test_named_author_is_a_family_name_not_a_title(monkeypatch):
+    monkeypatch.setattr(S, "book_names", lambda con, root=None: [("p", {"Marcus"}, "the parables")])
+    flt = S.Filters()
+    assert S.named_author(None, "Marcus commentary on the Gerasene demoniac", flt)
+    assert not S.named_author(None, "What do commentators say on the parables?", flt)
+
+
+def test_author_questions_name_their_author():
+    path = Path(__file__).resolve().parents[1] / "feedback" / "rag-eval" / "questions.author.jsonl"
+    qs = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
+    assert len(qs) == 24 and all(q["author"] in q["question"] for q in qs)

@@ -1,0 +1,77 @@
+before				god_1324	Luke.3.38
+before				adam_78	Luke.3.38
+before				seth_2504	Luke.3.38
+before				enos_1193	Luke.3.38
+before				cainan_534	Luke.3.37
+before				mahalaleel_1885	Luke.3.37
+before				jared_730	Luke.3.37
+before				enoch_1192	Luke.3.37
+before				methuselah_2042	Luke.3.37
+before				lamech_1809	Luke.3.36
+before				noah_2210	Luke.3.36
+before				shem_2613	Luke.3.36
+before				arphaxad_312	Luke.3.36
+before				cainan_535	Luke.3.36
+before				salah_2455	Luke.3.35
+before				eber_1030	Luke.3.35
+before				peleg_2308	Luke.3.35
+before				reu_2428	Luke.3.35
+before				serug_2503	Luke.3.35
+before				nahor_2142	Luke.3.34
+before				terah_2841	Luke.3.34
+same	abraham_58	Matt.1.2		abraham_58	Luke.3.34
+same	isaac_616	Matt.1.2		isaac_616	Luke.3.34
+same	israel_682	Matt.1.2		israel_682	Luke.3.34
+same	judah_1751	Matt.1.2		judah_1751	Luke.3.33
+same	pharez_2338	Matt.1.3	tamar_2821	pharez_2338	Luke.3.33
+same	hezron_1520	Matt.1.3		hezron_1520	Luke.3.33
+same	ram_2391	Matt.1.3		ram_2391	Luke.3.33
+same	amminadab_228	Matt.1.4		amminadab_228	Luke.3.33
+same	nahshon_2144	Matt.1.4		nahshon_2144	Luke.3.32
+same	salmon_2463	Matt.1.4		salmon_2463	Luke.3.32
+same	boaz_519	Matt.1.5	rachab_2385	boaz_519	Luke.3.32
+same	obed_2228	Matt.1.5	ruth_2450	obed_2228	Luke.3.32
+same	jesse_903	Matt.1.5		jesse_903	Luke.3.32
+same	david_994	Matt.1.6		david_994	Luke.3.31
+differ	solomon_2762	Matt.1.6	bathsheba_416	nathan_2152	Luke.3.31
+differ	rehoboam_2412	Matt.1.7		mattatha_1961	Luke.3.31
+differ	abijah_38	Matt.1.7		menan_1997	Luke.3.31
+differ	asa_318	Matt.1.7		melea_1992	Luke.3.31
+differ	jehoshaphat_808	Matt.1.8		eliakim_1088	Luke.3.30
+differ	jehoram_803	Matt.1.8		jonan_1690	Luke.3.30
+differ	uzziah_375	Matt.1.8		joseph_1719	Luke.3.30
+differ	jotham_1735	Matt.1.9		juda_1750	Luke.3.30
+differ	ahaz_118	Matt.1.9		simeon_2743	Luke.3.30
+differ	hezekiah_1512	Matt.1.9		levi_1822	Luke.3.29
+differ	manasseh_1930	Matt.1.10		matthat_1970	Luke.3.29
+differ	amon_236	Matt.1.10		jorim_1707	Luke.3.29
+differ	josiah_1730	Matt.1.10		eliezer_1123	Luke.3.29
+differ	jehoiachin_791	Matt.1.11		jose_1709	Luke.3.29
+differ				er_1211	Luke.3.28
+differ				elmodam_1175	Luke.3.28
+differ				cosam_957	Luke.3.28
+differ				addi_81	Luke.3.28
+differ				melchi_1988	Luke.3.28
+differ				neri_2185	Luke.3.27
+name	shealtiel_2456	Matt.1.12		salathiel_2457	Luke.3.27
+name	zerubbabel_3054	Matt.1.12		zorobabel_3106	Luke.3.27
+differ	abiud_56	Matt.1.13		rhesa_2438	Luke.3.27
+differ	eliakim_1087	Matt.1.13		joanna_1628	Luke.3.27
+differ	azor_559	Matt.1.13		juda_1749	Luke.3.26
+differ	sadoc_2454	Matt.1.14		joseph_1718	Luke.3.26
+differ	achim_65	Matt.1.14		semei_2488	Luke.3.26
+differ	eliud_1164	Matt.1.14		mattathias_1964	Luke.3.26
+differ	eleazar_1069	Matt.1.15		maath_1871	Luke.3.26
+differ	matthan_1968	Matt.1.15		nagge_2132	Luke.3.25
+differ	jacob_683	Matt.1.15		esli_1221	Luke.3.25
+differ				naum_2160	Luke.3.25
+differ				amos_239	Luke.3.25
+differ				mattathias_1963	Luke.3.25
+differ				joseph_1717	Luke.3.24
+differ				janna_724	Luke.3.24
+differ				melchi_1987	Luke.3.24
+differ				levi_1821	Luke.3.24
+differ				matthat_1969	Luke.3.24
+differ				heli_1484	Luke.3.23
+same	joseph_1715	Matt.1.16		joseph_1715	Luke.3.23
+same	jesus_905	Matt.1.16	mary_1938	jesus_905	Luke.3.23

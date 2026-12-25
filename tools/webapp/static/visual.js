@@ -3,12 +3,17 @@
    is asked of the server until the reader opens one. */
 import { apiCached } from './api.js';
 import { $, $$, esc } from './dom.js';
+import { drawGenealogy } from './genealogy.js';
 import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
 import { GOSPEL_VI, bk, osisLabel } from './text.js';
+import { drawTimeline } from './timeline.js';
 
-const KINDS = [['map', 'Map'], ['xref', 'Cross references'], ['par', 'Gospel parallels']];
+const KINDS = [['map', 'Map'], ['xref', 'Cross references'], ['par', 'Gospel parallels'], ['gen', 'Genealogy'], ['time', 'Timeline']];
 const GOSPELS = ['Matt', 'Mark', 'Luke', 'John'];
+/* Views whose text and Vietnamese wording AI drafted and the owner has not reviewed: each gets a line
+   saying so. Remove a view from this list once it is reviewed. */
+const UNREVIEWED = ['par', 'gen', 'time'];
 const href = (/** @type {string} */ osis) => '#/verse?ref=' + encodeURIComponent(osis);
 const label = (/** @type {string} */ osis) => esc(osisLabel(osis));
 
@@ -36,7 +41,14 @@ export function bindVisuals(ref, open, remember) {
       if (d.error) throw new Error(d.error);
       if (kind === 'map') drawMap(el, d, map);
       else if (kind === 'xref') drawArcs(el, d);
-      else drawParallels(el, d);
+      else if (kind === 'par') drawParallels(el, d);
+      else if (kind === 'gen') drawGenealogy(el, d);
+      else drawTimeline(el, d);
+      if (UNREVIEWED.includes(kind)) {
+        const note = el.appendChild(document.createElement('div'));
+        note.className = 'viz-foot';
+        note.textContent = tr('Draft written by AI, not yet reviewed by the library owner.');
+      }
     } catch (e) { if (shown === kind) setHTML(el, `<div class="viz-pad err">${esc(e.message)}</div>`); }
   };
   $$('[data-viz]', card).forEach(b => b.onclick = () => { const k = b.dataset.viz === shown ? '' : b.dataset.viz; remember(k); show(k); });

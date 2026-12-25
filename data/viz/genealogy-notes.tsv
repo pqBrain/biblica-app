@@ -1,0 +1,23 @@
+note	joseph_1715 jacob_683 heli_1484	Matt.1.16;Luke.3.23	Joseph’s father is Jacob in Matthew and Heli in Luke. The two lines are shown side by side; neither is merged into the other.
+note	mary_1938 heli_1484	Luke.3.23	Some read Luke’s line as Mary’s, with Heli as her father, and the source data does so too. The text names Joseph, so Heli is not drawn here as Mary’s father.
+note	jesus_905 joseph_1715 mary_1938	Matt.1.18-Matt.1.25;Luke.1.34-Luke.1.35;Luke.3.23	Matthew and Luke say Jesus was conceived by the Holy Spirit. Joseph is Mary’s husband, and Jesus is his son “as was supposed” (Luke).
+note	jesus_905 mary_1938 joseph_1715 james_719 joses_1721 jude_1756 simon_2747	Matt.13.55;Mark.6.3	James, Joses, Jude and Simon are called brothers of Jesus. The texts do not say whose sons they are, and churches read this differently (relatives, sons of Joseph, or sons of Mary and Joseph), so no parents are drawn for them.
+note	shealtiel_2456 salathiel_2457 zerubbabel_3054 zorobabel_3106 neri_2185 jehoiachin_791	1Chr.3.17;Matt.1.12;Luke.3.27	Shealtiel is a son of Jeconiah (Jehoiachin) in 1 Chronicles and Matthew, but a son of Neri in Luke. Whether Luke means the same Shealtiel and Zerubbabel is debated; they are kept apart here.
+note	zerubbabel_3054 pedaiah_2293 shealtiel_2456	1Chr.3.19;Ezra.3.2;Hag.1.1;Matt.1.12	Zerubbabel is the son of Pedaiah in 1 Chronicles, and of Shealtiel in Ezra, Haggai and Matthew.
+note	salah_2455 arphaxad_312 cainan_535	Gen.11.12;1Chr.1.18;Luke.3.36	Genesis and 1 Chronicles make Arpachshad the father of Shelah. Luke, like the Greek Genesis, puts Cainan between them.
+note	david_994 solomon_2762 nathan_2152	Matt.1.6;Luke.3.31	From David, Matthew follows his son Solomon and Luke his son Nathan.
+note	jehoram_803 uzziah_375 josiah_1730 jehoiachin_791	Matt.1.8;Matt.1.11;Matt.1.17;1Chr.3.11-1Chr.3.16	Matthew’s list skips generations (Ahaziah, Joash and Amaziah after Joram; Jehoiakim after Josiah) and counts fourteen in each of its three parts.
+note	asa_318 amon_236 ram_2391 amminadab_228 salmon_2463	Matt.1.7-Matt.1.10;Luke.3.32-Luke.3.33	The names here follow the King James text of the source data. The critical Greek text reads Asaph and Amos in Matthew, Sala for Salmon in Luke, and Admin and Arni where the King James has Aram.
+note	abijah_38 maachah_1841	1Kgs.15.2;2Chr.13.2	Abijah’s mother is Maacah daughter of Abishalom in 1 Kings, but Micaiah daughter of Uriel in 2 Chronicles.
+note	kish_1784 ner_2181 saul_2478	1Sam.9.1;1Sam.14.51;1Chr.8.33;1Chr.9.39	Kish, Saul’s father, is a son of Abiel in 1 Samuel, but a son of Ner in 1 Chronicles.
+alt	joseph_1715 heli_1484	Luke.3.23	stop
+alt	zerubbabel_3054 shealtiel_2456	Ezra.3.2;Hag.1.1;Matt.1.12	differs
+alt	salah_2455 arphaxad_312	Gen.11.12;1Chr.1.18	differs
+alt	uzziah_375 jehoram_803	Matt.1.8	gap
+alt	jehoiachin_791 josiah_1730	Matt.1.11	gap
+main	joseph_1715	Matt.1.16	
+main	zerubbabel_3054	1Chr.3.19	
+main	salah_2455	Luke.3.35-Luke.3.36	
+main	uzziah_375	2Kgs.14.21;1Chr.3.12	
+main	jehoiachin_791	2Kgs.24.6;1Chr.3.16	
+main	jesus_905	Matt.1.16;Luke.3.23	

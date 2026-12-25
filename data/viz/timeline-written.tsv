@@ -1,0 +1,79 @@
+from	to	start	end	form	note_en	note_vi	src
+Gen.1	Gen.50	-600	-401	cent	Final editing; the traditions are older.	Lần biên soạn cuối; các truyền thống cổ hơn.	usccb-gen
+Exod.1	Exod.40				Material of several periods; no agreed date.	Chất liệu thuộc nhiều thời; không có niên đại được đồng thuận.	wp-dating
+Lev.1	Lev.27	-587	-587	after	In the exile or later.	Trong hoặc sau lưu đày.	wp-dating
+Num.1	Num.36				A priestly reworking of older material; no agreed date.	Bản biên soạn của giới tư tế từ chất liệu cổ hơn; không có niên đại được đồng thuận.	wp-dating
+Deut.1	Deut.34	-800	-501	cent	Over some three centuries, to the exile and beyond.	Qua chừng ba thế kỷ, đến thời lưu đày và sau đó.	usccb-deut
+Josh.1	Josh.24	-700	-501	cent	Usually two editions, before and during the exile.	Thường cho là hai lần biên soạn, trước và trong lưu đày.	wp-dating;usccb-josh
+Judg.1	Judg.21	-700	-501	cent	Usually two editions, before and during the exile.	Thường cho là hai lần biên soạn, trước và trong lưu đày.	wp-dating
+1Sam.1	1Sam.31	-700	-501	cent	Usually two editions, before and during the exile.	Thường cho là hai lần biên soạn, trước và trong lưu đày.	wp-dating
+2Sam.1	2Sam.24	-700	-501	cent	Usually two editions, before and during the exile.	Thường cho là hai lần biên soạn, trước và trong lưu đày.	wp-dating
+1Kgs.1	1Kgs.22	-700	-501	cent	Usually two editions, before and during the exile.	Thường cho là hai lần biên soạn, trước và trong lưu đày.	wp-dating
+2Kgs.1	2Kgs.25	-700	-501	cent	Usually two editions, before and during the exile.	Thường cho là hai lần biên soạn, trước và trong lưu đày.	wp-dating
+1Chr.1	1Chr.29	-400	-250	about			wp-dating
+2Chr.1	2Chr.36	-400	-250	about			wp-dating
+Ezra.1	Ezra.10	-300	-200	about	Final form, perhaps this late; uncertain.	Hình thức cuối, có thể muộn đến thời này; không chắc.	wp-dating
+Neh.1	Neh.13	-300	-200	about	Final form, perhaps this late; uncertain.	Hình thức cuối, có thể muộn đến thời này; không chắc.	wp-dating
+Ruth.1	Ruth.4	-538	-333	about	Commonly the Persian period; others argue for the early monarchy.	Thường cho là thời {Persia}; người khác cho là đầu thời quân chủ.	wp-dating;usccb-ruth
+Tob.1	Tob.14	-225	-175	about			wp-dating;usccb-tob
+Jdt.1	Jdt.16	-150	-100	about			wp-dating;usccb-jdt
+Esth.1	Esth.16	-400	-201	cent	The Hebrew book; the Greek additions are of the late 2nd or early 1st century.	Sách tiếng {Hebrew}; các phần thêm tiếng Hy Lạp thuộc cuối thế kỷ 2 hoặc đầu thế kỷ 1.	wp-dating;wp-esther
+1Macc.1	1Macc.16	-100	-100	about			usccb-1macc;wp-dating
+2Macc.1	2Macc.15	-124	-100	about	If the first letter belongs to the book, not before 124.	Nếu thư thứ nhất thuộc về sách, không trước năm 124.	wp-2macc;wp-dating
+Job.1	Job.42	-600	-301	cent			wp-dating
+Ps.1	Ps.151				Many centuries, before and after the exile; most single psalms cannot be dated.	Trải nhiều thế kỷ, trước và sau lưu đày; phần lớn các thánh vịnh không thể đặt niên đại riêng.	wp-dating
+Prov.1	Prov.31				Collections of several times; not datable.	Các sưu tập thuộc nhiều thời; không đặt niên đại được.	wp-dating
+Eccl.1	Eccl.12	-450	-180	about			wp-dating
+Song.1	Song.8	-500	-500	after	Any time after the 6th century.	Bất cứ lúc nào sau thế kỷ 6.	wp-dating
+Wis.1	Wis.19	-50	50	cent	Written in Greek.	Viết bằng tiếng Hy Lạp.	wp-dating
+Sir.1	Sir.51	-196	-175	about	The author’s grandson, who came to Egypt in 132, translated it into Greek.	Cháu của tác giả, đến {Egypt} năm 132, đã dịch sang tiếng Hy Lạp.	usccb-sir;wp-sirach
+Isa.1	Isa.39	-800	-701	cent	For the oldest parts; the collection grew for centuries.	Cho những phần cổ nhất; tuyển tập còn lớn thêm nhiều thế kỷ.	wp-dating;wp-isaiah
+Isa.40	Isa.55	-550	-539	about			wp-isaiah
+Isa.56	Isa.66	-538	-538	after			wp-isaiah
+Jer.1	Jer.52	-600	-101	cent	From the prophet’s words to the last edition: the Greek text keeps an earlier form than the Hebrew.	Từ lời ngôn sứ đến lần biên soạn cuối: bản Hy Lạp giữ hình thức sớm hơn bản {Hebrew}.	wp-dating
+Lam.1	Lam.5	-586	-586	after			wp-dating
+Bar.1	Bar.6	-200	-101	cent			wp-dating;wp-baruch
+Ezek.1	Ezek.48	-593	-571	about	The dated visions; later editing is widely accepted.	Các thị kiến có ghi ngày; nhiều người nhận có biên soạn về sau.	wp-dating
+Dan.1	Dan.6	-300	-175	about	The tales may be older than the collection. The prayer and song in chapter 3 are Greek additions.	Các truyện có thể cổ hơn tuyển tập. Lời cầu nguyện và thánh ca ở chương 3 là phần thêm tiếng Hy Lạp.	wp-daniel
+Dan.7	Dan.12	-167	-164	about			wp-daniel
+Dan.13	Dan.14				Known in Greek only; no agreed date.	Chỉ còn bằng tiếng Hy Lạp; không có niên đại được đồng thuận.	wp-dating;wp-daniel
+Hos.1	Hos.14	-800	-701	cent			wp-dating
+Joel.1	Joel.4	-538	-538	after	Persian or Hellenistic period.	Thời {Persia} hoặc Hy Lạp hoá.	wp-dating
+Amos.1	Amos.9	-800	-701	cent			wp-dating
+Obad.1	Obad.1	-586	-586	after			wp-dating
+Jonah.1	Jonah.4	-538	-538	after			usccb-jonah;wp-dating
+Mic.1	Mic.7	-750	-700	about			wp-dating
+Nah.1	Nah.3	-612	-612	before			wp-dating
+Hab.1	Hab.3	-605	-605	about			wp-dating
+Zeph.1	Zeph.3	-640	-609	about			wp-dating
+Hag.1	Hag.2	-520	-520	about			wp-dating
+Zech.1	Zech.8	-520	-520	about			wp-dating
+Zech.9	Zech.14	-500	-201	cent			wp-dating;wp-zechariah
+Mal.1	Mal.4	-500	-401	cent			wp-dating
+Matt.1	Matt.28	80	90	about			wp-dating
+Mark.1	Mark.16	65	73	about			wp-dating
+Luke.1	Luke.24	80	90	about			wp-dating
+John.1	John.21	90	100	about			wp-dating
+Acts.1	Acts.28	80	90	about	Some prefer the early 2nd century.	Có người chọn đầu thế kỷ 2.	wp-dating
+Rom.1	Rom.16	57	58	about			wp-dating
+1Cor.1	1Cor.16	53	57	about			wp-dating
+2Cor.1	2Cor.13	55	58	about			wp-dating
+Gal.1	Gal.6	48	55	or	It depends on whether the letter went to southern (48) or northern Galatia (55).	Tuỳ thư gửi cho miền nam (48) hay miền bắc {Galatia} (55).	wp-dating
+Eph.1	Eph.6	80	90	about	If Paul did not write it himself; if he did, in the 60s at the latest.	Nếu không do chính {Paul} viết; nếu do ông, muộn nhất là thập niên 60.	wp-dating;wp-paul
+Phil.1	Phil.4	54	55	about	From an imprisonment, perhaps in Ephesus.	Viết trong tù, có lẽ ở {Ephesus}.	wp-dating
+Col.1	Col.4	62	70	or	62 if by Paul, else after 70.	62 nếu do {Paul} viết, nếu không thì sau năm 70.	wp-dating
+1Thess.1	1Thess.5	51	51	about	Usually held to be the oldest writing of the New Testament.	Thường được coi là bản văn cổ nhất của Tân Ước.	wp-dating
+2Thess.1	2Thess.3	51	70	or	51 if by Paul, else after 70.	51 nếu do {Paul} viết, nếu không thì sau năm 70.	wp-dating
+1Tim.1	1Tim.6	100	100	about	If Paul did not write it himself; if he did, in the 60s at the latest.	Nếu không do chính {Paul} viết; nếu do ông, muộn nhất là thập niên 60.	wp-dating;wp-paul
+2Tim.1	2Tim.4	100	100	about	If Paul did not write it himself; if he did, in the 60s at the latest.	Nếu không do chính {Paul} viết; nếu do ông, muộn nhất là thập niên 60.	wp-dating;wp-paul
+Titus.1	Titus.3	100	100	about	If Paul did not write it himself; if he did, in the 60s at the latest.	Nếu không do chính {Paul} viết; nếu do ông, muộn nhất là thập niên 60.	wp-dating;wp-paul
+Phlm.1	Phlm.1	54	55	about	From an imprisonment, perhaps in Ephesus.	Viết trong tù, có lẽ ở {Ephesus}.	wp-dating
+Heb.1	Heb.13	80	90	about			wp-dating
+Jas.1	Jas.5	65	85	about			wp-dating
+1Pet.1	1Pet.5	75	90	about			wp-dating
+2Pet.1	2Pet.3	110	110	about			wp-dating
+1John.1	1John.5	90	110	about			usccb-1john;wp-dating
+2John.1	2John.1	90	110	about			wp-dating
+3John.1	3John.1	90	110	about			wp-dating
+Jude.1	Jude.1				Uncertain; before 2 Peter, which uses it.	Không chắc; trước 2 {Peter}, thư đã dùng thư này.	wp-dating
+Rev.1	Rev.22	95	95	about			wp-dating

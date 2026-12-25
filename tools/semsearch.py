@@ -1622,6 +1622,12 @@ def book_names(con, lib_root: Path | None = None) -> list[tuple[str, set[str], s
     return _NAMES[key]
 
 
+def named_author(con, query: str, flt: Filters) -> bool:
+    """The query holds an author's family name, not only words of a book's title."""
+    return any(re.search(r"\b" + re.escape(f) + r"\b", query)
+               for _, fams, _ in book_names(con, flt.lib_root) for f in fams)
+
+
 def named_paths(con, query: str, flt: Filters) -> list[str]:
     """Files whose author's family name (as a capitalised word) or short title is in the
     query: "In Jacobsen's Mark …", "Nel commentario «Marco. Vangelo di una notte» …"."""
@@ -1650,11 +1656,12 @@ def rrf(lists: list[list[tuple[int, float]]], k: int, rrf_k: int = RRF_K,
 # named 1.0): on the 40 questions outside Mark and Matthew the two lists pulled results down.
 LEX_WEIGHT = {"strong": 0.5, "weak": 0.25}    # the lexical list
 NAMED_WEIGHT = 0.5                            # the named-books list (times the router's `named`)
+AUTHOR_WEIGHT = 1.0                           # the same list when the query names an author (decision 0171)
 
 
 def fuse(lex: list[tuple[int, float]], sem: list[tuple[int, float]], k: int, strength: str,
          foreign: bool = False, named: list[tuple[int, float]] | None = None,
-         ) -> list[tuple[int, float]]:
+         author: bool = False) -> list[tuple[int, float]]:
     """Hybrid ranking (P6.0f, decision 0031).
 
     - Foreign query (Vietnamese, or a language filter unlike the question) or no rg terms:
@@ -1668,7 +1675,7 @@ def fuse(lex: list[tuple[int, float]], sem: list[tuple[int, float]], k: int, str
     else:
         base = rrf([lex, sem], max(len(lex), len(sem), k) * 2, weights=[LEX_WEIGHT[strength], 1.0])
     if named:
-        return rrf([base, named], k, weights=[1.0, NAMED_WEIGHT])
+        return rrf([base, named], k, weights=[1.0, AUTHOR_WEIGHT if author else NAMED_WEIGHT])
     return base[:k]
 
 
@@ -1769,7 +1776,7 @@ def verse_legs(con, plan: list[Term], flt: Filters, n: int, want: dict) -> list[
 
 def fuse_routed(lex: list[tuple[int, float]], sem: list[tuple[int, float]], k: int, strength: str,
                 foreign: bool, named: list[tuple[int, float]] | None, knobs: dict,
-                extra: list[tuple[list, float]]) -> list[tuple[int, float]]:
+                extra: list[tuple[list, float]], author: bool = False) -> list[tuple[int, float]]:
     """`fuse` with the router's knobs: `weak` replaces the words-only lexical weight (0 drops
     the lexical list), `named` the named-books weight (default 1), then the verse-index legs
     are RRF-fused with the result (weight 1)."""
@@ -1783,7 +1790,7 @@ def fuse_routed(lex: list[tuple[int, float]], sem: list[tuple[int, float]], k: i
     else:
         base = rrf([lex, sem], max(len(lex), len(sem), k) * 2, weights=[w[strength], 1.0])
     if named and knobs.get("named", 1.0):
-        base = rrf([base, named], max(k, 2 * len(named)), weights=[1.0, NAMED_WEIGHT * knobs.get("named", 1.0)])
+        base = rrf([base, named], max(k, 2 * len(named)), weights=[1.0, (AUTHOR_WEIGHT if author else NAMED_WEIGHT) * knobs.get("named", 1.0)])
     if extra:
         return rrf([base[:max(k, len(sem))]] + [l for l, _ in extra], k,
                    weights=[1.0] + [x for _, x in extra])
@@ -2389,6 +2396,7 @@ def _hybrid(con, emb, query: str, n: int, k: int, flt: Filters, timing: dict | N
     skip_lex = knobs.get("weak", 0.5) == 0 and lexical_strength(plan) == "weak"
     files = lexical_files(con, plan, flt) if plan and not foreign and not skip_lex else []
     paths = named_paths(con, query, flt)
+    author = bool(paths) and named_author(con, query, flt)
     fpaths = flt.paths(con) if files and lex_kind == "fts5" else None
     db = _db_file(con) if files and parallel else ""
     t0 = _add(timing, "plan", t0)
@@ -2453,7 +2461,7 @@ def _hybrid(con, emb, query: str, n: int, k: int, flt: Filters, timing: dict | N
         for st_, v in lt.items():
             timing[st_] = timing.get(st_, 0.0) + v
     if not router:
-        out = fuse(lex, sem, k, lexical_strength(plan), foreign, named)
+        out = fuse(lex, sem, k, lexical_strength(plan), foreign, named, author)
     else:
         if vfut is not None:
             try:
@@ -2463,7 +2471,7 @@ def _hybrid(con, emb, query: str, n: int, k: int, flt: Filters, timing: dict | N
         else:
             extra = verse_legs(con, plan, flt, n, knobs) if want_verse else []
         t0 = _add(timing, "verse", t0)
-        out = fuse_routed(lex, sem, k, lexical_strength(plan), foreign, named, knobs, extra)
+        out = fuse_routed(lex, sem, k, lexical_strength(plan), foreign, named, knobs, extra, author)
     _add(timing, "fuse", t0)
     return out
 
