@@ -61,8 +61,8 @@ export function satellite(svg, layer) {
   const credit = document.createElement('small');
   credit.className = 'viz-credit';
   credit.textContent = CREDIT;
+  credit.hidden = true;                       // it and the picture colours wait for the first picture
   map?.append(credit);
-  map?.classList.add('sat');
   /** @type {Map<string, SVGImageElement>} */
   const shown = new Map();
   /** @type {Set<string>} */
@@ -93,15 +93,16 @@ export function satellite(svg, layer) {
           img.setAttribute('preserveAspectRatio', 'none');
           img.dataset.z = String(l);
           img.addEventListener('load', () => {
-            came++;
-            if (came === 1) { map?.classList.add('sat'); credit.hidden = false; }
+            if (++came > 1) return;
+            map?.classList.add('sat');
+            credit.hidden = false;
           });
           img.addEventListener('error', () => {
             img.remove();
             shown.delete(k);
             missing.add(k);
             setTimeout(() => missing.delete(k), RETRY);
-            if (++failed >= GIVE_UP && !came) { map?.classList.remove('sat'); credit.hidden = true; }
+            failed++;
           });
           img.setAttribute('href', `${TILES}${k}.jpg`);
           const above = [...layer.children].find(c => Number(/** @type {SVGElement} */ (c).dataset.z) > l);

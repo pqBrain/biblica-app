@@ -102,6 +102,16 @@ def test_satellite_pictures_come_from_the_free_service_with_its_credit(open_page
     assert 0 < len(zooms) <= 2, zooms
 
 
+def test_the_drawn_map_keeps_its_colours_while_no_picture_has_come(open_page):
+    p = open_page()
+    p.page.route("https://tiles.maps.eox.at/**", lambda r: None)      # neither a picture nor an error
+    page = p.go("#/visual")                 # a page opened on the map would never finish loading
+    page.evaluate("location.hash = '#/visual?view=map&item=Jerusalem@Josh.10.1'")
+    expect(page.locator(".viz-sat image").first).to_be_attached()
+    expect(page.locator(".vpl .viz-map:not(.sat)")).to_be_visible()
+    expect(page.locator(".viz-credit")).to_be_hidden()
+
+
 def test_the_drawn_map_shows_when_the_picture_service_is_silent(open_page):
     p = open_page()
     p.page.route("https://tiles.maps.eox.at/**", lambda r: r.abort())
