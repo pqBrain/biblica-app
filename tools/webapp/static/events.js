@@ -4,7 +4,7 @@
 import { esc } from './dom.js';
 import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
-import { jumps, readLinks } from './pick.js';
+import { bibleHref, readLinks } from './pick.js';
 import { mapFrame, stepMap } from './stepmap.js';
 import { osisLabel } from './text.js';
 
@@ -40,12 +40,7 @@ export function drawEvents(el, d, map, item, only) {
   const list = [...card.querySelectorAll('.vj-list button')];
   const head = /** @type {Element} */ (card.querySelector('.vj-step b'));
   const now = /** @type {Element} */ (card.querySelector('.ve-now'));
-  // with the box ticked a tap on a step, in the list or on the map, goes to the commentaries,
-  // like every picture of this page
-  const tap = (/** @type {number} */ i) => {
-    if (jumps()) location.hash = '#/verse?ref=' + encodeURIComponent(events[i].refs[0]);
-    else { choose(i); now.scrollIntoView({ block: 'nearest' }); }
-  };
+  const tap = (/** @type {number} */ i) => { choose(i); now.scrollIntoView({ block: 'nearest' }); };
   const chart = spots.length ? stepMap(card, spots, i => tap(spots[i].k)) : null;
   let at = 0;
   /** @param {number} i */
@@ -57,7 +52,7 @@ export function drawEvents(el, d, map, item, only) {
     const people = e.people.map((/** @type {any[]} */ p) => { const who = esc((UILANG === 'vi' && p[2]) || p[1]); return p[0] ? `<a href="${link({ view: 'gen', item: p[0] })}">${who}</a>` : who; }).join(', ');
     const places = e.places.map((/** @type {any} */ p) => p.key ? `<a href="${link({ view: 'map', item: p.key })}">${esc(name(p))}</a>` : esc(name(p))).join(', ');
     setHTML(now, `<h2>${esc(title(e))}</h2>
-      <p>${e.refs.map((/** @type {string} */ r) => `<a href="#/verse?ref=${encodeURIComponent(r)}">${esc(osisLabel(r))}</a>`).join(' · ')}</p>
+      <p>${e.refs.map((/** @type {string} */ r) => `<a href="${esc(bibleHref(r))}">${esc(osisLabel(r))}</a>`).join(' · ')}</p>
       ${people ? `<p><span class="mute">${tr('Who takes part')}:</span> ${people}</p>` : ''}
       <p><span class="mute">${tr('Where')}:</span> ${places || tr('no place on the map')}</p>
       <p class="ve-read">${readLinks(e.refs[0])}</p>`);

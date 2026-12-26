@@ -37,6 +37,12 @@ The cross references are plain text in parts under 1 MB, sorted by source verse,
 
 `map.json` shows today's coastlines, and lakes such as the Dead Sea in their present shape.
 
+Satellite tiles and photos of places are not here: `tools/corpus/build_media.py` puts them in one SQLite file
+(decision 0187) that the app reads from the path in `BIBLICA_VIZ_MEDIA`. Sources: NASA Blue Marble through GIBS
+(public domain); Copernicus Sentinel-2 L2A from the public AWS archive (free to use, credit "Copernicus Sentinel
+data"), with the scenes used listed in `media_scenes.json`; photos from Wikimedia Commons as named by
+OpenBible.info, each with its author and licence in the file.
+
 The timeline tables (`timeline-*.tsv`) are written by hand and read by `tools/viz_timeline.py`; `tools/test_viz_timeline.py`
 checks that every chapter of the 73 books has one row and every date a source. Rules: years are signed (-587 is
 587 BCE; there is no year 0); `form` says how to read them (`exact`, `about`, `or`, `after`, `before`, `cent`); a row

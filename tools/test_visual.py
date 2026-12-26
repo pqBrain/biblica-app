@@ -169,3 +169,14 @@ def test_a_passage_names_its_events_and_journey_and_the_holy_spirit_has_no_profi
     assert V.visual("Acts", (13, 1), (13, 12))["journey"] == "first"
     known = {p[0] for p in V.G.catalogue()}
     assert all(p[0] in known or p[:2] == ["", "Holy Spirit"] for e in events.values() for p in e["people"])
+
+
+def test_the_family_tree_is_one_line_to_jesus_with_every_branch_under_it():
+    t = V.catalogue("tree")
+    trunk, matthew, luke, end = (t["spine"][k] for k in ("trunk", "matthew", "luke", "end"))
+    assert t["people"][trunk[0][0]][0] == "Adam" and end[-1][0] == "jesus_905" and end[-1][3] == "mary_1938"
+    spine = [r[0] for r in trunk + matthew + luke + end]
+    assert len(spine) == len(set(spine))
+    below = [c for kids in t["kids"].values() for c in kids]
+    assert len(below) == len(set(below)) and not set(below) & set(spine)
+    assert set(t["people"]) >= set(spine) | set(below)

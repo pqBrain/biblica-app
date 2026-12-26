@@ -4,7 +4,8 @@ import { esc } from './dom.js';
 import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
 import { picker, readLinks } from './pick.js';
-import { COS, mapFrame, stepMap } from './stepmap.js';
+import { mapFrame, stepMap } from './stepmap.js';
+import { px, py } from './geo.js';
 import { osisLabel } from './text.js';
 
 const TITLES = /** @type {Record<string, string>} */ ({ first: 'First journey', second: 'Second journey', third: 'Third journey', rome: 'Voyage to Rome' });
@@ -14,7 +15,7 @@ export function drawJourneys(el, d, map, item) {
   const j = d.journeys.find((/** @type {any} */ x) => x.id === item) || d.journeys[0];
   const stops = /** @type {any[]} */ (j.stops);
   const name = (/** @type {any} */ s) => UILANG === 'vi' ? s.name : s.en;
-  const legs = j.legs.map((/** @type {number[][]} */ l) => `<path class="vj-leg" d="M${l.map(([x, y]) => `${x * COS} ${-y}`).join('L')}" vector-effect="non-scaling-stroke"/>`).join('');
+  const legs = j.legs.map((/** @type {number[][]} */ l) => `<path class="vj-leg" d="M${l.map(([x, y]) => `${px(x)} ${py(y).toFixed(4)}`).join('L')}" vector-effect="non-scaling-stroke"/>`).join('');
   setHTML(el, `<section class="card viz"><div class="vj-tabs" role="group">${d.journeys.map((/** @type {any} */ x) =>
       `<a href="#/visual?${new URLSearchParams({ view: 'way', item: x.id })}"${x === j ? ' aria-current="true"' : ''}>${tr(TITLES[x.id])}</a>`).join('')}</div>
     <div class="vj-step"><button type="button" class="btn small" data-step="-1">◀ ${tr('Previous')}</button><b aria-live="polite"></b><button type="button" class="btn small" data-step="1">${tr('Next')} ▶</button></div>

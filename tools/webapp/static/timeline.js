@@ -4,11 +4,10 @@
 import { esc } from './dom.js';
 import { safeUrl, setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
-import { picker, readLinks } from './pick.js';
+import { bibleHref, picker, readLinks } from './pick.js';
 import { osisLabel } from './text.js';
 
-const href = (/** @type {string} */ osis) => '#/verse?ref=' + encodeURIComponent(osis);
-const link = (/** @type {string} */ osis) => `<a href="${href(osis)}">${esc(osisLabel(osis))}</a>`;
+const link = (/** @type {string} */ osis) => `<a href="${bibleHref(osis)}">${esc(osisLabel(osis))}</a>`;
 const field = (/** @type {any} */ r, /** @type {string} */ k) => (UILANG === 'vi' && r[k + '_vi']) || r[k] || '';
 
 /* ---------- years: -587 is 587 BCE; there is no year 0 ---------- */
@@ -86,7 +85,7 @@ export function drawTimeline(el, d) {
   const periods = t.periods.map((/** @type {any} */ p, /** @type {number} */ i) => band(p.ref, field(p, 'title'), when({ ...p, form: 'about' }), x(p.start), x(p.end), (i % 2 ? ' alt' : '') + (on(p) ? ' on' : ''))).join('');
   /* the names of the lit periods in words: on a phone the bands are too narrow for them */
   const lit = t.periods.filter(on);
-  const names = lit.length && lit.length < 4 ? `<div class="viz-tl-lit">${lit.map((/** @type {any} */ p) => `<a href="${href(p.ref)}">${esc(field(p, 'title'))}</a> ${esc(when({ ...p, form: 'about' }))}`).join(' · ')}</div>` : '';
+  const names = lit.length && lit.length < 4 ? `<div class="viz-tl-lit">${lit.map((/** @type {any} */ p) => `<a href="${bibleHref(p.ref)}">${esc(field(p, 'title'))}</a> ${esc(when({ ...p, form: 'about' }))}`).join(' · ')}</div>` : '';
   const ticks = TICKS.map((y, i) => `<span class="viz-tl-tick${i % 2 ? '' : ' minor'}" style="left:${pc(x(y))}">${y === 1 ? tr('1 CE') : -y}</span>`).join('');
   const told = t.passages.map((/** @type {any} */ r) => mark(r, 'viz-tl-told', `${part(r)}: ${when(r)}`)).join('');
   const wrote = t.written.map((/** @type {any} */ r) => mark(r, 'viz-tl-wrote', `${tr('Writing')}: ${when(r)}`)).join('');

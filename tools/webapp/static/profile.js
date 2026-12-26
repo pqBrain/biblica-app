@@ -5,6 +5,7 @@ import { esc } from './dom.js';
 import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
 import { bk, osisLabel } from './text.js';
+import { bibleHref } from './pick.js';
 
 const link = (/** @type {Record<string, string>} */ q) => '#/visual?' + new URLSearchParams(q);
 
@@ -21,7 +22,7 @@ export async function drawProfile(el, kind, key, name) {
   }
   const verse = (/** @type {string} */ v) => {
     const [, c, n] = v.split('.');
-    return `<a href="#/verse?ref=${encodeURIComponent(v)}" title="${esc(osisLabel(v))}">${c}${UILANG === 'vi' ? ',' : ':'}${n}</a>`;
+    return `<a href="${esc(bibleHref(v))}" title="${esc(osisLabel(v))}">${c}${UILANG === 'vi' ? ',' : ':'}${n}</a>`;
   };
   const chips = (/** @type {string} */ title, /** @type {string[]} */ list) =>
     list.length ? `<h4>${title}</h4><div class="vp-chips">${list.join('')}</div>` : '';

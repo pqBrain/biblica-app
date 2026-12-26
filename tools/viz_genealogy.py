@@ -220,6 +220,49 @@ def namesakes(query: str) -> list[dict]:
     return [_who(p, vi) for p in _namesakes(table)[name]] if name else []
 
 
+def tree() -> dict:
+    """The one tree from Adam to Jesus:
+
+    spine   trunk (Adam to David), matthew and luke (the two lines from David on), end (Joseph,
+            Jesus): [id, verse that lists them in Matthew, in Luke, mother the genealogy names]
+    same    [[index in matthew, index in luke]] of the men both lines name under two spellings
+    kids    {id: [children off the spine]} of the spine and, on down, of their descendants
+    people  {id: [English name, Vietnamese name or "", gender, first verse]} of all of them
+    """
+    d = _data()
+    spine: dict[str, list] = {"trunk": [], "matthew": [], "luke": [], "end": []}
+    same: list[list[int]] = []
+    forked = False
+    for kind, matt, mref, mother, luke, lref in d["lines"]:
+        if kind in ("differ", "name"):
+            forked = True
+            if kind == "name":
+                same.append([len(spine["matthew"]), len(spine["luke"])])
+            if matt:
+                spine["matthew"].append([matt, mref, "", mother])
+            if luke:
+                spine["luke"].append([luke, "", lref, ""])
+        elif luke and luke != "god_1324":
+            spine["end" if forked else "trunk"].append([luke, mref, lref, mother])
+    on = {row[0] for part in spine.values() for row in part}
+    father_of = {p: x[2] for p, x in d["people"].items()}
+    kids: dict[str, list[str]] = {}
+    todo, seen = [row[0] for part in spine.values() for row in part], set(on)
+    while todo:
+        p = todo.pop(0)
+        # a child hangs under the father, or under the mother when no father is recorded
+        own = [c for c, _ in d["kids"].get(p, []) if c not in seen and (father_of[c] in (p, "") or father_of[c] not in d["people"])]
+        if own:
+            kids[p] = own
+            seen.update(own)
+            todo.extend(own)
+    vi = _vietnamese(str(N.table_path() or ""))
+    shown = seen | {row[3] for part in spine.values() for row in part if row[3]}
+    people = {p: [d["people"][p][0], vi.get(p, ""), d["people"][p][1], d["people"][p][5]]
+              for p in shown if p in d["people"]}
+    return {"spine": spine, "same": same, "kids": kids, "people": people}
+
+
 def person(pid: str) -> dict | None:
     """The genealogy of one person of the catalogue, shaped as genealogy()'s answer."""
     d = _data()

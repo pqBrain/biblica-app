@@ -8,8 +8,10 @@ import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
 import { GOSPEL_VI, bk, osisLabel } from './text.js';
 import { drawJourneys } from './journeys.js';
-import { picker, readLinks } from './pick.js';
+import { bibleHref, picker, readLinks } from './pick.js';
 import { drawTimeline } from './timeline.js';
+import { drawTree } from './tree.js';
+import { handle, media, outline, px, py, satellite } from './geo.js';
 
 export { drawArcs, drawGenealogy, drawMap, drawParallels, drawTimeline };
 export const KINDS = [['map', 'Places'], ['event', 'Events'], ['way', 'Paul’s journeys'], ['xref', 'Cross references'], ['par', 'Gospel parallels'], ['gen', 'People'], ['time', 'Timeline']];
@@ -17,7 +19,6 @@ const GOSPELS = ['Matt', 'Mark', 'Luke', 'John'];
 /* Views whose text and Vietnamese wording AI drafted and the owner has not reviewed: each gets a line
    saying so. Remove a view from this list once it is reviewed. */
 const UNREVIEWED = ['event', 'par', 'gen', 'time'];
-const href = (/** @type {string} */ osis) => '#/verse?ref=' + encodeURIComponent(osis);
 /* Daniel 3 after verse 23 is numbered as the Aramaic here; Catholic Bibles read it 3,91-97. */
 const catholic = (/** @type {string} */ osis) => osis.replace(/Dan\.3\.(\d+)/g, (m, v) => Number(v) >= 24 ? `Dan.3.${Number(v) + 67}` : m);
 const label = (/** @type {string} */ osis) => esc(osisLabel(catholic(osis)));
@@ -48,10 +49,10 @@ export async function drawVisual(el, ref, kind) {
       if (told) draftNote(/** @type {Element} */ (el.firstElementChild), kind);
       return;
     }
-    if (kind === 'map') drawMap(el, d, map);
+    if (kind === 'map') await drawMap(el, d, map);
     else if (kind === 'xref') drawArcs(el, d);
     else if (kind === 'par') drawParallels(el, d);
-    else if (kind === 'gen') drawGenealogy(el, d);
+    else if (kind === 'gen') await drawFamilies(el, d, ref);
     else drawTimeline(el, d);
     draftNote(el, kind);
   } catch (e) {
@@ -60,27 +61,36 @@ export async function drawVisual(el, ref, kind) {
   }
 }
 
-/* ---------- map ---------- */
-const COS = Math.cos(33 * Math.PI / 180);
-const px = (/** @type {number} */ lon) => lon * COS;
-const py = (/** @type {number} */ lat) => -lat;
+/* The tree opened at the passage, and under it, folded, the families of the people named there.
+   A passage whose people are not in the tree (Peter, Zebedee's sons) shows the families alone. */
+async function drawFamilies(/** @type {Element} */ el, /** @type {any} */ d, /** @type {string} */ ref) {
+  const family = await apiCached('/api/visual', { list: 'tree' });
+  if (!el.isConnected) return;
+  const g = d.genealogy;
+  if (family.error || !g || ![...g.named, ...g.alone].some((/** @type {string} */ id) => family.people[id])) { drawGenealogy(el, d); return; }
+  setHTML(el, `<div class="vz-tree"></div><details class="vz-families"><summary>${tr('Families of the people of this passage')}</summary><div></div></details>`);
+  drawTree(/** @type {Element} */ (el.querySelector('.vz-tree')), family, { ref });
+  drawGenealogy(/** @type {Element} */ (el.querySelector('.vz-families > div')), d);
+}
 
-function drawMap(/** @type {Element} */ el, /** @type {any} */ d, /** @type {any} */ map) {
+/* ---------- map ---------- */
+async function drawMap(/** @type {Element} */ el, /** @type {any} */ d, /** @type {any} */ map) {
   if (!d.places.length) { setHTML(el, `<div class="viz-pad mute">${tr('No place is named in this passage.')}</div>`); return; }
   const name = (/** @type {any} */ p) => UILANG === 'vi' ? p.name : p.en;
-  const shapes = (/** @type {string[]} */ list, /** @type {string} */ cls, /** @type {boolean} */ closed) =>
-    `<path class="${cls}" d="${list.map(s => 'M' + s.split(' ').join('L') + (closed ? 'Z' : '')).join('')}" vector-effect="non-scaling-stroke"/>`;
+  const m = await media();
+  if (!el.isConnected) return;
   setHTML(el, `<div class="viz-map"><svg role="img" aria-label="${tr('Map of the places of this passage')}">
-      <g transform="scale(${COS} -1)">${shapes(map.land, 'viz-land', true)}${shapes(map.lakes, 'viz-water', true)}${shapes(map.rivers, 'viz-river', false)}</g><g class="viz-pts"></g></svg>
+      <g>${outline(map.land, 'viz-land', true)}${outline(map.lakes, 'viz-water', true)}${outline(map.rivers, 'viz-river', false)}</g><g class="viz-sat"></g><g class="viz-pts"></g></svg>
     <div class="viz-zoom"><button type="button" data-z="0.6" aria-label="${tr('Zoom in')}">+</button><button type="button" data-z="1.667" aria-label="${tr('Zoom out')}">−</button><button type="button" data-z="0" aria-label="${tr('Fit the places')}">⤢</button></div></div>
-    <ul class="viz-places">${d.places.map((/** @type {any} */ p) => `<li><button type="button" class="viz-place" data-place="${d.places.indexOf(p)}">${esc(name(p))}</button>${UILANG === 'vi' && p.name !== p.en ? ` <span class="mute">${esc(p.en)}</span>` : ''}${p.score < 500 ? ` <span class="mute">(${tr('location uncertain')})</span>` : ''} ${p.verses.slice(0, 4).map((/** @type {string} */ v) => `<a href="${href(v)}">${label(v)}</a>`).join(', ')}${p.n > 4 ? '…' : ''}</li>`).join('')}</ul>
-    <div class="viz-foot">${d.places_total > d.places.length ? tr('{n} of {t} places shown.', { n: d.places.length, t: d.places_total }) + ' ' : ''}${tr('Places: OpenBible.info (CC BY 4.0). Base map: Natural Earth.')}</div>`);
+    <ul class="viz-places">${d.places.map((/** @type {any} */ p) => `<li><button type="button" class="viz-place" data-place="${d.places.indexOf(p)}">${esc(name(p))}</button>${UILANG === 'vi' && p.name !== p.en ? ` <span class="mute">${esc(p.en)}</span>` : ''}${p.score < 500 ? ` <span class="mute">(${tr('location uncertain')})</span>` : ''} ${p.verses.slice(0, 4).map((/** @type {string} */ v) => `<a href="${bibleHref(v)}">${label(v)}</a>`).join(', ')}${p.n > 4 ? '…' : ''}</li>`).join('')}</ul>
+    <div class="viz-foot">${d.places_total > d.places.length ? tr('{n} of {t} places shown.', { n: d.places.length, t: d.places_total }) + ' ' : ''}${m.on ? tr('Satellite pictures: Copernicus Sentinel-2 (ESA) and NASA Blue Marble.') + ' ' : ''}${tr('Places: OpenBible.info (CC BY 4.0). Base map: Natural Earth.')}</div>`);
   const svg = /** @type {SVGSVGElement} */ (el.querySelector('svg'));
   const pts = /** @type {Element} */ (el.querySelector('.viz-pts'));
+  const sat = satellite(svg, /** @type {SVGGElement} */ (el.querySelector('.viz-sat')), m);
   const xs = d.places.map((/** @type {any} */ p) => px(p.lon)), ys = d.places.map((/** @type {any} */ p) => py(p.lat));
   const ratio = 0.62;
   const fit = () => {
-    const w = Math.max(d.places.length > 1 ? 3 : 7, (Math.max(...xs) - Math.min(...xs)) * 1.3, (Math.max(...ys) - Math.min(...ys)) * 1.3 / ratio);
+    const w = Math.max(d.places.length > 1 ? (m.on ? 0.12 : 3) : (m.on ? 1.4 : 7), (Math.max(...xs) - Math.min(...xs)) * 1.3, (Math.max(...ys) - Math.min(...ys)) * 1.3 / ratio);
     return { cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2, w };
   };
   let view = fit();
@@ -100,6 +110,7 @@ function drawMap(/** @type {Element} */ el, /** @type {any} */ d, /** @type {any
   const draw = () => {
     const h = view.w * ratio;
     svg.setAttribute('viewBox', `${view.cx - view.w / 2} ${view.cy - h / 2} ${view.w} ${h}`);
+    sat(view);
     const u = view.w / Math.max(280, svg.clientWidth || 600);   // one screen pixel
     /** @type {number[][]} */
     const taken = [];
@@ -115,29 +126,11 @@ function drawMap(/** @type {Element} */ el, /** @type {any} */ d, /** @type {any
   draw();
   el.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => {
     const k = Number(/** @type {HTMLElement} */ (b).dataset.z);
-    view = k ? { ...view, w: Math.min(60, Math.max(0.5, view.w * k)) } : fit();
+    view = k ? { ...view, w: Math.min(60, Math.max(m.on ? 0.08 : 0.5, view.w * k)) } : fit();
     draw();
   }));
-  /** @type {{ x: number, y: number } | null} */
-  let drag = null;
-  /* a press that did not move is a tap: on a point it selects the place */
-  let press = { x: 0, y: 0, at: /** @type {Element | null} */ (null) };
-  svg.addEventListener('pointerdown', e => {
-    press = { x: e.clientX, y: e.clientY, at: /** @type {Element} */ (e.target).closest('[data-place]') };
-    drag = { x: e.clientX, y: e.clientY };
-    svg.setPointerCapture(e.pointerId);
-  });
-  svg.addEventListener('pointerup', e => {
-    if (press.at && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6) choose(Number(press.at.getAttribute('data-place')));
-  });
-  svg.addEventListener('pointermove', e => {
-    if (!drag) return;
-    const u = view.w / (svg.clientWidth || 600);
-    view = { ...view, cx: view.cx - (e.clientX - drag.x) * u, cy: view.cy - (e.clientY - drag.y) * u };
-    drag = { x: e.clientX, y: e.clientY };
-    draw();
-  });
-  for (const t of ['pointerup', 'pointercancel']) svg.addEventListener(t, () => { drag = null; });
+  handle(svg, { get: () => view, set: v => { view = v; draw(); }, min: () => (m.on ? 0.08 : 0.5),
+    tap: hit => choose(Number(hit.getAttribute('data-place'))) });
 }
 
 /* ---------- cross references ---------- */
@@ -168,7 +161,7 @@ function drawArcs(/** @type {Element} */ el, /** @type {any} */ d) {
     if (fits) free = x + w / 2 + half + 6;
     return `<rect class="viz-bk${k % 2 ? ' alt' : ''}" x="${x}" y="${H}" width="${w}" height="9"><title>${esc(name)}</title></rect>${fits ? `<text class="viz-bkn" x="${x + w / 2}" y="${H + 24}" text-anchor="middle">${esc(name)}</text>` : ''}`;
   }).join('');
-  const row = (/** @type {any} */ i) => `<li><a href="${href(i.to)}">${label(i.to)}</a> <span class="mute">← ${label(i.from)} · ${i.votes}</span></li>`;
+  const row = (/** @type {any} */ i) => `<li><a href="${bibleHref(i.to)}">${label(i.to)}</a> <span class="mute">← ${label(i.from)} · ${i.votes}</span></li>`;
   setHTML(el, `<svg class="viz-arcs" viewBox="0 0 ${W} ${H + 30}" role="img" aria-label="${tr('Cross references of this passage across the books of the Bible')}">${arcs}${axis}<path class="viz-from" d="M${from} ${H - 8}l5 -9h-10z"/></svg>
     <ol class="viz-refs">${d.xrefs.items.slice(0, 24).map(row).join('')}</ol>
     ${d.xrefs.items.length > 24 ? `<details class="viz-more"><summary>${tr('All {n} cross references', { n: d.xrefs.items.length })}</summary><ol class="viz-refs">${d.xrefs.items.slice(24).map(row).join('')}</ol></details>` : ''}

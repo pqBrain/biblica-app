@@ -3,13 +3,12 @@
    (tools/viz_genealogy.py; data: Theographic, CC BY-SA 4.0, data/viz/). */
 import { esc } from './dom.js';
 import { setHTML } from './html.js';
-import { readLinks } from './pick.js';
+import { bibleHref, readLinks } from './pick.js';
 import { UILANG, tr } from './i18n.js';
 import { GOSPEL_VI, osisLabel } from './text.js';
 
-const href = (/** @type {string} */ osis) => '#/verse?ref=' + encodeURIComponent(osis);
 /** verses "A;B" as links @param {string} refs */
-const links = refs => refs.split(';').filter(Boolean).map(r => `<a href="${href(r)}">${esc(osisLabel(r))}</a>`).join(', ');
+const links = refs => refs.split(';').filter(Boolean).map(r => `<a href="${bibleHref(r)}">${esc(osisLabel(r))}</a>`).join(', ');
 const family = (/** @type {string} */ id) => '#/visual?' + new URLSearchParams({ view: 'gen', item: id });
 const SHORT_LINE = 16;   // an ancestor line longer than this starts folded
 

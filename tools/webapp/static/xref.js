@@ -7,6 +7,7 @@ import { $, esc } from './dom.js';
 import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
 import { bk, osisLabel } from './text.js';
+import { bibleHref } from './pick.js';
 
 const link = (/** @type {Record<string, string>} */ q) => '#/visual?' + new URLSearchParams(q);
 const num = (/** @type {number} */ n) => n.toLocaleString(UILANG === 'vi' ? 'vi' : 'en');
@@ -17,7 +18,7 @@ const BLUE = '37,70,235', RED = '225,40,40';
  * first (3,24-90), so it reads 3,91-97. @param {string} b @param {number} c @param {number} v */
 const shownVerse = (b, c, v) => b === 'Dan' && c === 3 && v >= 24 ? v + 67 : v;
 const label = (/** @type {string} */ b, /** @type {number} */ c, /** @type {number} */ v) => osisLabel(`${b}.${c}.${shownVerse(b, c, v)}`);
-const verse = (/** @type {string} */ b, /** @type {number} */ c, /** @type {number} */ v) => `<a href="#/verse?ref=${b}.${c}.${v}">${esc(label(b, c, v))}</a>`;
+const verse = (/** @type {string} */ b, /** @type {number} */ c, /** @type {number} */ v) => `<a href="${esc(bibleHref(`${b}.${c}.${v}`))}">${esc(label(b, c, v))}</a>`;
 
 /** @param {Element} el @param {any} d the catalogue: books [osis, chapters, buckets], total, arcs
  *  @param {string} item '' | 'Gen' | 'Gen~Mark' */

@@ -8,9 +8,12 @@ import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
 import { LS, SCROLL, restoreScroll } from './state.js';
 import { osisLabel } from './text.js';
-import { KINDS, draftNote, drawGenealogy, drawMap, drawParallels, drawTimeline, drawVisual } from './visual.js';
+import { KINDS, draftNote, drawGenealogy, drawParallels, drawTimeline, drawVisual } from './visual.js';
+import { drawPlaces } from './places.js';
+import { drawHome } from './home.js';
 import { drawXref } from './xref.js';
 import { drawJourneys } from './journeys.js';
+import { drawTree } from './tree.js';
 import { drawEvents } from './events.js';
 import { jumps } from './pick.js';
 import { drawProfile } from './profile.js';
@@ -21,7 +24,7 @@ const ABOUT = /** @type {Record<string, string>} */ ({
   map: 'Every place named in the Bible. Tap one to see it on the map, its verses and who is named there.',
   xref: 'Which places of the Bible point to each other. See the whole Bible, one book, two books side by side, or one chapter.',
   par: 'Every Gospel episode found in more than one Gospel, side by side. Tap a reference to mark it.',
-  gen: 'Every person named in the Bible. Tap a name to see the family, the verses and the places.',
+  gen: 'One tree from Adam to Jesus, and below it every person named in the Bible. Tap a name to see the family, the verses and the places.',
   time: 'Every dated event of biblical history on one line.',
 });
 
@@ -76,42 +79,46 @@ async function drawCatalogue(el, kind, item) {
     } else if (kind === 'xref') {
       await drawXref(el, d, item);
     } else if (kind === 'map') {
-      const name = (/** @type {any} */ p) => UILANG === 'vi' ? p.name : p.en;
-      const places = [...d.places].sort((a, b) => name(a).localeCompare(name(b), UILANG));
-      // 123 names stand for more than one place (Babylon the city and the land): the first verse tells them apart
-      const id = (/** @type {any} */ p) => `${p.en}@${p.verses[0]}`;
-      const open = d.places.find((/** @type {any} */ p) => id(p) === item) || d.places.find((/** @type {any} */ p) => p.en === item);
-      setHTML(el, `${open ? '<section class="card viz vz-item"></section>' : ''}<div class="vz-all"><ul class="vz-list">${places.map((/** @type {any} */ p) =>
-        `<li><a href="${link({ view: kind, item: id(p) })}"${p === open ? ' aria-current="true"' : ''}><b>${esc(name(p))}</b>${name(p) !== p.en ? ` <span class="mute">${esc(p.en)}</span>` : ''} <small>${p.verses[0] ? esc(osisLabel(p.verses[0])) : ''}${p.n > 1 ? ` +${p.n - 1}` : ''}</small></a></li>`).join('')}</ul></div>`);
-      searchBox(/** @type {Element} */ (el.querySelector('.vz-all')), 'li', tr('Find a place'));
-      if (open) {
-        const map = await apiCached('/api/visual', { map: '1' });
-        const card = el.querySelector('.vz-item');
-        if (!card?.isConnected) return;
-        drawMap(card, { places: [open], places_total: 1 }, map);
-        card.scrollIntoView({ block: 'nearest' });
-        await drawProfile(card, 'place', id(open), name(open));
-      }
+      const map = await apiCached('/api/visual', { map: '1' });
+      if (!el.isConnected) return;
+      const list = await drawPlaces(el, d, map, item);
+      if (list) searchBox(list, 'li', tr('Find a place'));
     } else {
-      const name = (/** @type {any[]} */ p) => (UILANG === 'vi' && p[2]) || p[1];
-      setHTML(el, `${item ? '<section class="card viz vz-item"></section>' : ''}<p><a href="${link({ view: kind, ref: 'Matt.1.1-Matt.1.17' })}">${tr('Two genealogies of Jesus: Matthew 1 and Luke 3')} →</a></p>
-        <div class="vz-all"><p class="small mute">${tr('The most often named come first.')}</p><ul class="vz-list">${d.people.map((/** @type {any[]} */ p) =>
-        `<li><a href="${link({ view: kind, item: p[0] })}"${p[0] === item ? ' aria-current="true"' : ''}><b>${esc(name(p))}</b>${name(p) !== p[1] ? ` <span class="mute">${esc(p[1])}</span>` : ''} <small>${p[3] ? esc(osisLabel(p[3])) : ''}</small></a></li>`).join('')}</ul></div>`);
-      searchBox(/** @type {Element} */ (el.querySelector('.vz-all')), 'li', tr('Find a person'));
-      if (item) {
-        const one = await apiCached('/api/visual', { person: item });
-        const card = el.querySelector('.vz-item');
-        if (!card?.isConnected) return;
-        if (one.error) throw new Error(one.error);
-        drawGenealogy(card, one);
-        draftNote(card, kind);
-        card.scrollIntoView({ block: 'nearest' });
-        const p = d.people.find((/** @type {any[]} */ x) => x[0] === item);
-        if (p) await drawProfile(card, 'person', item, name(p));
-      }
+      const family = await apiCached('/api/visual', { list: 'tree' });
+      if (family.error) throw new Error(family.error);
+      if (!el.isConnected) return;
+      await drawPeople(el, d, family, item);
     }
   } catch (e) {
     if (el.isConnected) setHTML(el, `<div class="viz-pad err">${esc(e.message)}</div>`);
+  }
+}
+
+/** The tree, and under it every person named; one who is not in the tree (a man of the New
+ * Testament, a king of another people) gets their own family above it.
+ * @param {Element} el @param {any} d /api/visual?list=gen @param {any} family /api/visual?list=tree
+ * @param {string} item @param {string} [ref] the passage the tree opens at */
+async function drawPeople(el, d, family, item, ref) {
+  const name = (/** @type {any[]} */ p) => (UILANG === 'vi' && p[2]) || p[1];
+  const apart = item && !family.people[item];
+  setHTML(el, `${apart ? '<section class="card viz vz-item"></section>' : ''}<section class="card viz vz-tree"></section>
+    <div class="vz-all"><p class="small mute">${tr('The most often named come first.')}</p><ul class="vz-list">${d.people.map((/** @type {any[]} */ p) =>
+    `<li><a href="${link({ view: 'gen', item: p[0] })}"${p[0] === item ? ' aria-current="true"' : ''}><b>${esc(name(p))}</b>${name(p) !== p[1] ? ` <span class="mute">${esc(p[1])}</span>` : ''} <small>${p[3] ? esc(osisLabel(p[3])) : ''}</small></a></li>`).join('')}</ul></div>`);
+  searchBox(/** @type {Element} */ (el.querySelector('.vz-all')), 'li', tr('Find a person'));
+  const tree = /** @type {Element} */ (el.querySelector('.vz-tree'));
+  drawTree(tree, family, { item: apart ? '' : item, ref });
+  draftNote(tree, 'gen');
+  if (item && !apart) tree.scrollIntoView({ block: 'nearest' });
+  if (apart) {
+    const one = await apiCached('/api/visual', { person: item });
+    const card = el.querySelector('.vz-item');
+    if (!card?.isConnected) return;
+    if (one.error) throw new Error(one.error);
+    drawGenealogy(card, one);
+    draftNote(card, 'gen');
+    card.scrollIntoView({ block: 'nearest' });
+    const p = d.people.find((/** @type {any[]} */ x) => x[0] === item);
+    if (p) await drawProfile(card, 'person', item, name(p));
   }
 }
 
@@ -119,17 +126,19 @@ async function drawCatalogue(el, kind, item) {
 export function Visuals(p) {
   const ref = p.ref || '';
   const kind = KINDS.some(([k]) => k === p.view) ? p.view : 'map';
+  const home = !p.view && !ref;
   // only an OSIS code is turned into a label: typed words stay as typed
   const shown = /^[1-4]?[A-Z][A-Za-z]+\.\d/.test(ref) && !/\s/.test(ref) ? osisLabel(ref) : ref;
   setHTML(view, `<div class="vz-page${jumps() ? '' : ' vz-quiet'}">
     <h1>${tr('Visuals')}</h1>
-    <div class="vseg vz-tabs" role="tablist" aria-label="${tr('Visuals')}">${KINDS.map(([k, n]) => `<button type="button" role="tab" data-viz="${k}" aria-selected="${k === kind}">${tr(n)}</button>`).join('')}</div>
+    ${home ? '' : `<p class="vz-home"><a href="#/visual">← ${tr('All the pictures')}</a></p>
+<div class="vseg vz-tabs" role="tablist" aria-label="${tr('Visuals')}">${KINDS.map(([k, n]) => `<button type="button" role="tab" data-viz="${k}" aria-selected="${k === kind}">${tr(n)}</button>`).join('')}</div>`}
     <p class="vz-lead">${tr('Discover the Bible through pictures: tap, follow, and read when you wish.')}</p>
-    <label class="vz-jump"><input type="checkbox" id="vzjump"${jumps() ? ' checked' : ''}> ${tr('Open Bible verses from the pictures')}</label>
-    ${ref ? `<p class="vz-about"><a href="${link({ view: kind })}">← ${tr('Show everything')}</a> · <a class="vz-read" href="#/verse?ref=${encodeURIComponent(ref)}">${tr('Read the text and the commentaries →')}</a></p>
+    <label class="vz-jump"><input type="checkbox" id="vzjump"${jumps() ? ' checked' : ''}> ${tr('Tap a Bible verse to open it in the Bible tab')}</label>
+    ${home ? '<div id="viz-body"></div>' : ref ? `<p class="vz-about"><a href="${link({ view: kind })}">← ${tr('Show everything')}</a> <span class="vz-read">· <a href="#/verse?ref=${encodeURIComponent(ref)}">${tr('Read the text and the commentaries →')}</a></span></p>
       ${kind === 'event' || kind === 'way' ? '<div id="viz-body"></div>' : `<section class="card viz" aria-label="${tr(KINDS.find(([k]) => k === kind)?.[1] || '')}"><div id="viz-body"></div></section>`}`
     : `<p class="vz-about">${tr(ABOUT[kind])}</p><div id="viz-body"></div>`}
-    <details class="vz-by"${ref ? ' open' : ''}><summary>${tr('See the pictures of one passage')}</summary>
+    <details class="vz-by${home ? ' vz-by-home' : ''}"${ref ? ' open' : ''}><summary>${tr('See the pictures of one passage')}</summary>
       <form class="vz-form" id="vzf"><label for="vzref">${tr('Passage')}</label>
         <input id="vzref" type="text" value="${esc(shown)}" placeholder="Mc 4,35-41" autocomplete="off">
         <button class="btn">${tr('Show')}</button></form></details>
@@ -144,16 +153,9 @@ export function Visuals(p) {
   page.addEventListener('click', e => {
     if (!jumps() && /** @type {Element} */ (e.target).closest('a[href^="#/verse"], a[href^="#/bible"]')) e.preventDefault();
   }, true);
-  /* with the box ticked, a tap on a person goes to the commentaries instead of the family */
-  page.addEventListener('click', e => {
-    const a = /** @type {Element} */ (e.target).closest('[data-ref].viz-gen-p');
-    if (!a || !jumps()) return;
-    e.preventDefault();
-    location.hash = '#/verse?ref=' + encodeURIComponent(a.getAttribute('data-ref') || '');
-  });
   const go = (/** @type {Record<string, string>} */ q) => { if (location.hash === link(q)) Visuals(q); else location.hash = link(q); };
   $('#vzf').onsubmit = e => { e.preventDefault(); const v = $('#vzref').value.trim(); if (v) go({ view: kind, ref: v === shown ? ref : v }); };
   $$('[data-viz]', view).forEach(b => b.onclick = () => { const k = b.dataset.viz || 'map'; go(ref ? { view: k, ref } : { view: k }); });
-  (ref ? drawVisual($('#viz-body'), ref, kind) : drawCatalogue($('#viz-body'), kind, p.item || ''))
+  (home ? drawHome($('#viz-body')) : ref ? drawVisual($('#viz-body'), ref, kind) : drawCatalogue($('#viz-body'), kind, p.item || ''))
     .then(() => { SCROLL.locked = false; if (ref || !p.item) restoreScroll(); });
 }

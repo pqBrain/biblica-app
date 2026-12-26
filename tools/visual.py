@@ -251,6 +251,8 @@ def catalogue(kind: str) -> dict:
         return {"places": _all_places(str(N.table_path() or ""))}
     if kind == "gen":
         return {"people": G.catalogue()}
+    if kind == "tree":
+        return G.tree()
     if kind == "time":
         return {"timeline": T.catalogue()}
     if kind == "par":
