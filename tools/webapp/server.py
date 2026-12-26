@@ -128,7 +128,6 @@ sys.path.insert(0, str(ROOT / "tools"))
 import biblica_mcp as M  # noqa: E402
 import bible_align as BA  # noqa: E402  (P8.36: the Bible page)
 import visual as VIS  # noqa: E402  (the visuals of the Verse workspace)
-import media as MEDIA  # noqa: E402  (their satellite tiles and photos, P8.68)
 import libsearch as LS  # noqa: E402
 import semsearch as S  # noqa: E402
 import oscompat as OSC  # noqa: E402  (P8.5a: Windows, macOS, Linux)
@@ -1446,7 +1445,10 @@ LOCKOUT_MAX = 60 * 60               # ... up to an hour (backoff), reset by a ri
 LOGIN_FAILS_ALL = 50                # all clients together in LOGIN_WINDOW (a spread-out guess)
 TT_POLICY = "biblica"          # the one Trusted Types policy: POLICY_NAME in static/html.js (a test keeps them equal)
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-       "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+       "font-src https://fonts.gstatic.com; "
+       # decision 0188: the maps' satellite tiles and the photos of places
+       "img-src 'self' data: https://tiles.maps.eox.at https://upload.wikimedia.org; "
+       "connect-src 'self'; frame-ancestors 'none'; "
        "base-uri 'none'; form-action 'self'; object-src 'none'; "
        # P8.15: only static/html.js writes markup, through its one Trusted Types policy
        f"require-trusted-types-for 'script'; trusted-types {TT_POLICY}")
@@ -1598,7 +1600,7 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
     routes = {"/api/status": app.status, "/api/search": app.search, "/api/read": app.read,
               "/api/cite": app.cite, "/api/passage_map": app.passage_map,
               "/api/bible_text": app.bible_text, "/api/bible_chapter": app.bible_chapter, "/api/book": app.book, "/api/compare": app.compare,
-              "/api/citations": app.citations, "/api/visual": app.visual, "/api/media": lambda q: MEDIA.info(),
+              "/api/citations": app.citations, "/api/visual": app.visual,
               "/api/positions": app.positions, "/api/pdf_state": app.pdf_state,
               "/api/settings": app.settings, "/api/word": app.word, "/api/pages": app.pages,
               "/api/version": app.version,
@@ -1962,7 +1964,7 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                 return self.jsend(200, ACCESS.me(self))
             if ADMIN.owns(u.path):              # P8.3l /admin: Access JWT or local, else 403
                 return ADMIN.handle_get(self, u.path, qs, CHAT.SERVICE)
-            if u.path in routes or u.path in ("/api/page.png", "/api/pdf", "/api/media/tile", "/api/media/photo"):
+            if u.path in routes or u.path in ("/api/page.png", "/api/pdf"):
                 if not ok:
                     return self.jsend(401, {"error": "token required (BIBLICA_WEB_TOKEN)"})
                 if self.remote_blocked(u.path):
@@ -1974,9 +1976,6 @@ def make_handler(app: App, token: str | None, public_hosts: tuple[str, ...] = ()
                             "Cache-Control": "no-store" if self.public else "private, max-age=3600", **hdr})
                     if u.path == "/api/pdf":
                         return self.pdf(M.resolve(qs.get("book") or ""))
-                    if u.path.startswith("/api/media/"):    # the address carries the pack's version
-                        data = (MEDIA.tile if u.path.endswith("tile") else MEDIA.photo)(qs)
-                        return self.send(200, data, MEDIA.kind(data), {"Cache-Control": "private, max-age=31536000, immutable"})
                     t = time.perf_counter()
                     out = routes[u.path](qs)
                     if isinstance(out, dict):

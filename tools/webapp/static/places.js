@@ -1,9 +1,9 @@
 /* The Places view of the Visuals page: every place in a list, the one that is open on the
-   satellite map (or the plain one, without the picture pack), and beside it its photo, its
+   satellite map (the drawn one when the pictures do not come), and beside it its photo, its
    events and its verses. Choosing another place keeps the page. */
 import { apiCached } from './api.js';
 import { esc } from './dom.js';
-import { handle, media, outline, photoOf, px, py, satellite } from './geo.js';
+import { handle, outline, photoOf, photos, px, py, satellite, withoutBroken } from './geo.js';
 import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
 import { bibleHref, readLinks } from './pick.js';
@@ -21,7 +21,7 @@ const RATIO = 0.8;
 
 /** @param {Element} el @param {any} d /api/visual?list=map @param {any} map /api/visual?map=1 @param {string} item */
 export async function drawPlaces(el, d, map, item) {
-  const m = await media();
+  const pics = await photos();
   if (!el.isConnected) return;
   const name = (/** @type {any} */ p) => (UILANG === 'vi' && p.name) || p.en;
   const places = [...d.places].sort((a, b) => name(a).localeCompare(name(b), UILANG));
@@ -29,7 +29,7 @@ export async function drawPlaces(el, d, map, item) {
   const find = (/** @type {string} */ id) => d.places.find((/** @type {any} */ p) => idOf(p) === id) || busiest.find(p => p.en === id);
   let chosen = find(item) || find('Jerusalem') || busiest[0];
   const thumb = (/** @type {any} */ p) => {
-    const ph = photoOf(m, idOf(p));
+    const ph = photoOf(pics, idOf(p));
     return ph ? `<img src="${esc(ph.src)}" alt="" loading="lazy" width="56" height="42">` : '<i aria-hidden="true"></i>';
   };
   setHTML(el, `<section class="card viz vpl">
@@ -38,16 +38,17 @@ export async function drawPlaces(el, d, map, item) {
         <g>${outline(map.land, 'viz-land', true)}${outline(map.lakes, 'viz-water', true)}${outline(map.rivers, 'viz-river', false)}</g><g class="viz-sat"></g><g class="viz-pts"></g></svg>
       <div class="viz-zoom"><button type="button" data-z="0.6" aria-label="${tr('Zoom in')}">+</button><button type="button" data-z="1.667" aria-label="${tr('Zoom out')}">−</button></div>
       <div class="vpl-how"><button type="button" data-how="wide">${tr('Whole region')}</button><button type="button" data-how="near">${tr('Close view')}</button></div></div>
-      <div class="viz-foot">${m.on ? tr('Satellite pictures: Copernicus Sentinel-2 (ESA) and NASA Blue Marble.') + ' ' : ''}${tr('Places: OpenBible.info (CC BY 4.0). Base map: Natural Earth.')}</div></div>
+      <div class="viz-foot">${tr('Places: OpenBible.info (CC BY 4.0). Base map: Natural Earth.')}</div></div>
     <aside class="vpl-side" aria-live="polite"></aside></section>`);
   const card = /** @type {Element} */ (el.firstElementChild);
+  withoutBroken(card);
   const svg = /** @type {SVGSVGElement} */ (card.querySelector('svg'));
   const pts = /** @type {Element} */ (card.querySelector('.viz-pts'));
   const side = /** @type {HTMLElement} */ (card.querySelector('.vpl-side'));
   const list = /** @type {HTMLElement} */ (card.querySelector('.vpl-list'));
-  const sat = satellite(svg, /** @type {SVGGElement} */ (card.querySelector('.viz-sat')), m);
-  const near = m.on ? 0.3 : 3, wide = m.on ? 9 : 14;
-  let view = { cx: 0, cy: 0, w: m.on ? 1.4 : 6 };
+  const sat = satellite(svg, /** @type {SVGGElement} */ (card.querySelector('.viz-sat')));
+  const near = 0.3, wide = 9;
+  let view = { cx: 0, cy: 0, w: 1.4 };
 
   const draw = () => {
     const shape = svg.clientHeight && svg.clientWidth ? svg.clientHeight / svg.clientWidth : RATIO;
@@ -68,10 +69,10 @@ export async function drawPlaces(el, d, map, item) {
   };
 
   const fill = async () => {
-    const p = chosen, id = idOf(p), ph = photoOf(m, id, 'large');
+    const p = chosen, id = idOf(p), ph = photoOf(pics, id, 'large');
     const kind = KIND[p.type] ? tr(KIND[p.type]) : '';
     setHTML(side, `${ph ? `<figure><img src="${esc(ph.src)}" alt="${esc(name(p))}">
-        <figcaption>${UILANG !== 'vi' && ph.about ? `${esc(ph.about)}. ` : ''}${tr('Photo')}: ${esc(ph.author)} · ${esc(ph.license)}${ph.source.includes('wikimedia.org') ? ' · Wikimedia Commons' : ''}</figcaption></figure>` : ''}
+        <figcaption>${UILANG !== 'vi' && ph.about ? `${esc(ph.about)}. ` : ''}${tr('Photo')}: ${esc(ph.author)} · ${esc(ph.license)} · Wikimedia Commons</figcaption></figure>` : ''}
       <h2>${esc(name(p))}</h2>
       <p class="mute">${[kind, name(p) !== p.en ? esc(p.en) : '', p.score < 500 ? tr('location uncertain') : ''].filter(Boolean).join(' · ')}</p>
       <p>${p.verses.slice(0, 4).map((/** @type {string} */ v) => `<a href="${esc(bibleHref(v))}">${esc(osisLabel(v))}</a>`).join(' · ')}${p.n > 4 ? ' …' : ''}</p>
@@ -113,11 +114,11 @@ export async function drawPlaces(el, d, map, item) {
   handle(svg, {
     get: () => view,
     set: v => { view = v; draw(); },
-    min: () => (m.on ? 0.08 : 0.5),
+    min: () => 0.08,
     tap: hit => pick(hit.getAttribute('data-place') || '', true),
   });
   card.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => {
-    view = { ...view, w: Math.min(70, Math.max(m.on ? 0.08 : 0.5, view.w * Number(/** @type {HTMLElement} */ (b).dataset.z))) };
+    view = { ...view, w: Math.min(70, Math.max(0.08, view.w * Number(/** @type {HTMLElement} */ (b).dataset.z))) };
     draw();
   }));
   card.querySelectorAll('[data-how]').forEach(b => b.addEventListener('click', () => {

@@ -180,3 +180,12 @@ def test_the_family_tree_is_one_line_to_jesus_with_every_branch_under_it():
     below = [c for kids in t["kids"].values() for c in kids]
     assert len(below) == len(set(below)) and not set(below) & set(spine)
     assert set(t["people"]) >= set(spine) | set(below)
+
+
+def test_place_photos_are_free_ones_of_wikimedia_with_a_credit():
+    known = {f"{p['en']}@{p['verses'][0]}" for p in V.catalogue("map")["places"]}
+    photos = V.catalogue("photos")["photos"]
+    assert len(photos) > 200 and set(photos) <= known
+    for small, large, author, license, _ in photos.values():
+        assert small.startswith("https://upload.wikimedia.org/") and large.startswith("https://upload.wikimedia.org/")
+        assert author and license.split("-")[0] in ("CC", "PD", "FAL", "OGL", "attribution")

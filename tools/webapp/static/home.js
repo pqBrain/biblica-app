@@ -1,8 +1,8 @@
 /* The first page of Visuals: one picture card for each view, and one box to find a person, a place
-   or an event by name. Photos come from the picture pack; without it the cards are plain colour. */
+   or an event by name. Photos come from Wikimedia Commons; without them the cards are plain colour. */
 import { apiCached } from './api.js';
 import { esc } from './dom.js';
-import { media, photoOf } from './geo.js';
+import { photoOf, photos, withoutBroken } from './geo.js';
 import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
 import { osisLabel } from './text.js';
@@ -29,12 +29,12 @@ function treeArt(d) {
 
 /** @param {Element} el */
 export async function drawHome(el) {
-  const [m, tree] = await Promise.all([media(), apiCached('/api/visual', { list: 'tree' }).catch(() => null)]);
+  const [pics, tree] = await Promise.all([photos(), apiCached('/api/visual', { list: 'tree' }).catch(() => null)]);
   if (!el.isConnected) return;
   const credits = /** @type {string[]} */ ([]);
   const photo = (/** @type {string} */ place) => {
-    const key = Object.keys(m.photos).find(k => k.startsWith(place + '@'));
-    const p = key ? photoOf(m, key, 'large') : null;
+    const key = Object.keys(pics).find(k => k.startsWith(place + '@'));
+    const p = key ? photoOf(pics, key, 'large') : null;
     if (!p) return '';
     credits.push(`${p.author} (${p.license})`);
     return `<img class="vh-photo" src="${esc(p.src)}" alt="">`;
@@ -50,6 +50,7 @@ export async function drawHome(el) {
       ${card('xref', 'vh-plain', ARCS, 'Cross references', 'The whole Bible connected')}</div>
     <div class="vh-low">${card('par', 'vh-row', '', 'Gospel parallels', 'The same story side by side')}${card('time', 'vh-row', '', 'Timeline', 'Who lived when')}</div>
     ${credits.length ? `<p class="vh-credits">${tr('Photo')}: ${esc(credits.join('; '))}. Wikimedia Commons.</p>` : ''}</div>`);
+  withoutBroken(el.firstElementChild);
   find(/** @type {Element} */ (el.querySelector('.vh-find')));
 }
 

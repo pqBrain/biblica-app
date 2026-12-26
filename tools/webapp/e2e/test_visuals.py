@@ -51,6 +51,17 @@ def test_the_family_tree_opens_at_the_passage(open_page):
     page.get_by_role("button", name="Whole tree").click()
     page.locator(".vt-p", has_text="Adam").first.click()
     expect(page.locator(".vt-side h2")).to_have_text("Adam")
+    # after a drag with the mouse, Enter still opens the person in focus
+    noah = page.locator(".vt-p", has_text="Noah").first
+    noah.focus()
+    box = page.locator(".vt-canvas").bounding_box()
+    page.mouse.move(box["x"] + 20, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 80, box["y"] + box["height"] / 2, steps=4)
+    page.mouse.up()
+    noah.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator(".vt-side h2")).to_have_text("Noah")
     assert page.evaluate("location.hash") == "#/visual?view=gen&ref=Matt.1.1-Matt.1.17"
 
 
@@ -72,3 +83,32 @@ def test_choosing_a_place_keeps_the_page_and_names_it_in_the_address(open_page):
     page.locator(".vpl-list li:not([hidden]) a").first.click()
     expect(page.locator(".vpl-side h2")).to_have_text("Capernaum")
     assert "item=Capernaum" in page.evaluate("location.hash")
+
+
+def test_satellite_pictures_come_from_the_free_service_with_its_credit(open_page):
+    p = open_page()
+    asked: list[str] = []
+    p.page.on("request", lambda r: "tiles.maps.eox.at" in r.url and asked.append(r.url))
+    page = p.go("#/visual?view=map&item=Jerusalem@Josh.10.1")
+    expect(page.locator(".viz-map.sat .viz-sat image").first).to_be_attached()
+    expect(page.locator(".viz-credit")).to_contain_text("EOxCloudless")
+    page.wait_for_timeout(400)
+    assert 0 < len(asked) <= 40, len(asked)
+    before = len(asked)
+    for _ in range(4):                      # nothing is asked for while the map still moves
+        page.click(".viz-zoom [data-z='0.6']")
+    page.wait_for_timeout(600)
+    zooms = {u.split("/g/")[1].split("/")[0] for u in asked[before:]}
+    assert 0 < len(zooms) <= 2, zooms
+
+
+def test_the_drawn_map_shows_when_the_picture_service_is_silent(open_page):
+    p = open_page()
+    p.page.route("https://tiles.maps.eox.at/**", lambda r: r.abort())
+    p.page.route("https://upload.wikimedia.org/**", lambda r: r.abort())
+    page = p.go("#/visual?view=map&item=Jerusalem@Josh.10.1")
+    expect(page.locator(".vpl .viz-map:not(.sat)")).to_be_visible()
+    expect(page.locator(".viz-credit")).to_be_hidden()
+    expect(page.locator(".viz-land").first).to_be_attached()
+    expect(page.locator(".vpl figure, .vpl-list a[data-id='Abana@2Kgs.5.12'] img")).to_have_count(0)
+    p.errors[:] = [e for e in p.errors if "upload.wikimedia.org" not in e and "tiles.maps.eox.at" not in e]

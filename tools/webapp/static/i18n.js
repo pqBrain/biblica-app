@@ -368,7 +368,6 @@ export const VI = {
   'Map of the places of the Bible': 'Bản đồ các địa điểm trong Kinh Thánh',
   'Whole region': 'Cả vùng',
   'Close view': 'Nhìn gần',
-  'Satellite pictures: Copernicus Sentinel-2 (ESA) and NASA Blue Marble.': 'Ảnh vệ tinh: Copernicus Sentinel-2 (ESA) và NASA Blue Marble.',
   'Photo': 'Ảnh',
   'What happens here': 'Chuyện xảy ra ở đây',
   'Town': 'Thành hay làng',

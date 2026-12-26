@@ -308,7 +308,7 @@ export function drawTree(el, d, start = {}) {
   });
   canvas.addEventListener('click', e => {
     const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-id], [data-fold]'));
-    if (!b || moved) return;
+    if (!b || (moved && e.detail)) return;      // the end of a drag; a click from the keyboard has detail 0
     const fold = b.dataset.fold;
     if (fold) {
       if (open.has(fold)) open.delete(fold); else open.add(fold);

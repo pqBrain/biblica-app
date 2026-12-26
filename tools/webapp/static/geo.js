@@ -1,5 +1,5 @@
-/* What the maps of the Visuals page share: the web-map (Mercator) projection, the vector base and
-   the satellite pictures and photos of the pack (/api/media; without one the vector base shows). */
+/* What the maps of the Visuals page share: the web-map (Mercator) projection, the vector base, the
+   satellite pictures over it (a free outside service) and the photos of places (Wikimedia Commons). */
 import { apiCached } from './api.js';
 
 /** a latitude in Mercator degrees, so that a map tile is a square @param {number} lat */
@@ -21,44 +21,68 @@ export function outline(list, cls, closed) {
   return `<path class="${cls}" d="${made[cls]}" vector-effect="non-scaling-stroke"/>`;
 }
 
-/** @returns {Promise<any>} {on, v, zoom, photos} — off when there is no pack or it cannot be read */
-export const media = () => apiCached('/api/media', {}).then(m => (m?.on ? m : { on: false, photos: {} })).catch(() => ({ on: false, photos: {} }));
+/** the photos of places that Wikimedia Commons serves: key → [small, large, author, licence, about]
+ * @returns {Promise<Record<string, string[]>>} */
+export const photos = () => apiCached('/api/visual', { list: 'photos' }).then(d => d?.photos || {}).catch(() => ({}));
 
 /** the photo of a place: its address and its credit, or null
- * @param {any} m media() @param {string} key "source name@first verse" @param {'small' | 'large'} [size] */
-export function photoOf(m, key, size = 'small') {
-  const p = m?.photos?.[key];
+ * @param {Record<string, string[]>} all photos() @param {string} key "source name@first verse" @param {'small' | 'large'} [size] */
+export function photoOf(all, key, size = 'small') {
+  const p = all[key];
   if (!p) return null;
-  const [author, license, source, about] = p;
-  return { src: '/api/media/photo?' + new URLSearchParams({ v: m.v, key, size }), author, license, source, about };
+  const [small, large, author, license, about] = p;
+  return { src: size === 'large' ? large : small, author, license, about };
+}
+
+/** a photo that does not come leaves the page as if the place had none @param {Element | null} box */
+export function withoutBroken(box) {
+  box?.addEventListener('error', e => {
+    const img = /** @type {Element} */ (e.target);
+    const figure = img.closest('figure');
+    if (figure) figure.remove();
+    else if (img.closest('li')) img.replaceWith(document.createElement('i'));
+    else img.remove();
+  }, true);
 }
 
 const NS = 'http://www.w3.org/2000/svg';
+/* EOX serves these free of charge and without a key, and slows down who asks for too much. So:
+   one level and a coarse one under it, and nothing while the map is still moving. Only the 2016
+   mosaic is CC BY; the later years may not be used commercially (decision 0188). */
+const TILES = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/';
+const SHARPEST = 14, UNDER = 3, REST = 150, RETRY = 20000, GIVE_UP = 4;
+const CREDIT = 'EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0';
 
-/** the satellite pictures under an SVG map, kept up with its window
- * @param {SVGSVGElement} svg @param {SVGGElement} layer @param {any} m media() */
-export function satellite(svg, layer, m) {
-  if (m?.on) svg.closest('.viz-map')?.classList.add('sat');
+/** the satellite pictures under an SVG map, kept up with its window. When the service does not
+ * answer, the drawn map underneath shows as before.
+ * @param {SVGSVGElement} svg @param {SVGGElement} layer */
+export function satellite(svg, layer) {
+  const map = svg.closest('.viz-map');
+  const credit = document.createElement('small');
+  credit.className = 'viz-credit';
+  credit.textContent = CREDIT;
+  map?.append(credit);
+  map?.classList.add('sat');
   /** @type {Map<string, SVGImageElement>} */
   const shown = new Map();
   /** @type {Set<string>} */
   const missing = new Set();
-  return (/** @type {{ cx: number, cy: number, w: number }} */ view) => {
-    if (!m?.on) return;
+  let came = 0, failed = 0, timer = 0, first = true;
+  let width = 1;
+  const load = () => {
+    if (failed >= GIVE_UP && !came) return;
     const box = svg.viewBox.baseVal;
     const x0 = box.x, x1 = box.x + box.width, y0 = box.y, y1 = box.y + box.height;
     const wide = (svg.clientWidth || 600) * Math.min(1.5, window.devicePixelRatio || 1);
-    const z = Math.max(4, Math.min(m.zoom, Math.round(Math.log2(360 * wide / view.w / 256))));
-    /* the wider levels stay underneath: the pack has the closest ones only where places are */
-    const levels = [...new Set([Math.min(z, 6), Math.min(z, 8), Math.min(z, 10), z - 1 < 4 ? z : z - 1, z])].sort((a, b) => a - b);
+    const z = Math.max(4, Math.min(SHARPEST, Math.round(Math.log2(360 * wide / width / 256))));
     const want = new Set();
-    for (const l of levels) {
+    for (const l of new Set([Math.max(4, z - UNDER), z])) {
       const n = 2 ** l, s = 360 / n;
       const span = (/** @type {number} */ a) => Math.max(0, Math.min(n - 1, Math.floor((a + 180) / s)));
       if ((span(x1) - span(x0) + 1) * (span(y1) - span(y0) + 1) > 80) continue;
       for (let x = span(x0); x <= span(x1); x++) {
         for (let y = span(y0); y <= span(y1); y++) {
-          const k = `${l}/${x}/${y}`;
+          const k = `${l}/${y}/${x}`;
           want.add(k);
           if (shown.has(k) || missing.has(k)) continue;
           const img = document.createElementNS(NS, 'image');
@@ -68,8 +92,18 @@ export function satellite(svg, layer, m) {
           img.setAttribute('height', String(s * 1.003));
           img.setAttribute('preserveAspectRatio', 'none');
           img.dataset.z = String(l);
-          img.addEventListener('error', () => { img.remove(); shown.delete(k); missing.add(k); });
-          img.setAttribute('href', '/api/media/tile?' + new URLSearchParams({ v: m.v, z: String(l), x: String(x), y: String(y) }));
+          img.addEventListener('load', () => {
+            came++;
+            if (came === 1) { map?.classList.add('sat'); credit.hidden = false; }
+          });
+          img.addEventListener('error', () => {
+            img.remove();
+            shown.delete(k);
+            missing.add(k);
+            setTimeout(() => missing.delete(k), RETRY);
+            if (++failed >= GIVE_UP && !came) { map?.classList.remove('sat'); credit.hidden = true; }
+          });
+          img.setAttribute('href', `${TILES}${k}.jpg`);
           const above = [...layer.children].find(c => Number(/** @type {SVGElement} */ (c).dataset.z) > l);
           layer.insertBefore(img, above || null);
           shown.set(k, img);
@@ -77,6 +111,11 @@ export function satellite(svg, layer, m) {
       }
     }
     for (const [k, img] of shown) if (!want.has(k)) { img.remove(); shown.delete(k); }
+  };
+  return (/** @type {{ cx: number, cy: number, w: number }} */ view) => {
+    width = view.w;
+    clearTimeout(timer);
+    if (first) { first = false; load(); } else timer = window.setTimeout(load, REST);
   };
 }
 

@@ -11,7 +11,7 @@ import { drawJourneys } from './journeys.js';
 import { bibleHref, picker, readLinks } from './pick.js';
 import { drawTimeline } from './timeline.js';
 import { drawTree } from './tree.js';
-import { handle, media, outline, px, py, satellite } from './geo.js';
+import { handle, outline, px, py, satellite } from './geo.js';
 
 export { drawArcs, drawGenealogy, drawMap, drawParallels, drawTimeline };
 export const KINDS = [['map', 'Places'], ['event', 'Events'], ['way', 'Paul’s journeys'], ['xref', 'Cross references'], ['par', 'Gospel parallels'], ['gen', 'People'], ['time', 'Timeline']];
@@ -77,20 +77,18 @@ async function drawFamilies(/** @type {Element} */ el, /** @type {any} */ d, /**
 async function drawMap(/** @type {Element} */ el, /** @type {any} */ d, /** @type {any} */ map) {
   if (!d.places.length) { setHTML(el, `<div class="viz-pad mute">${tr('No place is named in this passage.')}</div>`); return; }
   const name = (/** @type {any} */ p) => UILANG === 'vi' ? p.name : p.en;
-  const m = await media();
-  if (!el.isConnected) return;
   setHTML(el, `<div class="viz-map"><svg role="img" aria-label="${tr('Map of the places of this passage')}">
       <g>${outline(map.land, 'viz-land', true)}${outline(map.lakes, 'viz-water', true)}${outline(map.rivers, 'viz-river', false)}</g><g class="viz-sat"></g><g class="viz-pts"></g></svg>
     <div class="viz-zoom"><button type="button" data-z="0.6" aria-label="${tr('Zoom in')}">+</button><button type="button" data-z="1.667" aria-label="${tr('Zoom out')}">−</button><button type="button" data-z="0" aria-label="${tr('Fit the places')}">⤢</button></div></div>
     <ul class="viz-places">${d.places.map((/** @type {any} */ p) => `<li><button type="button" class="viz-place" data-place="${d.places.indexOf(p)}">${esc(name(p))}</button>${UILANG === 'vi' && p.name !== p.en ? ` <span class="mute">${esc(p.en)}</span>` : ''}${p.score < 500 ? ` <span class="mute">(${tr('location uncertain')})</span>` : ''} ${p.verses.slice(0, 4).map((/** @type {string} */ v) => `<a href="${bibleHref(v)}">${label(v)}</a>`).join(', ')}${p.n > 4 ? '…' : ''}</li>`).join('')}</ul>
-    <div class="viz-foot">${d.places_total > d.places.length ? tr('{n} of {t} places shown.', { n: d.places.length, t: d.places_total }) + ' ' : ''}${m.on ? tr('Satellite pictures: Copernicus Sentinel-2 (ESA) and NASA Blue Marble.') + ' ' : ''}${tr('Places: OpenBible.info (CC BY 4.0). Base map: Natural Earth.')}</div>`);
+    <div class="viz-foot">${d.places_total > d.places.length ? tr('{n} of {t} places shown.', { n: d.places.length, t: d.places_total }) + ' ' : ''}${tr('Places: OpenBible.info (CC BY 4.0). Base map: Natural Earth.')}</div>`);
   const svg = /** @type {SVGSVGElement} */ (el.querySelector('svg'));
   const pts = /** @type {Element} */ (el.querySelector('.viz-pts'));
-  const sat = satellite(svg, /** @type {SVGGElement} */ (el.querySelector('.viz-sat')), m);
+  const sat = satellite(svg, /** @type {SVGGElement} */ (el.querySelector('.viz-sat')));
   const xs = d.places.map((/** @type {any} */ p) => px(p.lon)), ys = d.places.map((/** @type {any} */ p) => py(p.lat));
   const ratio = 0.62;
   const fit = () => {
-    const w = Math.max(d.places.length > 1 ? (m.on ? 0.12 : 3) : (m.on ? 1.4 : 7), (Math.max(...xs) - Math.min(...xs)) * 1.3, (Math.max(...ys) - Math.min(...ys)) * 1.3 / ratio);
+    const w = Math.max(d.places.length > 1 ? 0.12 : 1.4, (Math.max(...xs) - Math.min(...xs)) * 1.3, (Math.max(...ys) - Math.min(...ys)) * 1.3 / ratio);
     return { cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2, w };
   };
   let view = fit();
@@ -126,10 +124,10 @@ async function drawMap(/** @type {Element} */ el, /** @type {any} */ d, /** @typ
   draw();
   el.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => {
     const k = Number(/** @type {HTMLElement} */ (b).dataset.z);
-    view = k ? { ...view, w: Math.min(60, Math.max(m.on ? 0.08 : 0.5, view.w * k)) } : fit();
+    view = k ? { ...view, w: Math.min(60, Math.max(0.08, view.w * k)) } : fit();
     draw();
   }));
-  handle(svg, { get: () => view, set: v => { view = v; draw(); }, min: () => (m.on ? 0.08 : 0.5),
+  handle(svg, { get: () => view, set: v => { view = v; draw(); }, min: () => 0.08,
     tap: hit => choose(Number(hit.getAttribute('data-place'))) });
 }
 

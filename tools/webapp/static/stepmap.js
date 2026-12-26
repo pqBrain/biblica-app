@@ -1,7 +1,7 @@
 /* The base map with marked points, to walk one by one: Paul's journeys and the events of the
    Visuals page. */
 import { esc } from './dom.js';
-import { handle, media, outline, px, py, satellite } from './geo.js';
+import { handle, outline, px, py, satellite } from './geo.js';
 import { setHTML } from './html.js';
 import { tr } from './i18n.js';
 
@@ -22,8 +22,7 @@ export function stepMap(card, points, tap) {
   const svg = /** @type {SVGSVGElement} */ (card.querySelector('svg'));
   const pts = /** @type {Element} */ (card.querySelector('.viz-pts'));
   const xs = points.map(p => px(p.lon)), ys = points.map(p => py(p.lat));
-  let m = /** @type {any} */ ({ on: false });
-  let sat = (/** @type {any} */ _view) => {};
+  const sat = satellite(svg, /** @type {SVGGElement} */ (card.querySelector('.viz-sat')));
   const fit = () => ({ cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2,
     w: Math.max(6, (Math.max(...xs) - Math.min(...xs)) * 1.2, (Math.max(...ys) - Math.min(...ys)) * 1.25 / RATIO) });
   let view = fit();
@@ -50,17 +49,11 @@ export function stepMap(card, points, tap) {
   };
   card.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => {
     const k = Number(/** @type {HTMLElement} */ (b).dataset.z);
-    view = k ? { ...view, w: Math.min(60, Math.max(m.on ? 0.08 : 1, view.w * k)) } : fit();
+    view = k ? { ...view, w: Math.min(60, Math.max(0.08, view.w * k)) } : fit();
     draw();
   }));
-  handle(svg, { get: () => view, set: v => { view = v; draw(); }, min: () => (m.on ? 0.08 : 1),
+  handle(svg, { get: () => view, set: v => { view = v; draw(); }, min: () => 0.08,
     tap: hit => tap(Number(hit.getAttribute('data-stop'))) });
-  media().then(got => {
-    if (!got.on || !card.isConnected) return;
-    m = got;
-    sat = satellite(svg, /** @type {SVGGElement} */ (card.querySelector('.viz-sat')), m);
-    draw();
-  });
   return {
     /** marks these points; one outside the window comes to the middle @param {number[]} marked */
     show(marked) {

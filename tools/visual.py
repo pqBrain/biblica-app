@@ -188,9 +188,9 @@ def _all_places(table: str) -> list[dict]:
     return sorted(out, key=lambda p: (-p["n"], p["en"]))
 
 
-# stops of Paul's journeys that the lookup by their English name misses: the handbook entry and a
-# word of ours beside it; or, with no entry, a Vietnamese name that is not from the handbook
-STOP_NAMES = {"Antioch (Syria)": ("ubkt.0436", " (Xy-ri)"), "Antioch (Pisidia)": ("ubkt.0437", " (Pi-xi-đi-a)"),
+# stops of Paul's journeys that the lookup by their English name misses: the handbook entry and
+# that of its region; or, with no entry, a Vietnamese name that is not from the handbook
+STOP_NAMES = {"Antioch (Syria)": ("ubkt.0436", "ubkt.5551"), "Antioch (Pisidia)": ("ubkt.0437", "ubkt.4771"),
               "Appii forum": ("ubkt.0466", ""), "Berea": ("ubkt.1024", ""), "Fair Havens": ("", "Bến Đẹp"),
               "Three Taverns": ("", "Ba Quán")}
 
@@ -205,7 +205,9 @@ def _journeys(table: str) -> dict:
             if entry is None:
                 label = _label({"en": s["name"]}, s["ref"])
             else:
-                label = forms[entry] + extra if entry in forms else extra if not entry else s["name"]
+                label = extra if not entry else forms.get(entry, s["name"])
+                if entry in forms and extra in forms:
+                    label += f" ({forms[extra]})"
             s["en"], s["name"] = s["name"], label
     return out
 
@@ -249,6 +251,8 @@ def catalogue(kind: str) -> dict:
         return _journeys(str(N.table_path() or ""))
     if kind == "map":
         return {"places": _all_places(str(N.table_path() or ""))}
+    if kind == "photos":
+        return {"photos": json.loads((VIZ / "photos.json").read_text(encoding="utf-8"))}
     if kind == "gen":
         return {"people": G.catalogue()}
     if kind == "tree":

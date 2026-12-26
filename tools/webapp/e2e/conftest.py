@@ -16,8 +16,10 @@ Screenshots go to build/e2e/<E2E_LABEL>/ (default label "run"), for before/after
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -36,6 +38,9 @@ import oscompat as OSC  # noqa: E402  (P8.5o: process group of the test server)
 SHOTS = ROOT / "build" / "e2e" / os.environ.get("E2E_LABEL", "run")
 DESKTOP = {"width": 1440, "height": 900}
 PHONE = {"width": 375, "height": 812}
+# the free picture services of the Visuals page (decision 0188): the tests answer for them
+PICTURES = re.compile(r"^https://(tiles\.maps\.eox\.at|upload\.wikimedia\.org)/")
+PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
 
 
 def _free_port() -> int:
@@ -128,6 +133,7 @@ class Page:
         self.base, self.library = server["base"], server["library"]
         self.ctx = browser.new_context(viewport=viewport, color_scheme=color_scheme,
                                        permissions=["clipboard-read", "clipboard-write"])
+        self.ctx.route(PICTURES, lambda r: r.fulfill(body=PIXEL, content_type="image/png"))
         self.page = self.ctx.new_page()
         self.errors: list[str] = []
         self.page.on("console", lambda m: m.type == "error" and self.errors.append(f"console: {m.text} @ {m.location}"))
