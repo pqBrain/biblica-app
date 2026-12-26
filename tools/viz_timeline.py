@@ -29,7 +29,10 @@ MAX_PASSAGES = 12
 # names the handbook spells otherwise in its English column
 HANDBOOK = {"Nineveh": "Niniveh", "Nebuchadnezzar": "Nebuchadnzzar", "Judea": "Judaea", "Macedonia": "Macedon",
             "Maccabees": "Maccabaeus", "Chaldeans": "Chaldaeans", "Augustus": "Auguste", "Hebrew": "Hébreu",
-            "Beth-zechariah": "Beth-Zachariah"}
+            "Beth-zechariah": "Beth-Zachariah",
+            "Neco": "Necho", "Elizabeth": "Elisabeth", "Cana": "Cana in Gallilee", "Bethsaida": "Bethsaidai",
+            "Gadarenes": "Gadara", "Sapphira": "Saphira", "Antioch": "Antioche", "Berea": "Beroea",
+            "Ammon": "Ammonites", "Philistine": "Philistinen"}
 NAME = re.compile(r"\{([^{}@]+)(?:@(\w+))?\}")
 
 

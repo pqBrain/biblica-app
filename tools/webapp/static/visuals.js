@@ -6,16 +6,22 @@ import { apiCached } from './api.js';
 import { $, $$, esc, view } from './dom.js';
 import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
-import { SCROLL, restoreScroll } from './state.js';
+import { LS, SCROLL, restoreScroll } from './state.js';
 import { osisLabel } from './text.js';
 import { KINDS, draftNote, drawGenealogy, drawMap, drawParallels, drawTimeline, drawVisual } from './visual.js';
 import { drawXref } from './xref.js';
+import { drawJourneys } from './journeys.js';
+import { drawEvents } from './events.js';
+import { jumps } from './pick.js';
+import { drawProfile } from './profile.js';
 
 const ABOUT = /** @type {Record<string, string>} */ ({
-  map: 'Every place named in the Bible. Tap one to see it on the map.',
+  event: 'The story of the Bible step by step: what happens, where, who takes part and the verses. Holy Week first; pick another part above the map.',
+  way: 'Paul’s three missionary journeys and the voyage to Rome, as Acts tells them. Choose one and walk it stop by stop.',
+  map: 'Every place named in the Bible. Tap one to see it on the map, its verses and who is named there.',
   xref: 'Which places of the Bible point to each other. See the whole Bible, one book, two books side by side, or one chapter.',
   par: 'Every Gospel episode found in more than one Gospel, side by side. Tap a reference to read it.',
-  gen: 'Every person with family recorded in the Bible. Tap a name to see the family and ancestors.',
+  gen: 'Every person named in the Bible. Tap a name to see the family, the verses and the places.',
   time: 'Every dated event of biblical history on one line.',
 });
 
@@ -50,7 +56,12 @@ async function drawCatalogue(el, kind, item) {
     const d = await apiCached('/api/visual', kind === 'xref' ? { list: kind, v: '2' } : { list: kind });
     if (d.error) throw new Error(d.error);
     if (!el.isConnected) return;
-    if (kind === 'time') {
+    if (kind === 'way' || kind === 'event') {
+      const map = await apiCached('/api/visual', { map: '1' });
+      if (!el.isConnected) return;
+      if (kind === 'way') drawJourneys(el, d, map, item);
+      else { drawEvents(el, d, map, item); draftNote(/** @type {Element} */ (el.firstElementChild), kind); }
+    } else if (kind === 'time') {
       setHTML(el, '<section class="card viz"></section>');
       const card = /** @type {Element} */ (el.firstElementChild);
       drawTimeline(card, { ...d, all: true });
@@ -79,6 +90,7 @@ async function drawCatalogue(el, kind, item) {
         if (!card?.isConnected) return;
         drawMap(card, { places: [open], places_total: 1 }, map);
         card.scrollIntoView({ block: 'nearest' });
+        await drawProfile(card, 'place', id(open), name(open));
       }
     } else {
       const name = (/** @type {any[]} */ p) => (UILANG === 'vi' && p[2]) || p[1];
@@ -94,6 +106,8 @@ async function drawCatalogue(el, kind, item) {
         drawGenealogy(card, one);
         draftNote(card, kind);
         card.scrollIntoView({ block: 'nearest' });
+        const p = d.people.find((/** @type {any[]} */ x) => x[0] === item);
+        if (p) await drawProfile(card, 'person', item, name(p));
       }
     }
   } catch (e) {
@@ -110,13 +124,24 @@ export function Visuals(p) {
   setHTML(view, `<div class="vz-page">
     <h1>${tr('Visuals')}</h1>
     <div class="vseg vz-tabs" role="tablist" aria-label="${tr('Visuals')}">${KINDS.map(([k, n]) => `<button type="button" role="tab" data-viz="${k}" aria-selected="${k === kind}">${tr(n)}</button>`).join('')}</div>
-    <form class="vz-form" id="vzf"><label for="vzref">${tr('Or by passage')}</label>
-      <input id="vzref" type="text" value="${esc(shown)}" placeholder="Mc 4,35-41" autocomplete="off">
-      <button class="btn">${tr('Show')}</button></form>
+    <p class="vz-lead">${tr('Discover the Bible through pictures: tap, follow, and read when you wish.')}</p>
+    <label class="vz-jump"><input type="checkbox" id="vzjump"${jumps() ? ' checked' : ''}> ${tr('A tap on a picture opens the commentaries')}</label>
     ${ref ? `<p class="vz-about"><a href="${link({ view: kind })}">← ${tr('Show everything')}</a> · <a href="#/verse?ref=${encodeURIComponent(ref)}">${tr('Read the text and the commentaries →')}</a></p>
-      <section class="card viz" aria-label="${tr(KINDS.find(([k]) => k === kind)?.[1] || '')}"><div id="viz-body"></div></section>`
+      ${kind === 'event' || kind === 'way' ? '<div id="viz-body"></div>' : `<section class="card viz" aria-label="${tr(KINDS.find(([k]) => k === kind)?.[1] || '')}"><div id="viz-body"></div></section>`}`
     : `<p class="vz-about">${tr(ABOUT[kind])}</p><div id="viz-body"></div>`}
+    <details class="vz-by"${ref ? ' open' : ''}><summary>${tr('See the pictures of one passage')}</summary>
+      <form class="vz-form" id="vzf"><label for="vzref">${tr('Passage')}</label>
+        <input id="vzref" type="text" value="${esc(shown)}" placeholder="Mc 4,35-41" autocomplete="off">
+        <button class="btn">${tr('Show')}</button></form></details>
   </div>`);
+  $('#vzjump').onchange = e => LS.set('vz.jump', /** @type {HTMLInputElement} */ (e.target).checked);
+  /* with the box ticked, a tap on a person goes to the commentaries instead of the family */
+  $('.vz-page').addEventListener('click', e => {
+    const a = /** @type {Element} */ (e.target).closest('[data-ref].viz-gen-p');
+    if (!a || !jumps()) return;
+    e.preventDefault();
+    location.hash = '#/verse?ref=' + encodeURIComponent(a.getAttribute('data-ref') || '');
+  });
   const go = (/** @type {Record<string, string>} */ q) => { if (location.hash === link(q)) Visuals(q); else location.hash = link(q); };
   $('#vzf').onsubmit = e => { e.preventDefault(); const v = $('#vzref').value.trim(); if (v) go({ view: kind, ref: v === shown ? ref : v }); };
   $$('[data-viz]', view).forEach(b => b.onclick = () => { const k = b.dataset.viz || 'map'; go(ref ? { view: k, ref } : { view: k }); });

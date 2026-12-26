@@ -2260,6 +2260,14 @@ def tool_names(name: str, ref: str | None = None, limit: int = 10) -> dict:
         out["note"] = "several persons or places: pick by the reference (ref) of the passage"
     if not ms:
         out["note"] = "not in the UBKT handbook: keep the form the source prints"
+    import viz_genealogy as G
+    same = G.namesakes(name)
+    if same:
+        out["people"] = [{"name": p["vi"] or p["en"], "en": p["en"], "first_ref": p["first"], "verses": p["n"],
+                          **{k: p[k]["vi"] or p[k]["en"] for k in ("father", "mother") if k in p}}
+                         for p in same[:30]]
+        out["people_note"] = ("different people of the Bible bear this name (family and first verse from "
+                              "Theographic): say which one you mean; ask when the question does not tell")
     return out
 
 
@@ -2380,7 +2388,8 @@ def build_server(host: str = "127.0.0.1", port: int = 8765):
         book), from the handbook of the Vietnamese Bishops' Bible Commission. name: any form
         (old Vietnamese "Gia-cô-bê", Latin, English "James", French, Greek, Hebrew; hyphens and
         accents optional). ref ("Mt 10,3") picks between persons of one name. Returns ubkt and
-        the candidates with their first reference and description."""
+        the candidates with their first reference and description; `people` lists the different
+        people who bear the name (father, mother, first verse), to tell them apart."""
         return tool_names(name, ref, limit)
 
     @mcp.prompt()

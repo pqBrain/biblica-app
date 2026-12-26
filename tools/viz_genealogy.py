@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import bisect
 import re
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
@@ -111,17 +112,112 @@ def genealogy(book: str, lo: int, hi: int) -> dict:
 
 
 def catalogue() -> list[list]:
-    """[id, English name, Vietnamese name or "", first verse] of every person with a family
-    recorded, the most often named first."""
+    """[id, English name, Vietnamese name or "", first verse] of every person the data names or
+    records a family for, the most often named first."""
     d = _data()
     seen: dict[str, int] = {}
     for people in d["named"]:
         for p in people:
             seen[p] = seen.get(p, 0) + 1
     vi = _vietnamese(str(N.table_path() or ""))
-    ids = [p for p in d["people"] if p != "god_1324" and any(_family(p).values())]
+    ids = [p for p in d["people"] if p != "god_1324" and (p in seen or any(_family(p).values()))]
     ids.sort(key=lambda p: (-seen.get(p, 0), d["people"][p][0]))
     return [[p, d["people"][p][0], vi.get(p, ""), d["people"][p][5]] for p in ids]
+
+
+@lru_cache(maxsize=1)
+def _named_at() -> dict[str, list[int]]:
+    """{person id: the verses that name them, in order}."""
+    d, out = _data(), {}
+    for k, people in zip(d["keys"], d["named"]):
+        for p in people:
+            out.setdefault(p, []).append(k)
+    return out
+
+
+def verses_of(pid: str) -> list[int]:
+    return _named_at().get(pid, [])
+
+
+def people_at(keys: list[int]) -> list[list]:
+    """[id, English name, Vietnamese name or "", verses shared] of the people named in any of
+    these verses, the most shared first."""
+    d, found = _data(), {}
+    for k in keys:
+        i = bisect.bisect_left(d["keys"], k)
+        if i < len(d["keys"]) and d["keys"][i] == k:
+            for p in d["named"][i]:
+                found[p] = found.get(p, 0) + 1
+    found.pop("god_1324", None)
+    vi = _vietnamese(str(N.table_path() or ""))
+    return [[p, d["people"][p][0], vi.get(p, ""), n]
+            for p, n in sorted(found.items(), key=lambda x: (-x[1], d["people"][x[0]][0]))]
+
+
+def labels(pids: list[str]) -> list[list]:
+    """[id, English name, Vietnamese name or ""] of the people the data knows, as asked."""
+    d, vi = _data()["people"], _vietnamese(str(N.table_path() or ""))
+    return [[p, d[p][0], vi.get(p, "")] for p in pids if p in d and p != "god_1324"]
+
+
+def _fold(s: str) -> str:
+    """A name without accents, hyphens or spaces, for matching what a reader types."""
+    s = unicodedata.normalize("NFD", s.lower().replace("đ", "d"))
+    return "".join(c for c in s if c.isalnum())
+
+
+@lru_cache(maxsize=2)
+def _namesakes(table: str) -> dict[str, list[str]]:
+    """{name as written: the people who bear it}, only names of two or more people the text names.
+    Under the handbook's name, which can merge two English ones (Judah and Judas are both
+    "Giuđa"), and under the English name."""
+    d, vi, at = _data(), _vietnamese(table), _named_at()
+    out: dict[str, list[str]] = {}
+    for pid, p in d["people"].items():
+        # descriptions ("man of understanding", "Wife of Simon") are not names
+        if pid != "god_1324" and pid in at and p[0][0].isupper() and " of " not in p[0]:
+            # the English name may carry a by-name ("John the Baptist", "Judas Iscariot"): the first word too
+            for name in dict.fromkeys((vi.get(pid) or p[0], p[0], p[0].split()[0])):
+                out.setdefault(name, []).append(pid)
+    return {n: sorted(ids, key=lambda i: (-len(at[i]), i)) for n, ids in out.items() if len(ids) > 1}
+
+
+@lru_cache(maxsize=2)
+def _folded(table: str) -> dict[str, str]:
+    return {_fold(n): n for n in _namesakes(table)}
+
+
+def _who(pid: str, vi: dict[str, str]) -> dict:
+    """What tells one person from a namesake: parents, first verse, how often named."""
+    d, at = _data()["people"], _named_at()
+    name, gender, father, mother, _, ref = d[pid]
+    out = {"id": pid, "en": name, "vi": vi.get(pid, ""), "gender": gender, "first": ref, "n": len(at.get(pid, []))}
+    for k, parent in (("father", father), ("mother", mother)):
+        if parent in d:
+            out[k] = {"en": d[parent][0], "vi": vi.get(parent, "")}
+    if pid == JESUS:
+        # as Mt 1,16 has it: born of Mary, so only his mother is named
+        out.pop("father", None)
+        if out.get("mother", {}).get("vi"):
+            out["mother"]["vi"] = "Đức " + out["mother"]["vi"]
+    return out
+
+
+TITLES = ("đức", "ông", "bà", "thánh", "vua", "anh", "cô", "ngôn sứ", "tổ phụ", "saint", "st", "st.", "king")
+
+
+def namesakes(query: str) -> list[dict]:
+    """The people who bear the name `query` is (a title before it is left out), the most often
+    named first; empty when it is not a name two or more people share."""
+    words = query.strip()
+    for t in TITLES:
+        if words.lower().startswith(t + " "):
+            words = words[len(t):].strip()
+            break
+    table = str(N.table_path() or "")
+    name = _folded(table).get(_fold(words))
+    vi = _vietnamese(table)
+    return [_who(p, vi) for p in _namesakes(table)[name]] if name else []
 
 
 def person(pid: str) -> dict | None:

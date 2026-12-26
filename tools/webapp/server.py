@@ -1223,6 +1223,11 @@ class App:
             return VIS.catalogue(q["list"])
         if q.get("pair"):
             return VIS.xref_pair(*(q["pair"].split("~") + [""])[:2])
+        if q.get("about"):
+            kind, _, key = q["about"].partition(":")
+            return VIS.profile(kind, key)
+        if q.get("who"):
+            return VIS.namesakes(q["who"])
         if q.get("person"):
             return VIS.person(q["person"])
         try:

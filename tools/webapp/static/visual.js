@@ -2,19 +2,21 @@
    the 73 books, and its Gospel parallels, genealogy and timeline (tools/visual.py, data/viz/). */
 import { apiCached } from './api.js';
 import { esc } from './dom.js';
+import { drawEvents } from './events.js';
 import { drawGenealogy } from './genealogy.js';
 import { setHTML } from './html.js';
 import { UILANG, tr } from './i18n.js';
 import { GOSPEL_VI, bk, osisLabel } from './text.js';
+import { drawJourneys } from './journeys.js';
 import { picker, readLinks } from './pick.js';
 import { drawTimeline } from './timeline.js';
 
 export { drawArcs, drawGenealogy, drawMap, drawParallels, drawTimeline };
-export const KINDS = [['map', 'Map'], ['xref', 'Cross references'], ['par', 'Gospel parallels'], ['gen', 'Genealogy'], ['time', 'Timeline']];
+export const KINDS = [['map', 'Places'], ['event', 'Events'], ['way', 'Paul’s journeys'], ['xref', 'Cross references'], ['par', 'Gospel parallels'], ['gen', 'People'], ['time', 'Timeline']];
 const GOSPELS = ['Matt', 'Mark', 'Luke', 'John'];
 /* Views whose text and Vietnamese wording AI drafted and the owner has not reviewed: each gets a line
    saying so. Remove a view from this list once it is reviewed. */
-const UNREVIEWED = ['par', 'gen', 'time'];
+const UNREVIEWED = ['event', 'par', 'gen', 'time'];
 const href = (/** @type {string} */ osis) => '#/verse?ref=' + encodeURIComponent(osis);
 /* Daniel 3 after verse 23 is numbered as the Aramaic here; Catholic Bibles read it 3,91-97. */
 const catholic = (/** @type {string} */ osis) => osis.replace(/Dan\.3\.(\d+)/g, (m, v) => Number(v) >= 24 ? `Dan.3.${Number(v) + 67}` : m);
@@ -35,8 +37,17 @@ export async function drawVisual(el, ref, kind) {
   try {
     const d = await apiCached('/api/visual', { ref });
     if (d.error) throw new Error(d.error);
-    const map = kind === 'map' && d.places?.length ? await apiCached('/api/visual', { map: '1' }) : null;
+    const told = kind === 'event' ? d.events?.length : kind === 'way' ? d.journey : null;
+    const map = (kind === 'map' && d.places?.length) || told ? await apiCached('/api/visual', { map: '1' }) : null;
+    const list = told ? await apiCached('/api/visual', { list: kind }) : null;
     if (!el.isConnected) return;
+    if (kind === 'event' || kind === 'way') {
+      if (!told) setHTML(el, `<div class="card viz viz-pad mute">${tr(kind === 'way' ? 'Paul’s journeys do not pass through this passage.' : 'No event of the list is told in this passage.')}</div>`);
+      else if (kind === 'way') drawJourneys(el, list, map, d.journey);
+      else drawEvents(el, list, map, '', d.events);
+      if (told) draftNote(/** @type {Element} */ (el.firstElementChild), kind);
+      return;
+    }
     if (kind === 'map') drawMap(el, d, map);
     else if (kind === 'xref') drawArcs(el, d);
     else if (kind === 'par') drawParallels(el, d);

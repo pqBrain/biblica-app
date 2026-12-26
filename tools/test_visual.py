@@ -117,3 +117,55 @@ def test_daniel_typed_the_catholic_way():
     assert V.catholic_daniel("Đn 3", (3, 0), (3, 999)) == ((3, 0), (3, 999))
     assert V.catholic_daniel("Đn 3,25", (3, 25), (3, 25)) is None
     assert V.catholic_daniel("Dan.3.24", (3, 24), (3, 24)) == ((3, 24), (3, 24))
+
+
+def test_pauls_journeys_are_in_the_order_of_acts():
+    ways = {j["id"]: j for j in V.catalogue("way")["journeys"]}
+    assert list(ways) == ["first", "second", "third", "rome"]
+    first = [s["en"] for s in ways["first"]["stops"]]
+    assert first[:4] == ["Antioch (Syria)", "Seleucia", "Salamis", "Paphos"] and first[-1] == "Antioch (Syria)"
+    assert all(j["legs"] and j["stops"] for j in ways.values())
+    assert ways["rome"]["stops"][-1]["en"] == "Rome"
+
+
+def test_the_profile_of_a_person_and_of_a_place():
+    d = V.profile("person", "david_994")
+    assert len(d["verses"]) > 500 and "Matt.1.1" in d["verses"]
+    assert "Jerusalem" in [p[0] for p in d["places"]] and "david_994" not in [p[0] for p in d["people"]]
+    place = V.profile("place", "Bethlehem@Gen.35.19")
+    assert "Matt.2.1" in place["verses"] and "david_994" in [p[0] for p in place["people"]]
+    assert V.profile("person", "nobody")["verses"] == []
+
+
+def test_events_have_titles_verses_and_known_places():
+    events = V.catalogue("event")["events"]
+    titles = [line.split("\t")[0] for line in (V.VIZ / "events_vi.tsv").read_text(encoding="utf-8").splitlines()
+              if not line.startswith("#")]
+    assert [e["id"] for e in events] == titles
+    assert all(e["refs"] and e["vi"] and "{" not in e["vi"] for e in events)
+    week = [e for e in events if e["s"] == "passion"]
+    assert week[0]["en"] == "Triumphal Entry" and week[-1]["en"] == "Resurrection and Ascension"
+    moses = next(e for e in events if e["en"] == "Death of Moses")
+    assert moses["refs"] == ["Deut.34.1-Deut.34.12"]
+    assert any(p["en"] == "Jerusalem" and p["key"].startswith("Jerusalem@") for e in week for p in e["places"])
+
+
+def test_namesakes_tell_people_of_one_name_apart():
+    people = V.G.namesakes("St. Joseph")
+    assert len(people) > 2 and people[0]["id"] != people[1]["id"]
+    assert any(p.get("father", {}).get("en") == "Jacob" for p in people)
+    assert any(p["en"] == "John the Baptist" for p in V.G.namesakes("John"))
+    assert V.G.namesakes("Moses") == [] and V.G.namesakes("what did Joseph do") == []
+    assert V.G.namesakes("man") == V.G.namesakes("son") == V.G.namesakes("daughter") == []
+    assert len(V.G.namesakes("Đức Mary")) == len(V.G.namesakes("Mary")) > 1
+    jesus = next(p for p in V.G.namesakes("Jesus") if p["id"] == V.G.JESUS)
+    assert "father" not in jesus and jesus["mother"]["en"] == "Mary"
+
+
+def test_a_passage_names_its_events_and_journey_and_the_holy_spirit_has_no_profile():
+    d = V.visual("Matt", (2, 1), (2, 12))
+    events = {e["id"]: e for e in V.catalogue("event")["events"]}
+    assert [events[i]["en"] for i in d["events"]] == ["Wise Men Visit Herod", "Wise Men Visit Jesus"] and d["journey"] == ""
+    assert V.visual("Acts", (13, 1), (13, 12))["journey"] == "first"
+    known = {p[0] for p in V.G.catalogue()}
+    assert all(p[0] in known or p[:2] == ["", "Holy Spirit"] for e in events.values() for p in e["people"])

@@ -576,7 +576,7 @@
    "name": "citations"
   },
   {
-   "description": "The UBKT 2025 Vietnamese form of a biblical proper name (person, place, people,\nbook), from the handbook of the Vietnamese Bishops' Bible Commission. name: any form\n(old Vietnamese \"Gia-cô-bê\", Latin, English \"James\", French, Greek, Hebrew; hyphens and\naccents optional). ref (\"Mt 10,3\") picks between persons of one name. Returns ubkt and\nthe candidates with their first reference and description.",
+   "description": "The UBKT 2025 Vietnamese form of a biblical proper name (person, place, people,\nbook), from the handbook of the Vietnamese Bishops' Bible Commission. name: any form\n(old Vietnamese \"Gia-cô-bê\", Latin, English \"James\", French, Greek, Hebrew; hyphens and\naccents optional). ref (\"Mt 10,3\") picks between persons of one name. Returns ubkt and\nthe candidates with their first reference and description; `people` lists the different\npeople who bear the name (father, mother, first verse), to tell them apart.",
    "input_schema": {
     "properties": {
      "limit": {

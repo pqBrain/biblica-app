@@ -24,7 +24,7 @@ export function drawGenealogy(el, d) {
     const p = P[id];
     const cls = `viz-gen-p${p.g === 'F' ? ' f' : ''}${me ? ' me' : ''}`;
     const inner = `<b>${esc(name(id))}</b>${p.ref ? `<small>${esc(osisLabel(p.ref))}</small>` : ''}`;
-    return `<li class="viz-gen-box">${me ? `<span class="${cls}">${inner}</span>` : `<a class="${cls}" href="${family(id)}">${inner}</a>`}${refs ? `<span class="viz-gen-src">${links(refs)}</span>` : ''}</li>`;
+    return `<li class="viz-gen-box">${me ? `<span class="${cls}">${inner}</span>` : `<a class="${cls}" href="${family(id)}"${p.ref ? ` data-ref="${esc(p.ref)}"` : ''}>${inner}</a>`}${refs ? `<span class="viz-gen-src">${links(refs)}</span>` : ''}</li>`;
   };
   const group = (/** @type {string} */ label, /** @type {string[]} */ boxes) =>
     boxes.length ? `<div class="viz-gen-group"><span class="viz-gen-label">${label}</span><ul class="viz-gen-row">${boxes.join('')}</ul></div>` : '';

@@ -188,8 +188,65 @@ def _all_places(table: str) -> list[dict]:
     return sorted(out, key=lambda p: (-p["n"], p["en"]))
 
 
+# stops of Paul's journeys that the lookup by their English name misses: the handbook entry and a
+# word of ours beside it; or, with no entry, a Vietnamese name that is not from the handbook
+STOP_NAMES = {"Antioch (Syria)": ("ubkt.0436", " (Xy-ri)"), "Antioch (Pisidia)": ("ubkt.0437", " (Pi-xi-đi-a)"),
+              "Appii forum": ("ubkt.0466", ""), "Berea": ("ubkt.1024", ""), "Fair Havens": ("", "Bến Đẹp"),
+              "Three Taverns": ("", "Ba Quán")}
+
+
+@lru_cache(maxsize=2)
+def _journeys(table: str) -> dict:
+    forms = {e.id: e.ubkt for e in N.load().entries}
+    out = json.loads((VIZ / "journeys.json").read_text(encoding="utf-8"))
+    for j in out["journeys"]:
+        for s in j["stops"]:
+            entry, extra = STOP_NAMES.get(s["name"], (None, ""))
+            if entry is None:
+                label = _label({"en": s["name"]}, s["ref"])
+            else:
+                label = forms[entry] + extra if entry in forms else extra if not entry else s["name"]
+            s["en"], s["name"] = s["name"], label
+    return out
+
+
+@lru_cache(maxsize=2)
+def _events(table: str) -> list[dict]:
+    """The events of data/viz/events.json in the order of events_vi.tsv, with their Vietnamese
+    titles; the names of people and places put in handbook form here. A place that the list of
+    places knows carries its profile key, "Name@FirstVerse"."""
+    titles = dict(line.split("\t") for line in (VIZ / "events_vi.tsv").read_text(encoding="utf-8").splitlines()
+                  if not line.startswith("#"))
+    known: dict[str, list[list[int]]] = {}
+    for name, _, _, _, _, verses in _places():
+        if name not in GENERIC:
+            known.setdefault(name, []).append(verses)
+    out = json.loads((VIZ / "events.json").read_text(encoding="utf-8"))
+    listed = {p: [en, vi] for p, en, vi, _ in G.catalogue()}
+    for e in out:
+        e["vi"] = T._vi(titles[e["id"]])
+        e["people"] = [["", "Holy Spirit", "Chúa Thánh Thần"] if x == "holy_spirit_7400" else [x, *names]
+                       for x in e["people"] if x == "holy_spirit_7400" or x in listed
+                       for names in [listed.get(x, [])]]
+        spots, spans = [], [T._span(r) for r in e["refs"]]
+        for en, lon, lat in e["places"]:
+            found = known.get(en, [])
+            # of two places of one name, the one the event's own verses name
+            here = next((v for v in found if any(a <= k <= z for k in v for a, z in spans)),
+                        found[0] if found else None)
+            first = _osis(here[0]) if here else e["refs"][0].split("-")[0]
+            spots.append({"en": en, "name": _label({"en": en}, first), "lon": lon, "lat": lat,
+                          "key": f"{en}@{first}" if here else ""})
+        e["places"] = spots
+    return out
+
+
 def catalogue(kind: str) -> dict:
     """Everything one view can show, for browsing without knowing a passage."""
+    if kind == "event":
+        return {"events": _events(str(N.table_path() or ""))}
+    if kind == "way":
+        return _journeys(str(N.table_path() or ""))
     if kind == "map":
         return {"places": _all_places(str(N.table_path() or ""))}
     if kind == "gen":
@@ -201,6 +258,40 @@ def catalogue(kind: str) -> dict:
     if kind == "xref":
         return xref_map()
     return {"error": f"no catalogue {kind}"}
+
+
+MAX_WITH = 30      # places and people shown beside a profile
+
+
+def _places_at(keys: set[int]) -> list[list]:
+    """[source name, first verse, Vietnamese label, verses shared], the most shared first."""
+    out = []
+    for name, _, _, _, _, verses in _places():
+        n = len(keys.intersection(verses)) if name not in GENERIC else 0
+        if n:
+            first = _osis(verses[0])
+            out.append([name, first, _label({"en": name}, first), n])
+    return sorted(out, key=lambda x: (-x[3], x[0]))
+
+
+def profile(kind: str, key: str) -> dict:
+    """Everything the Bible's verses say about where one person or place turns up: the verses,
+    and the places and people named in the same verses. `key` is a person id, or a place's
+    source name, "@" and its first verse."""
+    if kind == "person":
+        verses = G.verses_of(key)
+        found = {"places": _places_at(set(verses))[:MAX_WITH],
+                 "people": [p for p in G.people_at(verses) if p[0] != key][:MAX_WITH]}
+    else:
+        name, _, first = key.partition("@")
+        verses = next((p[5] for p in _places() if p[0] == name and (not first or _osis(p[5][0]) == first)), [])
+        found = {"places": [], "people": G.people_at(verses)[:MAX_WITH]}
+    return {"verses": [_osis(k) for k in verses], **found}
+
+
+def namesakes(query: str) -> dict:
+    """The people to choose from when a search is only a name that several people bear."""
+    return {"namesakes": G.namesakes(query)}
 
 
 def person(pid: str) -> dict:
@@ -284,6 +375,15 @@ def parallels(book: str, lo: int, hi: int) -> list[dict]:
             if any((s := _span(p)) and s[0] <= hi and lo <= s[1] for p in r[book])]
 
 
+def _told(lo: int, hi: int) -> dict:
+    """The events that share verses with lo..hi, and the journey of Paul with a stop in it."""
+    meets = lambda ref: (s := T._span(ref))[0] <= hi and lo <= s[1]
+    table = str(N.table_path() or "")
+    return {"events": [e["id"] for e in _events(table) if any(map(meets, e["refs"]))],
+            "journey": next((j["id"] for j in _journeys(table)["journeys"]
+                             if any(meets(s["ref"]) for s in j["stops"])), "")}
+
+
 def visual(book: str, a: tuple[int, int], z: tuple[int, int]) -> dict:
     """Everything the visuals show for verses a..z (chapter, verse) of one book."""
     if book not in BA.OT + BA.NT:
@@ -292,4 +392,4 @@ def visual(book: str, a: tuple[int, int], z: tuple[int, int]) -> dict:
     shown, n = places(lo, hi)
     return {"places": shown, "places_total": n, "xrefs": xrefs(lo, hi), "parallels": parallels(book, lo, hi),
             "genealogy": G.genealogy(book, lo, hi), "timeline": T.timeline(book, lo, hi),
-            "books": books(), "deutero": book in BA.DEUTERO}
+            "books": books(), "deutero": book in BA.DEUTERO, **_told(lo, hi)}

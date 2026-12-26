@@ -1,0 +1,438 @@
+#primeval
+1	Tạo dựng trời đất
+2	Tạo dựng ông {Adam} và bà {Eve}
+3	Sa ngã
+5	{Cain} giết {Abel}
+6	Thiên Chúa chúc dữ {Cain}
+7	{Seth} chào đời
+24	Ông {Enoch} được đem đi
+26	{Noah} chào đời
+32	Thiên Chúa định xoá bỏ mọi sinh vật
+35	Thiên Chúa truyền ông {Noah} đóng tàu
+38	Hồng thuỷ bắt đầu
+40	Nước phủ mặt đất
+41	Nước rút
+42	Ra khỏi tàu
+43	Giao ước với ông {Noah}
+44	Ông {Noah} say rượu, {Canaan} bị chúc dữ
+87	Nước của {Nimrod} khởi đầu
+53	Tháp {Babel}
+#fathers
+65	Ông {Abraham} chào đời
+71	Ông {Abraham} vào đất {Canaan}
+72	Giao ước với ông {Abraham}
+73	Ông {Abraham} xuống {Egypt}
+75	Ông {Abraham} và ông {Lot} chia tay
+76	{Ishmael} chào đời
+79	Thành {Sodom} bị tiêu huỷ
+80	{Isaac} chào đời
+83	{Isaac} cưới {Rebekah}
+85	{Jacob} và {Esau} chào đời
+88	Ông {Abraham} qua đời
+91	{Reuben} chào đời
+92	{Simeon} chào đời
+93	{Levi} chào đời
+94	{Judah} chào đời
+95	{Dan} chào đời
+96	{Naphtali} chào đời
+97	{Gad} chào đời
+98	{Asher} chào đời
+99	{Issachar} chào đời
+100	{Zebulun} chào đời
+101	{Dinah} chào đời
+102	{Joseph} chào đời
+104	Bà {Rachel} qua đời khi sinh {Benjamin}
+105	Ông {Joseph} bị bán sang {Egypt}
+106	{Perez} chào đời
+109	Ông {Joseph} bị giam
+110	Ông {Isaac} qua đời
+111	Ông {Joseph} được cất nhắc tại {Egypt}
+112	Bảy năm được mùa
+113	Bảy năm đói kém
+114	Các anh ông {Joseph} xuống {Egypt}
+115	Các anh ông {Joseph} trở lại {Egypt}
+116	Ông {Jacob} qua đời
+118	Ông {Joseph} qua đời
+117	Ông {Job} bị thử thách
+#exodus
+120	{Moses} chào đời
+122	Ông {Moses} trốn {Pharaoh}
+125	Xuất hành khỏi {Egypt}
+126	Lang thang trong sa mạc
+127	Ban Mười Điều Răn
+128	Dựng Nhà Tạm
+129	Ông {Moses} qua đời
+#land
+130	Qua sông {Jordan} vào đất {Canaan}
+131	Chiến tranh với người {Canaan}
+132	Chia đất
+133	Ông {Joshua} qua đời
+134	Bị {Cushan-rishathaim} đô hộ
+135	Ông {Othniel} giải thoát
+136	Bị vua {Eglon} đô hộ
+137	Ông {Ehud} giải thoát
+138	Bị vua {Jabin} đô hộ
+139	Ông {Barak} và bà {Deborah} giải thoát
+140	Bị người {Midian} đô hộ
+141	Ông {Gideon} giải thoát
+142	{Abimelech} tiếm quyền
+143	Thủ lãnh {Tola}
+67	Thủ lãnh {Jair}
+144	Bị người {Ammon} và {Philistine} áp bức
+146	Ông {Jephthah} giải thoát
+147	Thủ lãnh {Ibzan}
+148	Ách đô hộ của người {Philistine}
+149	Thủ lãnh {Elon}
+151	Thủ lãnh {Abdon}
+153	Thủ lãnh {Samson}
+154	Ông {Samson} phá đền thần {Dagon}
+145	Ông {Eli} làm thủ lãnh
+152	Ông {Eli} qua đời, Hòm Bia bị cướp
+#united
+150	{Saul} chào đời
+155	Vua {Saul} trị vì
+157	{David} hạ {Goliath}
+158	Vua {Saul} tử trận
+159	Vua {David} trị vì
+160	Vua {David} băng hà
+161	Vua {Solomon} trị vì
+162	Xây Đền Thờ của vua {Solomon}
+164	Vua {Solomon} băng hà
+#kings
+165	Vua {Rehoboam} trị vì ({Judah})
+167	Vua {Jeroboam} I trị vì ({Israel})
+168	Vua {Abijam} trị vì ({Judah})
+169	Vua {Abijam} băng hà
+170	Vua {Asa} trị vì ({Judah})
+171	Vua {Nadab} trị vì ({Israel})
+172	Vua {Baasha} trị vì ({Israel})
+173	Vua {Elah} trị vì ({Israel})
+174	Vua {Zimri} trị vì ({Israel})
+175	{Tibni} tranh ngôi ({Israel})
+176	Vua {Omri} trị vì ({Israel})
+177	{Tibni} chết
+178	Vua {Ahab} trị vì ({Israel})
+179	Vua {Omri} băng hà
+180	Vua {Asa} băng hà
+181	Vua {Jehoshaphat} trị vì ({Judah})
+182	Ngôn sứ {Elijah}
+184	Vua {Ahaziah} trị vì ({Israel})
+185	Ông {Elijah} được đem lên trời
+186	Ngôn sứ {Elisha}
+187	Vua {Joram} trị vì ({Israel})
+188	Vua {Jehoram} trị vì ({Judah})
+183	Vua {Jehoshaphat} băng hà
+192	Vua {Jehoram} băng hà
+189	Vua {Ahaziah} trị vì ({Judah})
+190	Vua {Jehu} trị vì ({Israel})
+191	Bà {Athaliah} cầm quyền ({Judah})
+193	Vua {Joash} trị vì ({Judah})
+194	Vua {Jehu} băng hà
+195	Vua {Jehoahaz} trị vì ({Israel})
+196	Vua {Jehoahaz} băng hà
+197	Vua {Jehoash} trị vì ({Israel})
+198	Vua {Amaziah} trị vì ({Judah})
+201	Vua {Jehoash} băng hà
+199	Vua {Jeroboam} II trị vì ({Israel})
+200	Ngôn sứ {Jonah}
+202	Ngôn sứ {Joel}
+203	Vua {Amaziah} bị giết
+204	Vua {Uzziah} trị vì ({Judah})
+205	Ngôn sứ {Amos}
+206	Ngôn sứ {Hosea}
+207	Vua {Jeroboam} II băng hà
+208	Vua {Zechariah} trị vì ({Israel})
+209	Vua {Shallum} trị vì ({Israel})
+210	Vua {Zechariah} bị giết
+211	Vua {Shallum} bị giết
+212	Vua {Menahem} trị vì ({Israel})
+213	Vua {Menahem} băng hà
+214	Vua {Pekahiah} trị vì ({Israel})
+215	Vua {Pekahiah} bị giết
+216	Vua {Pekah} trị vì ({Israel})
+217	Ngôn sứ {Isaiah}
+218	Vua {Uzziah} băng hà
+219	Vua {Jotham} trị vì ({Judah})
+220	Ngôn sứ {Micah}
+222	Vua {Jotham} băng hà
+221	Vua {Ahaz} trị vì ({Judah})
+223	Vua {Pekah} bị giết
+224	Vua {Hoshea} trị vì ({Israel})
+225	Vua {Ahaz} băng hà
+226	Vua {Hezekiah} trị vì ({Judah})
+227	Vua {Hezekiah} băng hà
+228	Vua {Manasseh} trị vì ({Judah})
+229	Ngôn sứ {Nahum}
+230	Vua {Manasseh} băng hà
+231	Vua {Amon} trị vì ({Judah})
+232	Vua {Amon} bị giết
+233	Vua {Josiah} trị vì ({Judah})
+234	Ngôn sứ {Jeremiah}
+235	Ngôn sứ {Zephaniah}
+236	Vua {Josiah} tử trận
+237	Vua {Jehoahaz} (Sa-lum) trị vì
+238	Vua {Jehoiakim} trị vì ({Judah})
+239	Ngôn sứ {Habakkuk}
+#exile
+461	Thời lưu đày {Babylon}
+240	Ngôn sứ {Daniel}
+462	Vua {Jehoiakim} thần phục vua {Nebuchadnezzar}
+463	Đợt lưu đày thứ nhất sang {Babylon}
+465	Vua {Nebuchadnezzar} trị vì
+464	Vua {Nebuchadnezzar} thắng vua {Neco} tại {Carchemish}
+466	Ông {Daniel} giải mộng cho vua {Nebuchadnezzar}
+467	Quân {Chaldeans} bắt người {Judah}
+502	Vua {Jehoiakim} băng hà
+241	Vua {Jeconiah} trị vì ({Judah})
+468	Đợt lưu đày thứ hai
+242	Vua {Zedekiah} trị vì ({Judah})
+469	Vua {Zedekiah} sang {Babylon}
+243	Ngôn sứ {Ezekiel}
+470	Vinh quang Đức Chúa rời Đền Thờ
+471	Vua {Zedekiah} nổi dậy chống {Babylon}
+472	{Nebuchadnezzar} vây hãm {Jerusalem}
+473	Quân {Chaldeans} tạm rút khỏi {Jerusalem}
+474	{Jerusalem} thất thủ
+475	Đợt lưu đày thứ ba
+503	Ông {Gedaliah} làm tổng trấn
+504	{Ishmael} giết ông {Gedaliah}
+505	Số còn sót trốn sang {Egypt}
+244	Ngôn sứ {Obadiah}
+476	Ông {Nebuzaradan} đưa 745 người {Judah} đi đày
+477	Vua {Jeconiah} được thả
+478	{Babylon} sụp đổ
+506	Ông {Daniel} trong hầm sư tử
+#return
+480	Vua {Cyrus} ra chiếu xây lại Đền Thờ
+481	Đoàn hồi hương với ông {Zerubbabel}
+507	Dựng lại bàn thờ
+508	Ông {Ezra} đọc sách Luật
+482	Xây Đền Thờ thứ hai
+483	Công việc Đền Thờ bị đình lại
+484	Vua {Darius} trị vì
+485	Công việc Đền Thờ tiếp tục
+245	Ngôn sứ {Haggai}
+246	Ngôn sứ {Zechariah}
+486	Vua {Ahasuerus} mở tiệc, hoàng hậu {Vashti} bị phế
+487	Cung hiến Đền Thờ thứ hai
+488	Bà {Esther} làm hoàng hậu
+509	Ông {Mordecai} khám phá âm mưu hại vua
+489	{Haman} âm mưu tiêu diệt người Do-thái
+510	Bà {Esther} vào chầu vua
+490	Vua {Ahasuerus} tôn vinh ông {Mordecai}
+491	{Haman} bị treo cổ
+492	Người Do-thái thắng kẻ thù
+493	Vua {Artaxerxes} trị vì
+494	Ông {Ezra} dẫn đoàn lưu đày về {Jerusalem}
+495	Bỏ các người vợ ngoại bang
+496	Ông {Nehemiah} khóc thương {Jerusalem}
+497	Vua {Artaxerxes} sai ông {Nehemiah} về {Jerusalem}
+498	Ông {Nehemiah} đến {Jerusalem}
+499	Ông {Nehemiah} xây lại tường thành
+500	Ông {Nehemiah} trở lại triều vua
+511	Cuộc cải tổ của ông {Nehemiah}
+247	Ngôn sứ {Malachi}
+#childhood
+249	Bà {Mary} đính hôn
+248	Loan báo ông {John} Tẩy Giả sinh ra
+250	Truyền tin cho Đức {Mary}
+253	Sứ thần báo mộng cho ông {Joseph}
+251	Đức {Mary} thăm bà {Elizabeth}
+252	Ông {John} Tẩy Giả chào đời
+254	Đức {Jesus} giáng sinh
+259	Đức {Jesus} chịu cắt bì
+261	Dâng Đức {Jesus} trong Đền Thờ
+255	Các nhà chiêm tinh đến gặp vua {Herod}
+256	Các nhà chiêm tinh bái lạy Hài Nhi
+257	Thánh Gia trốn sang {Egypt}
+258	Vua {Herod} tàn sát các hài nhi
+260	Thánh Gia từ {Egypt} trở về
+262	Về ở {Nazareth}
+263	Thời thơ ấu của Đức {Jesus}
+264	Trẻ {Jesus} trong Đền Thờ
+265	Đức {Jesus} lớn lên
+#ministry
+266	Ông {John} Tẩy Giả rao giảng
+267	Đức {Jesus} chịu phép rửa
+268	Đức {Jesus} chịu cám dỗ
+269	Lời chứng của ông {John}
+270	Những môn đệ đầu tiên
+271	Nước hoá thành rượu tại {Cana}
+272	Ghé {Capernaum}
+273	Lễ Vượt Qua đầu tiên và thanh tẩy Đền Thờ
+274	Đức {Jesus} và ông {Nicodemus}
+275	Ông {John} Tẩy Giả làm chứng
+278	Người phụ nữ {Samaria}
+277	Đức {Jesus} rời {Judea} về {Galilee}
+279	Đức {Jesus} đến {Galilee}
+276	Ông {John} Tẩy Giả bị tống ngục
+281	Đức {Jesus} tại {Capernaum}
+282	Gọi những kẻ chài lưới người
+283	Người bị quỷ ám trong hội đường
+284	Chữa bà mẹ vợ ông {Peter} và nhiều người
+280	Bị khước từ tại {Nazareth}
+285	Chuyến rao giảng thứ nhất khắp {Galilee}
+286	Chữa người phong
+287	Chữa người bại liệt
+288	Gọi ông {Matthew}
+289	Vấn đề ăn chay
+290	Dụ ngôn bầu da rượu
+291	Chữa bệnh bên hồ {Bethesda}
+292	Bứt lúa ngày sa-bát
+293	Chữa người bại tay
+294	Chữa lành đám đông
+295	Chọn Nhóm Mười Hai
+296	Bài Giảng trên núi
+297	Chữa đầy tớ viên đại đội trưởng
+298	Cho con trai bà goá sống lại
+299	Lời về ông {John} Tẩy Giả
+300	Khốn cho {Chorazin} và {Bethsaida}
+301	Người phụ nữ tội lỗi xức dầu
+302	Chuyến rao giảng thứ hai khắp {Galilee}
+303	Người bị quỷ ám vừa mù vừa câm
+386	Các dụ ngôn bên bờ biển
+387	Những người bị quỷ ám ở {Gadarenes}
+388	Các phép lạ tại {Capernaum}
+389	Bị khước từ tại {Nazareth} lần hai
+390	Chuyến rao giảng thứ ba khắp {Galilee}
+391	Ông {John} Tẩy Giả bị chém đầu
+393	Cho năm ngàn người ăn
+394	Đức {Jesus} đi trên mặt biển
+396	Chữa bệnh tại {Gennesaret}
+397	Diễn từ Bánh Hằng Sống
+398	Tranh luận về truyền thống và điều răn
+399	Chữa con gái người đàn bà {Canaan}
+400	Chữa lành đám đông gần biển hồ {Galilee}
+401	Cho bốn ngàn người ăn
+402	Tranh luận với người Pha-ri-sêu và Xa-đốc
+403	Chữa người mù tại {Bethsaida}
+404	Ông {Peter} tuyên xưng đức tin
+405	Loan báo Thương Khó lần thứ nhất
+406	Biến Hình
+407	Chữa đứa trẻ bị quỷ ám
+408	Loan báo Thương Khó lần thứ hai
+409	Đồng tiền nộp thuế trong miệng cá
+410	Dạy về khiêm nhường và hoà giải
+412	Lễ Lều
+419	Người phụ nữ ngoại tình
+420	Ta là ánh sáng thế gian
+426	Chữa người mù từ thuở mới sinh
+427	Mục Tử nhân lành
+421	Người {Samaria} không đón tiếp
+422	Sai bảy mươi hai môn đệ
+423	Dụ ngôn người {Samaria} nhân hậu
+424	Hai chị em {Martha} và {Mary}
+425	Dạy Kinh Lạy Cha
+428	Lời khiển trách người Pha-ri-sêu
+429	Chữa người phụ nữ còng lưng
+430	Dụ ngôn hạt cải và men
+431	Lễ Cung Hiến Đền Thờ
+432	Giảng dạy bên kia sông {Jordan}
+433	Cho ông {Lazarus} sống lại
+434	Thượng Hội Đồng mưu giết Đức {Jesus}
+435	Đức {Jesus} lui về {Ephraim}
+436	Chữa mười người phong
+437	Nói về Nước Thiên Chúa
+438	Giảng dạy ở miền bên kia sông {Jordan}
+439	Chữa người mù {Bartimaeus}
+440	Ông {Zacchaeus} trở lại
+441	Bà {Mary} xức dầu cho Đức {Jesus}
+#passion
+444	Vào thành {Jerusalem}
+445	Thanh tẩy Đền Thờ
+446	Cây vả bị nguyền rủa
+447	Bài học từ cây vả
+448	Tranh luận trong Đền Thờ
+449	Diễn từ cánh chung trên núi Ô-liu
+450	Mưu hại Đức {Jesus}
+451	{Judas} tính nộp Thầy
+452	Bữa Tiệc Ly
+453	Diễn từ từ biệt
+454	Cầu nguyện và bị bắt tại {Gethsemane}
+455	Ra toà Do-thái
+457	{Judas} tự vẫn
+456	Ra toà {Rome}
+458	Vác thập giá lên {Golgotha}
+459	Chịu đóng đinh và mai táng
+460	Phục Sinh và lên trời
+#church
+304	Lời hứa ban Thánh Thần
+305	Đức {Jesus} lên trời
+306	Ông {Matthias} thay chỗ {Judas}
+307	Chúa Thánh Thần hiện xuống
+308	Ông {Peter} giảng ngày lễ Ngũ Tuần
+309	Hội Thánh lớn lên
+310	Chữa người què
+311	Ông {Peter} giảng tại hành lang {Solomon}
+312	Ông {Peter} và ông {John} ra trước Thượng Hội Đồng
+313	Cộng đoàn cầu xin ơn mạnh dạn
+314	Để mọi sự làm của chung
+315	{Ananias} và {Sapphira} gian dối
+316	Dấu lạ tại hành lang {Solomon}
+317	Các Tông đồ bị bắt và xét xử
+318	Ông {Gamaliel} can ngăn, các Tông đồ được thả
+319	Chọn bảy người phục vụ
+320	Ông {Stephen} bị bắt
+321	Diễn từ của ông {Stephen}
+322	Ông {Stephen} bị ném đá
+323	Ông {Saul} bách hại Hội Thánh
+324	Ông {Philip} rao giảng tại {Samaria}
+325	Viên thái giám {Ethiopia} chịu phép rửa
+326	Ông {Saul} trở lại
+327	Ông {Saul} rao giảng Đức {Jesus}
+328	Ông {Peter} chữa ông {Aeneas} và bà {Dorcas}
+329	Ông {Peter} gặp ông {Cornelius}
+330	Ông {Peter} giảng cho dân ngoại tại {Caesarea}
+331	Ông {Peter} bênh vực việc đón nhận dân ngoại
+332	Môn đệ được gọi là Ki-tô hữu
+333	Vua {Herod} giết ông {James}
+334	Vua {Herod} tống ngục ông {Peter}
+335	Sứ thần giải thoát ông {Peter}
+336	Vua {Herod} chết
+#paul
+337	Khởi hành chuyến thứ nhất
+339	Đến đảo {Cyprus}
+340	Tại {Antioch} miền {Pisidia}
+341	Tại {Iconium}
+342	Tại {Lystra} và {Derbe}
+343	Trở về {Antioch} miền {Syria}
+344	Công đồng {Jerusalem}
+346	Ông {Paul} và ông {Barnabas} chia tay
+348	Khởi hành chuyến thứ hai
+349	Ông {Timothy} nhập đoàn
+350	Qua {Phrygia}, {Galatia}
+351	Được gọi sang {Macedonia}
+352	Bà {Lydia} đón nhận đức tin
+353	Trừ quỷ cho người đầy tớ gái bói toán
+354	Bị tống ngục tại {Philippi}
+355	Viên cai ngục theo đạo
+356	Được trả tự do
+357	Náo động tại {Thessalonica}
+358	Tại {Berea}
+359	Giảng tại {Athens}
+360	Tại {Corinth}
+347	Thư gửi tín hữu {Galatia}
+361	Kết thúc chuyến thứ hai
+362	Khởi hành chuyến thứ ba
+364	Tại {Ephesus}
+365	Náo loạn tại {Ephesus}
+366	Qua {Macedonia} và {Greece}
+367	Anh {Eutychus} sống lại
+368	Đi thuyền đến {Miletus}
+369	Từ biệt kỳ mục {Ephesus}
+370	Từ {Miletus} về {Jerusalem}
+371	Gặp các kỳ mục {Jerusalem}
+372	Ông {Paul} bị bắt trong Đền Thờ
+373	Ông {Paul} tự biện hộ
+374	Ra trước Thượng Hội Đồng
+375	Âm mưu giết ông {Paul}
+376	Giải đến tổng trấn {Felix}
+377	Kháng cáo lên hoàng đế
+378	Vua {Agrippa} và bà {Bernice} gặp ông {Festus}
+379	Ông {Paul} trước vua {Agrippa}
+380	Xuống tàu đi {Rome}
+381	Hành trình đến {Rome}
+382	Đắm tàu
+383	Ở đảo {Malta}
+384	Đến {Rome}
+385	Bị quản thúc tại {Rome}

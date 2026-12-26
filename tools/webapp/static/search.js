@@ -1,5 +1,6 @@
 /* The results pane of the Search workspace: the search form, running a search (with the tab
    cache), result cards, grouping and sorting, more results as the list scrolls (P8.3h). */
+import { showNamesakes } from './namesakes.js';
 import { api, apiCached, cachePut, cachedNow } from './api.js';
 import { loadStatus } from './chrome.js';
 import { noteSearch } from './chat/journey.js';
@@ -35,6 +36,7 @@ export function SearchPane(p) {
     ${p.q ? '' : `<div class="examples">${tr('Try:')} ${EXAMPLES.map(([e, c]) => `<button type="button" class="${c}" data-ex="${esc(e)}">${esc(e)}</button>`).join('')}</div>`}
     <div class="detect" id="detect"></div>
   </form>
+  <div id="who"></div>
   <section aria-label="${tr('Results')}">
     <div class="rbar" id="rbar" hidden>
       <p style="margin:0" id="rcount"></p>
@@ -112,6 +114,7 @@ export function SearchPane(p) {
   };
   $('#grp').onchange = () => { view_.g = $('#grp').value; setView(); };
   $('#srt').onchange = () => { view_.s = $('#srt').value; setView(); };
+  showNamesakes($('#who'), p.q || '');
   if (p.q) runSearch(p, view_); else { searchSeq++; posSeq++; restoreResScroll(); if (!MQ.narrow.matches && !WS.rp.book) $('#q').focus(); }
 }
 
