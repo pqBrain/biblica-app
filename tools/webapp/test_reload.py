@@ -323,6 +323,11 @@ def test_concurrent_search_during_reload(srv):
     assert not errors, errors[:5]
     assert gens == list(range(g0 + 1, g0 + 9))
     assert seen["n"] > 40 and seen["v1"] and seen["v2"], seen
+    # a client has its answer before the handler leaves its pin (the answer is written inside
+    # it), so the last server threads may still hold one: wait for them; a leaked pin never drops
+    deadline = time.monotonic() + 10
+    while M.state().pins and time.monotonic() < deadline:
+        time.sleep(0.01)
     assert M.state().pins == 0
 
 

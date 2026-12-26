@@ -658,6 +658,10 @@ a.viz-gen-p:hover { border-color: var(--acc) }
 .vz-lead { margin: 10px 0 0; color: var(--ink2) }
 .vz-jump { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; min-height: 32px; cursor: pointer }
 .vz-jump input { width: 18px; height: 18px; margin: 0 }
+.vz-read { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px }
+/* the box is not ticked: references read as text, the ways to the Bible are away */
+.vz-quiet .vz-read { display: none }
+.vz-quiet a[href^="#/verse"], .vz-quiet a[href^="#/bible"] { color: inherit; text-decoration: none; pointer-events: none; cursor: default }
 .vz-by { margin-top: 18px; font-size: 13px }
 .vz-by summary { cursor: pointer; color: var(--acc-ink); min-height: 32px }
 .vj-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px 0 }

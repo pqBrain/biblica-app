@@ -296,7 +296,7 @@ export const VI = {
 
   // the Visuals of the Verse workspace
   'Every place named in the Bible. Tap one to see it on the map.': 'Mọi địa danh trong Kinh Thánh. Bấm một nơi để xem trên bản đồ.',
-  'Every Gospel episode found in more than one Gospel, side by side. Tap a reference to read it.': 'Mọi trình thuật có trong hơn một Tin Mừng, đặt song song. Bấm một tham chiếu để đọc.',
+  'Every Gospel episode found in more than one Gospel, side by side. Tap a reference to mark it.': 'Mọi trình thuật có trong hơn một Tin Mừng, đặt song song. Bấm một tham chiếu để đánh dấu.',
   'Every person with family recorded in the Bible. Tap a name to see the family and ancestors.': 'Mọi nhân vật có ghi chép về gia đình trong Kinh Thánh. Bấm tên để xem gia đình và tổ tiên.',
   'Every dated event of biblical history on one line.': 'Mọi biến cố có niên đại trong lịch sử Kinh Thánh trên một trục thời gian.',
   'Find an event': 'Tìm biến cố',
@@ -325,7 +325,7 @@ export const VI = {
   'Paul’s three missionary journeys and the voyage to Rome, as Acts tells them. Choose one and walk it stop by stop.': 'Ba cuộc hành trình truyền giáo của thánh Phaolô và chuyến đi Rôma, theo sách Công vụ. Chọn một chuyến rồi đi từng chặng.',
   'Search this passage': 'Tìm theo câu này',
   'Discover the Bible through pictures: tap, follow, and read when you wish.': 'Khám phá Kinh Thánh qua hình: bấm, lần theo, và đọc khi bạn muốn.',
-  'A tap on a picture opens the commentaries': 'Bấm vào hình thì mở sách chú giải',
+  'Open Bible verses from the pictures': 'Cho mở câu Kinh Thánh từ hình',
   'See the pictures of one passage': 'Xem hình theo một đoạn Kinh Thánh',
   'First journey': 'Hành trình thứ nhất',
   'Second journey': 'Hành trình thứ hai',

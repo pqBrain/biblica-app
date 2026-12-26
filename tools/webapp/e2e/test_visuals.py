@@ -25,3 +25,18 @@ def test_ticked_box_opens_commentaries_from_the_events_map(open_page):
     page.check("#vzjump")
     page.locator(".vj-stop circle").last.click(force=True)
     page.wait_for_function("location.hash.startsWith('#/verse?ref=')")
+
+
+def test_verse_references_open_nothing_until_the_box_is_ticked(open_page):
+    p = open_page()
+    page = p.go("#/visual?view=event")
+    ref = page.locator(".ve-now a[href^='#/verse']").first
+    expect(ref).to_be_visible()
+    expect(page.locator(".ve-read .vz-read")).to_be_hidden()
+    ref.click(force=True)
+    ref.press("Enter")
+    assert page.evaluate("location.hash") == "#/visual?view=event"
+    page.check("#vzjump")
+    expect(page.locator(".ve-read .vz-read")).to_be_visible()
+    ref.click()
+    page.wait_for_function("location.hash.startsWith('#/verse?ref=')")

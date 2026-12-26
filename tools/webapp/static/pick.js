@@ -14,7 +14,7 @@ export const jumps = () => LS.get('vz.jump') === true;
 export function readLinks(osis) {
   const [book, ch, v] = osis.split('-')[0].split('.');
   const bible = new URLSearchParams({ book, ch: ch || '1', ...(v ? { at: v } : {}) });
-  return `<a class="btn small" href="${esc('#/bible?' + bible)}">${tr('Read in the Bible')}</a> <a class="btn small" data-jump href="#/verse?ref=${encodeURIComponent(osis)}">${tr('Commentaries on it')}</a> <a class="btn small" href="#/search?q=${encodeURIComponent(osisLabel(osis))}">${tr('Search this passage')}</a>`;
+  return `<span class="vz-read"><a class="btn small" href="${esc('#/bible?' + bible)}">${tr('Read in the Bible')}</a> <a class="btn small" data-jump href="#/verse?ref=${encodeURIComponent(osis)}">${tr('Commentaries on it')}</a> <a class="btn small" href="#/search?q=${encodeURIComponent(osisLabel(osis))}">${tr('Search this passage')}</a></span>`;
 }
 
 /** the panel at the foot of one view: show(html) fills it, show('') removes it

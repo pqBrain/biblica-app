@@ -20,7 +20,7 @@ const ABOUT = /** @type {Record<string, string>} */ ({
   way: 'Paul’s three missionary journeys and the voyage to Rome, as Acts tells them. Choose one and walk it stop by stop.',
   map: 'Every place named in the Bible. Tap one to see it on the map, its verses and who is named there.',
   xref: 'Which places of the Bible point to each other. See the whole Bible, one book, two books side by side, or one chapter.',
-  par: 'Every Gospel episode found in more than one Gospel, side by side. Tap a reference to read it.',
+  par: 'Every Gospel episode found in more than one Gospel, side by side. Tap a reference to mark it.',
   gen: 'Every person named in the Bible. Tap a name to see the family, the verses and the places.',
   time: 'Every dated event of biblical history on one line.',
 });
@@ -121,12 +121,12 @@ export function Visuals(p) {
   const kind = KINDS.some(([k]) => k === p.view) ? p.view : 'map';
   // only an OSIS code is turned into a label: typed words stay as typed
   const shown = /^[1-4]?[A-Z][A-Za-z]+\.\d/.test(ref) && !/\s/.test(ref) ? osisLabel(ref) : ref;
-  setHTML(view, `<div class="vz-page">
+  setHTML(view, `<div class="vz-page${jumps() ? '' : ' vz-quiet'}">
     <h1>${tr('Visuals')}</h1>
     <div class="vseg vz-tabs" role="tablist" aria-label="${tr('Visuals')}">${KINDS.map(([k, n]) => `<button type="button" role="tab" data-viz="${k}" aria-selected="${k === kind}">${tr(n)}</button>`).join('')}</div>
     <p class="vz-lead">${tr('Discover the Bible through pictures: tap, follow, and read when you wish.')}</p>
-    <label class="vz-jump"><input type="checkbox" id="vzjump"${jumps() ? ' checked' : ''}> ${tr('A tap on a picture opens the commentaries')}</label>
-    ${ref ? `<p class="vz-about"><a href="${link({ view: kind })}">← ${tr('Show everything')}</a> · <a href="#/verse?ref=${encodeURIComponent(ref)}">${tr('Read the text and the commentaries →')}</a></p>
+    <label class="vz-jump"><input type="checkbox" id="vzjump"${jumps() ? ' checked' : ''}> ${tr('Open Bible verses from the pictures')}</label>
+    ${ref ? `<p class="vz-about"><a href="${link({ view: kind })}">← ${tr('Show everything')}</a> · <a class="vz-read" href="#/verse?ref=${encodeURIComponent(ref)}">${tr('Read the text and the commentaries →')}</a></p>
       ${kind === 'event' || kind === 'way' ? '<div id="viz-body"></div>' : `<section class="card viz" aria-label="${tr(KINDS.find(([k]) => k === kind)?.[1] || '')}"><div id="viz-body"></div></section>`}`
     : `<p class="vz-about">${tr(ABOUT[kind])}</p><div id="viz-body"></div>`}
     <details class="vz-by"${ref ? ' open' : ''}><summary>${tr('See the pictures of one passage')}</summary>
@@ -134,9 +134,18 @@ export function Visuals(p) {
         <input id="vzref" type="text" value="${esc(shown)}" placeholder="Mc 4,35-41" autocomplete="off">
         <button class="btn">${tr('Show')}</button></form></details>
   </div>`);
-  $('#vzjump').onchange = e => LS.set('vz.jump', /** @type {HTMLInputElement} */ (e.target).checked);
+  const page = $('.vz-page');
+  $('#vzjump').onchange = e => {
+    LS.set('vz.jump', /** @type {HTMLInputElement} */ (e.target).checked);
+    page.classList.toggle('vz-quiet', !jumps());
+  };
+  /* until the box is ticked the references are plain text: no click, by mouse or keyboard,
+     leaves the pictures for a verse */
+  page.addEventListener('click', e => {
+    if (!jumps() && /** @type {Element} */ (e.target).closest('a[href^="#/verse"], a[href^="#/bible"]')) e.preventDefault();
+  }, true);
   /* with the box ticked, a tap on a person goes to the commentaries instead of the family */
-  $('.vz-page').addEventListener('click', e => {
+  page.addEventListener('click', e => {
     const a = /** @type {Element} */ (e.target).closest('[data-ref].viz-gen-p');
     if (!a || !jumps()) return;
     e.preventDefault();
